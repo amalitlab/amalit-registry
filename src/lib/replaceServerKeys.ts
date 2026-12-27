@@ -21,7 +21,7 @@ import { calculateJwkThumbprint } from 'jose';
 import { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
 import type { KeyInfo } from './keyLine.js';
-import { publicKeyOf } from './addServer.js';
+import { publicKeyOf } from './ed25519Jwk.js';
 import { lockServer } from './lockServer.js';
 
 export interface ReplaceServerKeysInput {

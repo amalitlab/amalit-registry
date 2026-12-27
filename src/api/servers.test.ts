@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { testApp } from '../test/app.js';
 import { resetDb, testDb } from '../test/db.js';
 import { seedDirectoryFixture } from '../test/directoryFixtures.js';
@@ -47,10 +47,15 @@ describe('GET /v1/servers', () => {
     await testDb.server.update({ where: { id: 'pending-l' }, data: { displayName: 'A first' } });
     expect(servers(await get()).map((s) => s.id)).toEqual(['joined-l', 'pending-l', 'revoked-l', 'suspended-l']);
     await testDb.server.update({ where: { id: 'revoked-l' }, data: { displayName: 'A a' } });
-    expect(servers(await get()).map((s) => s.id)).toEqual(['joined-l', 'pending-l', 'revoked-l', 'suspended-l'].sort((a, b) => {
-      const name = (id: string) => (id === 'joined-l' || id === 'pending-l' ? 'A first' : id === 'revoked-l' ? 'A a' : 'B suspended');
-      return name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : a < b ? -1 : 1;
-    }));
+    // 'A a' < 'A first' < 'B suspended', bytewise; the two 'A first' servers by id.
+    expect(servers(await get()).map((s) => s.id)).toEqual(['revoked-l', 'joined-l', 'pending-l', 'suspended-l']);
+  });
+
+  it('is for simple cross-origin GETs: the GET carries Access-Control-Allow-Origin: *, an OPTIONS preflight is not answered with a CORS header (the contract, #69)', async () => {
+    expect((await get()).headers.get('access-control-allow-origin')).toBe('*');
+    const r = await call(testApp(), 'OPTIONS', '/v1/servers');
+    expect(r.headers.get('access-control-allow-origin')).toBeNull();
+    expect(r.headers.get('access-control-allow-methods')).toBeNull();
   });
 
   it('needs no credential', async () => {
@@ -118,4 +123,3 @@ describe('GET /v1/servers with nothing listed', () => {
   });
 });
 
-beforeAll(() => undefined);
