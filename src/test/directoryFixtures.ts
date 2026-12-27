@@ -3,6 +3,7 @@
  * `active` and a `retired` key; one more `joined` server with a `revoked` key; registry keys in `current`, `verify_only`,
  * `reissue_only` and `revoked`. Rows are written by SQL, not by the operations under test.
  */
+import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { generateServerKeyPair } from '../../packages/registry-client/src/index.js';
 import { testDb } from './db.js';
@@ -40,10 +41,13 @@ export async function seedDirectoryFixture(db: PrismaClient = testDb): Promise<F
   await db.serverKey.deleteMany({ where: { serverId: 'extra' } });
   await addKey(db, 'extra', 'revoked', keys);
 
+  // The damaged-row log remembers a kid for a day, in the process (src/lib/damagedRowLog.ts). A kid shared by two cases would let
+  // the first one use up the day's line for the second, whatever order they run in (#96): every call gets its own kids, one nonce.
+  const nonce = randomBytes(4).toString('hex');
   const registryKids: Record<string, string> = {};
   for (const state of ['current', 'verify_only', 'reissue_only', 'revoked'] as const) {
     const jwk = publicOf(newP256Jwk());
-    const kid = `rk-${state}`;
+    const kid = `rk-${state}-${nonce}`;
     await db.registryKey.create({ data: { kid, publicJwk: jwk as object, state } });
     registryKids[state] = kid;
   }
