@@ -102,6 +102,8 @@ async function boot(): Promise<void> {
     databaseUrl: config.databaseUrl,
   });
   // The push (R8b): on one host at a time, by its own session lock. Not in tests (they start it themselves), and not in the restore state (R12a).
+  // What keeps running in the restore state cannot change or add a name: the sweep only deletes what has expired; the identity pool refills, the
+  // counter flush, the counter cleanup and the prefix length touch no `handles` row (they write identities, counters and the prefix setting).
   const push =
     config.nodeEnv === 'test'
       ? null
