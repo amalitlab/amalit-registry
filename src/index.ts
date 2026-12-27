@@ -16,6 +16,7 @@ import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
 import { ClaimCounter } from './lib/claimCounter.js';
 import { getDb } from './lib/db.js';
+import { startIdentities } from './lib/identityPool.js';
 import { reportError } from './lib/errorReport.js';
 import { log } from './lib/log.js';
 import { createSigner, type DigestSigner } from './lib/signer.js';
@@ -34,7 +35,7 @@ const config = loadConfigOrExit(process.env);
 log.level = config.logLevel;
 
 const db = getDb(config.databaseUrl);
-// This host's claim counts: the reserve route (R5a) reads them, the claim routes (R5b) add to them.
+// This host's claim counts: the reserve route counts a claim when it is made (R5b) and reads the day's total for the limit.
 const claimCounter = new ClaimCounter();
 let server: Server | null = null;
 let jobs: { stop(): Promise<void> } | null = null;
@@ -80,8 +81,10 @@ async function boot(): Promise<void> {
     throw err;
   }
   if (stopping) return;
-  // The routes that sign arrive with R5b; until then the signer is only checked here.
-  const app = buildApp({ config, db, claimCounter });
+  // The registry's 1,024 padding ids once (waiting for the other hosts' boots), then this host's pool and its first batch: both before the port opens.
+  const identityPool = await startIdentities(db);
+  if (stopping) return;
+  const app = buildApp({ config, db, claimCounter, signer, identityPool });
   server = app.listen(config.port, () => {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');

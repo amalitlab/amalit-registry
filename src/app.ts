@@ -16,7 +16,9 @@ import type { Config } from './config.js';
 import type { PrismaClient } from './generated/prisma/index.js';
 import type { ClaimCounter } from './lib/claimCounter.js';
 import type { Clock } from './lib/dbClock.js';
+import type { IdentityPool } from './lib/identityPool.js';
 import { createRateLimits, type RateLimits } from './lib/rateLimits.js';
+import type { DigestSigner } from './lib/signer.js';
 
 /** What a route module needs to mount signed routes. */
 export interface SignedRoutes {
@@ -27,13 +29,23 @@ export interface SignedRoutes {
 /**
  * @param deps.claimCounter this host's claim counter: the one `src/index.ts` makes and flushes, which the reserve route reads for the
  *   day's claim limit. It is required, so that a second counter cannot be made by mistake.
+ * @param deps.signer the registry's receipt signer (R5b): the confirm signs with it. A promise is accepted, for tests that make it once.
+ * @param deps.identityPool this host's pool of identity ids (R5b), made at boot (`startIdentities`).
  * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
  * @param deps.hostNow for tests only: the host clock the damaged-row log of `jwks.json` reads (default: `Date.now`; a log interval is not a window, B12).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
  *   through the same request line and error handler; given the app's `requireServer` for signed test routes.
  */
 export function buildApp(
-  deps: { config: Config; db: PrismaClient; claimCounter: ClaimCounter; clock?: Clock; hostNow?: () => number },
+  deps: {
+    config: Config;
+    db: PrismaClient;
+    claimCounter: ClaimCounter;
+    signer: DigestSigner | Promise<DigestSigner>;
+    identityPool: Pick<IdentityPool, 'take'>;
+    clock?: Clock;
+    hostNow?: () => number;
+  },
   testRoutes?: (router: Router, signed: SignedRoutes) => void,
 ): Express {
   const app = express();

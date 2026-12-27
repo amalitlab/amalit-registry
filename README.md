@@ -31,6 +31,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
 | `TRUST_PROXY_HOPS` | `0` | How many proxies in front of the registry add `X-Forwarded-For` (Express's `trust proxy`). At `0` the client address is the connection's: behind a proxy every caller would then be one address, so set it there (R12) |
 | `RESERVATION_TTL_SECONDS` | `3600` | How long a name reservation holds the name (R5a), from 1 to `3600`: the promise says "up to about an hour", so a larger value stops the boot |
+| `COMMIT_WINDOW_SECONDS` | `900` | How long a name stays `pending` after the confirm, and `active` after the commit (so a repeat of either call, after a lost answer, still works), from 1 to `900`: the promise says "up to about an hour" in all, so a larger value stops the boot |
 | `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
 | `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
 | `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
@@ -141,6 +142,22 @@ for the migrations when it is set.
 
 The rate limits are counted in memory on each host, so a ceiling is its number times the hosts. Over a limit the
 answer is 429 `RATE_LIMITED` with `Retry-After: 60` (`3600` for the hourly one).
+
+### Claiming a name, and the first boot (R5b)
+
+A name is claimed in three signed calls: `POST /v1/names/reserve` (a reservation, up to an hour), `POST /v1/names/confirm`
+`{ reservation, kind }` (the name becomes `pending`; a `user` claim learns its identity `id`; no receipt yet), and
+`POST /v1/names/commit` `{ reservation }` (the name becomes `active` and the answer is the signed receipt). Each of the last two
+can be repeated for `COMMIT_WINDOW_SECONDS` if its answer is lost: a repeated confirm answers the same `id`, a repeated commit
+the same receipt, byte for byte, from any host. Neither call moves the window: a repeat of the commit on an `active` row is answered while the window the commit started is open. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
+`handles` row sealed with a key derived from the reservation token (`src/lib/seal.ts`), so a copy of the table cannot read it.
+
+The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
+reservation that is released or lapses stays counted for the day, because the registry keeps no server beside a reservation.
+
+On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
+mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
+writes nothing to `identities`.
 
 ### Signed requests and jobs
 
