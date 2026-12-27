@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from '../lib/errors.js';
 import { redirectLogOutput } from '../lib/log.js';
@@ -199,7 +199,6 @@ describe('GET /.well-known/jwks.json', () => {
 
   it('the wired interval is one day, well under the 14 days a log is kept, and the route\'s clock decides it (#58 item 1)', async () => {
     expect(UNREADABLE_LOG_INTERVAL_MS).toBe(24 * 60 * 60 * 1000);
-    expect(UNREADABLE_LOG_INTERVAL_MS).toBeLessThan(14 * 24 * 60 * 60 * 1000);
     expect(UNREADABLE_LOG_CAP).toBe(1000);
     await seed();
     const jwk = newP256Jwk();
@@ -210,7 +209,7 @@ describe('GET /.well-known/jwks.json', () => {
     const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
     const seen = () => lines.filter((l) => l.includes('jwks.row_unreadable')).length;
     try {
-      const get = () => call(testApp({ now: () => now }), 'GET', '/.well-known/jwks.json');
+      const get = () => call(testApp({ hostNow: () => now }), 'GET', '/.well-known/jwks.json');
       await get();
       now += UNREADABLE_LOG_INTERVAL_MS - 1;
       await get();
@@ -219,6 +218,32 @@ describe('GET /.well-known/jwks.json', () => {
       await get();
       expect(seen()).toBe(2);
     } finally {
+      undo();
+    }
+  });
+
+  it('with no injected clock the route reads the host clock: a damaged row is logged again after a day, not before (#78 item 1)', async () => {
+    await seed();
+    const jwk = newP256Jwk();
+    const signer = await createSoftwareSigner(jwk);
+    await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: 'AAAA' }, state: 'verify_only' } });
+    const lines: string[] = [];
+    const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
+    const seen = () => lines.filter((l) => l.includes('jwks.row_unreadable')).length;
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      const t0 = Date.now() + 10 * 24 * 60 * 60 * 1000; // a day this module's log has not seen
+      const get = (at: number) => {
+        clock.mockReturnValue(at);
+        return call(testApp(), 'GET', '/.well-known/jwks.json');
+      };
+      await get(t0);
+      await get(t0 + UNREADABLE_LOG_INTERVAL_MS - 1);
+      expect(seen()).toBe(1);
+      await get(t0 + UNREADABLE_LOG_INTERVAL_MS);
+      expect(seen()).toBe(2);
+    } finally {
+      clock.mockRestore();
       undo();
     }
   });

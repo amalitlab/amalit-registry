@@ -6,8 +6,8 @@ const DAY = 24 * 60 * 60 * 1000;
 function make(cap: number) {
   const lines: string[] = [];
   let now = 1_000_000;
-  const log = createDamagedRowLog({ cap, intervalMs: DAY, emit: (line) => void lines.push(line) });
-  const note = (kid: string) => log(kid, now);
+  const noteAt = createDamagedRowLog({ cap, intervalMs: DAY, emit: (line) => void lines.push(line) });
+  const note = (kid: string) => noteAt(kid, now);
   return { note, lines, advance: (ms: number) => void (now += ms) };
 }
 
