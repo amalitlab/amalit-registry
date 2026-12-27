@@ -109,6 +109,12 @@ describe('loadConfig: the signer (#4)', () => {
     }
   });
 
+  it('the allowed NODE_ENV counts after trimming, as every variable does (#42 item 3)', () => {
+    const software = { ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(newP256Jwk()) };
+    for (const nodeEnv of [' test ', 'development\n', '\tdevelopment']) expect(loadConfig({ ...software, NODE_ENV: nodeEnv }).signer.kind).toBe('software');
+    expect(loadConfig({ ...software, NODE_ENV: ' test ' }).nodeEnv).toBe('test');
+  });
+
   it('refuses another SIGNER, and a refusal never echoes the private key', () => {
     expect(refusal({ ...BASE, SIGNER: 'hsm', KMS_KEY_ID: 'alias/registry' }).variables).toEqual(['SIGNER']);
     const jwk = newP256Jwk();

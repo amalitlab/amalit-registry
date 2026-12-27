@@ -22,6 +22,9 @@
     "admin:server-unsuspend": "tsx src/admin/server-unsuspend.ts",
     "admin:server-revoke": "tsx src/admin/server-revoke.ts",
     "admin:server-set": "tsx src/admin/server-set.ts",
+    "admin:server-key-replace": "tsx src/admin/server-key-replace.ts",
+    "admin:server-key-revoke": "tsx src/admin/server-key-revoke.ts",
+    "admin:suspension-lift": "tsx src/admin/suspension-lift.ts",
     "admin:events": "tsx src/admin/events.ts",
     "admin:registry-key-add": "tsx src/admin/registry-key-add.ts",
     "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts"

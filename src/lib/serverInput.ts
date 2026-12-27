@@ -1,5 +1,6 @@
 /** Shared checks of the server operations (R3a): the production URL rule, and the reason for a failed conditional update. */
 import type { Prisma } from '../generated/prisma/index.js';
+import { isDevelopmentEnvironment } from './devEnvironment.js';
 import { OperatorError } from './operatorError.js';
 
 /**
@@ -7,7 +8,7 @@ import { OperatorError } from './operatorError.js';
  * parser would otherwise read for itself is either FOLDED to one form or REFUSED (`url-invalid`); nothing is silently
  * reinterpreted. (amalit-registry#37, #41; cor:urn:010:06 says nothing of a spelling, so folding and refusing both fit.)
  *
- * REFUSED, in both addresses: not an absolute `http(s)://<host>` URL (https only with NODE_ENV=production); an empty authority
+ * REFUSED, in both addresses: not an absolute `http(s)://<host>` URL (http only with NODE_ENV development or test, see `isDevelopmentEnvironment`; anything else is https only); an empty authority
  * (`https:///x` would be read as host `x`: changes would be pushed to a server nobody named); a backslash, white space or a
  * control character anywhere (the parser turns `\` into `/` and strips tabs and newlines); credentials; a query or a fragment,
  * a bare `?` or `#` included (the parser reports both as empty, so the raw text is checked); a dot segment (`.` or `..`, also
@@ -27,7 +28,8 @@ function normaliseUrl(value: string, keepTrailingSlash: boolean): string {
   } catch {
     throw new OperatorError('url-invalid');
   }
-  const ok = process.env.NODE_ENV === 'production' ? url.protocol === 'https:' : url.protocol === 'https:' || url.protocol === 'http:';
+  // https always; http only in development or test (the allow-list of A7: anything else counts as production).
+  const ok = url.protocol === 'https:' || (url.protocol === 'http:' && isDevelopmentEnvironment(process.env.NODE_ENV));
   const hasHost = /^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]/i.test(value);
   const rawPath = value.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
   if (

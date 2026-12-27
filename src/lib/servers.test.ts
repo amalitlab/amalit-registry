@@ -127,6 +127,24 @@ describe('addServer', () => {
       await add({ id: 'eu2', baseUrl: 'http://eu2.example.test', prefixCode: 'e2', publicJwk: newPublicJwk(), pushUrl: 'http://eu2.example.test/p' });
       expect(await testDb.server.count()).toBe(2);
     });
+
+    it('http is accepted only under NODE_ENV development or test, after trimming: any other spelling, unset or empty counts as production (#42 item 1)', async () => {
+      for (const nodeEnv of ['Production', 'PRODUCTION', 'prod', 'staging', 'Test', '', '  ', undefined]) {
+        if (nodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = nodeEnv;
+        expect(await reasonOf(add({ baseUrl: 'http://eu.example.test' })), `base_url, NODE_ENV=${String(nodeEnv)}`).toBe('url-invalid');
+        expect(await reasonOf(add({ pushUrl: 'http://eu.example.test/p' })), `push_url, NODE_ENV=${String(nodeEnv)}`).toBe('url-invalid');
+      }
+      expect(await testDb.server.count()).toBe(0);
+      // https is accepted whatever the spelling.
+      delete process.env.NODE_ENV;
+      await add({ id: 'eu1', prefixCode: 'e1', baseUrl: 'https://eu1.example.test', publicJwk: newPublicJwk(), pushUrl: 'https://eu1.example.test/p' });
+      for (const [i, nodeEnv] of ['development', ' test ', ' development'].entries()) {
+        process.env.NODE_ENV = nodeEnv;
+        await add({ id: `ok${i}`, prefixCode: `o${i}`, baseUrl: `http://ok${i}.example.test`, publicJwk: newPublicJwk(), pushUrl: `http://ok${i}.example.test/p` });
+      }
+      expect(await testDb.server.count()).toBe(4);
+    });
   });
 
   describe('the address is stored in one spelling (amalit-registry#37)', () => {
@@ -554,6 +572,8 @@ describe('setServer', () => {
     const was = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
     try {
+      expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'a', { pushUrl: 'http://a.example.test/p' })))).toBe('url-invalid');
+      delete process.env.NODE_ENV;
       expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'a', { pushUrl: 'http://a.example.test/p' })))).toBe('url-invalid');
     } finally {
       process.env.NODE_ENV = was;

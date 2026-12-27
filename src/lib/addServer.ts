@@ -27,7 +27,7 @@ const CODE = /^[a-z0-9]{2,8}$/;
  * bytes: decode, check the length, re-encode and compare. Another spelling of the same bytes (an unused bit set) would give
  * another thumbprint and so slip past `key-known`. Returns the member set the thumbprint covers.
  */
-function publicKeyOf(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } {
+export function publicKeyOf(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } {
   if (typeof jwk !== 'object' || jwk === null || Array.isArray(jwk)) throw new OperatorError('key-invalid');
   const k = jwk as Record<string, unknown>;
   if (k.kty !== 'OKP' || k.crv !== 'Ed25519' || typeof k.x !== 'string' || 'd' in k) throw new OperatorError('key-invalid');

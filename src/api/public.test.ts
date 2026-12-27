@@ -174,6 +174,28 @@ describe('GET /.well-known/jwks.json', () => {
     expect(quiet.filter((l) => l.includes('jwks.row_unreadable'))).toEqual([]);
   });
 
+  it('a damaged row is logged once per row per process, not once per request, and another damaged row is logged again (#42 item 4)', async () => {
+    await seed();
+    const damage = async () => {
+      const jwk = newP256Jwk();
+      const signer = await createSoftwareSigner(jwk);
+      await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: 'AAAA' }, state: 'verify_only' } });
+    };
+    const lines: string[] = [];
+    const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
+    const seen = () => lines.filter((l) => l.includes('jwks.row_unreadable')).length;
+    try {
+      await damage();
+      for (let i = 0; i < 5; i++) await call(testApp(), 'GET', '/.well-known/jwks.json');
+      expect(seen()).toBe(1);
+      await damage();
+      for (let i = 0; i < 3; i++) await call(testApp(), 'GET', '/.well-known/jwks.json');
+      expect(seen()).toBe(2);
+    } finally {
+      undo();
+    }
+  });
+
   it('GET /v1/info holds no key material', async () => {
     const rows = await seed();
     const r = await call(testApp(), 'GET', '/v1/info');
