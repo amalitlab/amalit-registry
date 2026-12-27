@@ -52,10 +52,16 @@ export function isIdShaped(value: string): boolean {
 }
 
 /**
- * True when a string HOLDS an identity id: a run of exactly 32 hex characters bounded by non-hex ones (a 33-hex sha is not an
- * id), after NFKC, and again with white space and hyphens removed, so a hyphenated UUID or an id split by a space is found too.
+ * True when a string HOLDS an identity id: a run of exactly 32 hex characters bounded by non-hex ones, after NFKC, and again with
+ * every character that is not a letter or a digit removed (a space, a hyphen, `_ . : / |`, a zero-width character or a soft
+ * hyphen), so an id split by any separator is found too. Letters stay, so a word still bounds a run.
+ *
+ * Accepted on purpose: a run of 33 or more hex characters is not an id (a sha-256 must pass), so an id with a hex character glued to
+ * it (`a<id>`, `<id>0`) is not found; and a word that starts or ends in a-f next to a split id can lengthen its run past 32
+ * (#30). An id that is also minted by this server in 32 hex (the request id, `randomBytes(16)`) is refused in an event: write events
+ * with a prefixed request id, and mint key ids (`kid`) with a prefix.
  */
 export function containsId(value: string): boolean {
   const n = value.normalize('NFKC');
-  return ID_RUN.test(n) || ID_RUN.test(n.replace(/[\s-]/g, ''));
+  return ID_RUN.test(n) || ID_RUN.test(n.toLowerCase().replace(/[^a-z0-9]/g, ''));
 }

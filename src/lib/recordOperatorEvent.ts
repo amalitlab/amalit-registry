@@ -27,8 +27,8 @@ export interface OperatorEvent {
  *    names one (normal form, see handleIdentityKeys.ts);
  *  - a `detail` value that is not a string, number, boolean or null is refused: JSON from a script can nest a key the flat type
  *    forbids.
- * A residual the guard cannot close: a free-text value that happens to be a name has no shape to match. A key id (`kid`) of
- * exactly 32 hex characters is refused as a target: mint key ids with a prefix.
+ * A residual the guard cannot close: a free-text value that happens to be a name has no shape to match. A key id (`kid`) or a
+ * request id of exactly 32 hex characters is refused: write them with a prefix.
  */
 export function holdsNameAndId(event: OperatorEvent): boolean {
   const detail = event.detail ?? {};
