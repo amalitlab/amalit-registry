@@ -6,6 +6,7 @@ import { RegistryError } from './errors.js';
 import { OperatorError } from './operatorError.js';
 import { FIXED_RESERVED_WORDS, listReservedWords, reserveWord, SEED_RESERVED_WORDS, unreserveWord } from './reservedWords.js';
 import { reserveName } from './reserveName.js';
+import { validateRootName } from './validateRootName.js';
 
 afterAll(() => testDb.$disconnect());
 beforeEach(() => resetDb());
@@ -145,10 +146,25 @@ describe('name-unreserve', () => {
   });
 
   // #77 item 1: a word the library refuses cannot be freed, so name-unreserve says so instead of printing ok and hiding the row.
-  it.each(SEED_RESERVED_WORDS.filter((w) => !FIXED_RESERVED_WORDS.includes(w)))('frees the seed word %s: reserveName then succeeds', async (word) => {
-    expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 0, line: 'ok' });
+  // The seeds past the five are `ok` in urn-lib-js 0.1.0, so they can be freed. The test follows the library's verdict so that a
+  // pin bump that reserves one turns the case into the refusal it should be (#92 item 3), not into a red test about nothing.
+  it.each(SEED_RESERVED_WORDS.filter((w) => !FIXED_RESERVED_WORDS.includes(w)))('the seed word %s is freed when the library accepts it, and refused when it reserves it', async (word) => {
+    if (validateRootName(word) === 'ok') {
+      expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 0, line: 'ok' });
+      expect(await testDb.handle.count({ where: { name: word } })).toBe(0);
+      await expect(reserveName(testDb, word, 3600)).resolves.toBeDefined();
+    } else {
+      expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 1, line: 'failed: fixed-reserved-word' });
+      expect(await testDb.handle.count({ where: { name: word } })).toBe(1);
+    }
+  });
+
+  // #92 item 1: the library check runs before the DELETE, so a library-reserved word with no row is refused for what it is.
+  it.each(['memory', 'node'])('%s, a word the library reserves, with no row answers fixed-reserved-word and writes no event', async (word) => {
     expect(await testDb.handle.count({ where: { name: word } })).toBe(0);
-    await expect(reserveName(testDb, word, 3600)).resolves.toBeDefined();
+    expect(await reasonOf(inTx((tx) => unreserveWord(tx, word)))).toBe('fixed-reserved-word');
+    expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 1, line: 'failed: fixed-reserved-word' });
+    expect(await events()).toEqual([]);
   });
 
   it.each(['memory', 'node', 'user', 'agent'])('refuses a row for %s, a word the URN library reserves outside the five, with fixed-reserved-word: the row stays and no event is written', async (word) => {
