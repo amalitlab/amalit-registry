@@ -14,6 +14,7 @@ describe('the vocabulary of operator events', () => {
       'identity-unblock',
       'name-reserve',
       'name-unreserve',
+      'names-import',
       'registry-key-add',
       'registry-key-rotate',
       'server-add',
@@ -34,7 +35,7 @@ describe('the vocabulary of operator events', () => {
       'server-add': 'server', 'server-approve': 'server', 'server-suspend': 'server', 'server-unsuspend': 'server', 'server-revoke': 'server', 'server-set': 'server',
       'registry-key-add': 'registry_key', 'registry-key-rotate': 'registry_key',
       'server-key-replace': 'server', 'server-key-revoke': 'server_key', 'suspension-lift': 'suspension',
-      'name-reserve': 'name', 'name-unreserve': 'name',
+      'name-reserve': 'name', 'name-unreserve': 'name', 'names-import': 'names',
     })) {
       expect(EVENT_VOCABULARY[action]!.targetKind, action).toBe(kind);
       expect(eventShapeError({ action, targetKind: kind as never })).toBeNull();
@@ -157,5 +158,19 @@ describe('the types of a detail value', () => {
     expect(eventShapeError({ action, targetKind: 'name', detail: {} })).toBeNull();
     expect(eventShapeError({ action, targetKind: 'server' })).toBe('target-kind');
     expect(eventShapeError({ action, targetKind: 'name', detail: { why: 'x' } })).toBe('detail-key');
+  });
+
+  // R11 (amalit-registry#19): one event per import; the target is the state asked for; the details are counts, never a name or a line.
+  it('names-import: target kind names, six count details, no other detail key, no other target kind', () => {
+    expect(EVENT_VOCABULARY['names-import']).toEqual({
+      targetKind: 'names',
+      detail: { inserted: { kind: 'count' }, takenOver: { kind: 'count' }, present: { kind: 'count' }, invalid: { kind: 'count' }, conflicts: { kind: 'count' }, lines: { kind: 'count' } },
+    });
+    const detail = { inserted: 9, takenOver: 1, present: 2, invalid: 3, conflicts: 4, lines: 20 };
+    expect(eventShapeError({ action: 'names-import', targetKind: 'names', detail })).toBeNull();
+    expect(eventShapeError({ action: 'names-import', targetKind: 'name', detail })).toBe('target-kind');
+    expect(eventShapeError({ action: 'names-import', targetKind: 'names', detail: { ...detail, skipped: 1 } })).toBe('detail-key');
+    expect(eventShapeError({ action: 'names-import', targetKind: 'names', detail: { ...detail, invalid: 'Bad Name' } })).toBe('detail-value');
+    expect(eventShapeError({ action: 'names-import', targetKind: 'names', detail: { ...detail, lines: -1 } })).toBe('detail-value');
   });
 });

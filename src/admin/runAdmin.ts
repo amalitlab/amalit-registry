@@ -63,7 +63,9 @@ export async function executeAdmin(
     if (err instanceof ConfigError) return { code: 1, line: `failed: config.invalid: ${err.variables.join(' ')}` };
     const code = err instanceof OperatorError ? err.reason : err instanceof RegistryError ? err.code : 'INTERNAL';
     const kids = err instanceof OperatorError ? err.kids : [];
-    return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map(keyLine) } : {}) };
+    const lines = err instanceof OperatorError ? err.lines : [];
+    const more = [...kids.map(keyLine), ...lines];
+    return { code: 1, line: `failed: ${code}`, ...(more.length > 0 ? { more } : {}) };
   }
 }
 

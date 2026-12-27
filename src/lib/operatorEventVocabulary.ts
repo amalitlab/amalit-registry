@@ -48,6 +48,12 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
   'name-reserve': NAME,
   'name-unreserve': NAME,
+  // R11 (amalit-registry#19): one event per import. The target is the state the names were loaded as (`retired` or `reserved`); the
+  // details are counts, never a name and never a line number: a name has no shape the guard could see.
+  'names-import': {
+    targetKind: 'names',
+    detail: { inserted: { kind: 'count' }, takenOver: { kind: 'count' }, present: { kind: 'count' }, invalid: { kind: 'count' }, conflicts: { kind: 'count' }, lines: { kind: 'count' } },
+  },
 };
 
 const KID = /^[A-Za-z0-9_-]{43}$/;
