@@ -75,25 +75,73 @@ describe('GET /v1/directory', () => {
   it('an entry has no pushUrl, note, limit, feed position or timestamp', async () => {
     const a = await fetchDirectory();
     for (const s of directory(a).servers) expect(Object.keys(s).sort()).toEqual(['handlePrefix', 'id', 'keys', 'state', 'url']);
-    for (const marker of ['push', 'note', 'claim', 'limit', 'acked', 'listed', 'region', 'displayName', 'createdAt', 'approvedAt', '"d"']) expect(a.text).not.toContain(marker);
+    // The scan is for field names and values the entry must not carry. Random key material (a kid, an x, a y) is cut out first:
+    // a base64url string can hold a marker by chance (about 1e-5 per key), and the key-set assertion above covers the keys.
+    const d = directory(a);
+    let text = a.text;
+    for (const k of [...d.servers.flatMap((s) => s.keys), ...d.registryKeys]) {
+      for (const v of [k.kid, k.publicJwk.x, k.publicJwk.y]) if (v) text = text.split(v).join('');
+    }
+    for (const marker of ['push', 'note', 'claim', 'limit', 'acked', 'listed', 'region', 'displayName', 'createdAt', 'approvedAt', '"d"']) expect(text).not.toContain(marker);
   });
 
-  it('serves a key from its public members only, and leaves a damaged row out', async () => {
+  it('serves a server key from its public members only (a private member and extras are dropped)', async () => {
     const good = fixture.keys.get('joined-l')![0]!;
     await testDb.serverKey.update({ where: { kid: good.kid }, data: { publicJwk: { kty: 'OKP', crv: 'Ed25519', x: good.x, d: 'SECRET', kid: 'zz', extra: 1 } } });
+    const a = await fetchDirectory();
+    expect(a.text).not.toContain('SECRET');
+    const k = directory(a).servers.find((x) => x.id === 'joined-l')!.keys.find((x) => x.kid === good.kid)!;
+    expect(k.publicJwk).toEqual({ kty: 'OKP', crv: 'Ed25519', x: good.x });
+  });
+
+  it('a damaged SERVER key row is left out and noted once, with no kid', async () => {
     const bad = fixture.keys.get('joined-l')![1]!;
     await testDb.serverKey.update({ where: { kid: bad.kid }, data: { publicJwk: { kty: 'RSA' } } });
+    let a!: Answer;
+    const captured = await captureOutput(async () => { a = await fetchDirectory(); });
+    expect(directory(a).servers.find((x) => x.id === 'joined-l')!.keys.map((k) => k.kid)).not.toContain(bad.kid);
+    expect(captured.logs.split('directory.row_unreadable').length - 1).toBe(1);
+    expect(captured.logs).not.toContain(bad.kid);
+  });
+
+  it('a damaged REGISTRY key row is left out and noted once, with no kid', async () => {
     await testDb.registryKey.update({ where: { kid: 'rk-revoked' }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
     let a!: Answer;
     const captured = await captureOutput(async () => { a = await fetchDirectory(); });
-    expect(a.text).not.toContain('SECRET');
-    const s = directory(a).servers.find((x) => x.id === 'joined-l')!;
-    expect(s.keys.map((k) => k.kid)).toEqual([good.kid]);
-    expect(s.keys[0]!.publicJwk).toEqual({ kty: 'OKP', crv: 'Ed25519', x: good.x });
     expect(directory(a).registryKeys.map((k) => k.kid)).not.toContain('rk-revoked');
-    expect(captured.logs).toContain('directory.row_unreadable');
-    expect(captured.logs).not.toContain(bad.kid);
+    expect(captured.logs.split('directory.row_unreadable').length - 1).toBe(1);
     expect(captured.logs).not.toContain('rk-revoked');
+  });
+
+  // #69 item 1 (SECURITY F1): a registry key row that holds a private member `d` or an extra member is served as kty, crv, x, y only.
+  it.each(['verify_only', 'revoked'] as const)('serves a %s registry key from kty, crv, x and y only, whatever else its row holds', async (state) => {
+    const kid = `rk-${state}`;
+    const row = await testDb.registryKey.findUniqueOrThrow({ where: { kid } });
+    const jwk = row.publicJwk as { kty: string; crv: string; x: string; y: string };
+    await testDb.registryKey.update({ where: { kid }, data: { publicJwk: { ...jwk, d: 'REGISTRY-PRIVATE', extraMember: 'EXTRA-MEMBER-VALUE', kid: 'other' } } });
+    const a = await fetchDirectory();
+    expect(a.text).not.toContain('REGISTRY-PRIVATE');
+    expect(a.text).not.toContain('EXTRA-MEMBER-VALUE');
+    expect(directory(a).registryKeys.find((k) => k.kid === kid)!.publicJwk).toEqual({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y });
+  });
+
+  // #69 item 7: a server with no key at all (kid is null in the join) is listed with an empty key list.
+  it('lists a server that has no key, with keys: []', async () => {
+    await testDb.serverKey.deleteMany({ where: { serverId: 'joined-u' } });
+    const s = directory(await fetchDirectory()).servers.find((x) => x.id === 'joined-u')!;
+    expect(s).toMatchObject({ id: 'joined-u', state: 'joined', keys: [] });
+  });
+
+  // #69 item 7: a caller that is not joined gets its own code and never the directory (separate codes, not one shared answer).
+  it.each([
+    ['pending', 'SERVER_NOT_JOINED', 403],
+    ['suspended', 'SERVER_SUSPENDED', 403],
+    ['revoked', 'SERVER_REVOKED', 403],
+  ] as const)('a %s caller gets %s and never the directory', async (state, code, status) => {
+    const c = await seedSigningServer(`caller-${state}`, state, state === 'revoked' ? 'revoked' : 'active');
+    const r = await call(app, 'GET', PATH, { headers: { authorization: `Amalit-Server ${await tokenFor(c, PATH, '', { method: 'GET' })}` } });
+    expect([r.status, codeOf(r)]).toEqual([status, code]);
+    expect(r.text).not.toContain('registryKeys');
   });
 
   it('has a strong ETag of the body bytes and Cache-Control: private, no-cache', async () => {
