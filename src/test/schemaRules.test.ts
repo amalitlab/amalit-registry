@@ -59,6 +59,13 @@ describe('U1', () => {
     }
   });
 
+  it('fails for a synonym pair: nick + principal, name + account_id, alias + uuid', async () => {
+    for (const [n, i] of [['nick', 'principal'], ['name', 'account_id'], ['alias', 'uuid']]) {
+      const found = await findAfter([`CREATE TABLE y2 (${n} text, ${i} text)`]);
+      expect(found.some((l) => l.includes('table y2')), `${n} + ${i}`).toBe(true);
+    }
+  });
+
   it('fails for a name column on identities (identities.id is an identity column)', async () => {
     const found = await findAfter(['ALTER TABLE identities ADD COLUMN name text']);
     expect(found.some((l) => l.includes('table identities')), 'name on identities').toBe(true);

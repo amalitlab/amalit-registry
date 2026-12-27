@@ -81,6 +81,50 @@ describe('recordOperatorEvent', () => {
     expect(await testDb.operatorEvent.count()).toBe(0);
   });
 
+  // The 2nd review (#29 at 640c3bab, all four seats): an id is FOUND in a string, not only a string that is one.
+  it('an id inside a longer string, padded, hyphenated or in a key, beside a name, is refused', async () => {
+    const dashed = `${ID.slice(0, 8)}-${ID.slice(8, 12)}-${ID.slice(12, 16)}-${ID.slice(16, 20)}-${ID.slice(20)}`;
+    const forms: Array<[string, Partial<OperatorEvent>]> = [
+      ['trailing space', { detail: { note: `${ID} ` } }],
+      ['trailing newline', { detail: { note: `${ID}\n` } }],
+      ['in a sentence', { detail: { reason: `merged into ${ID}` } }],
+      ['id=', { detail: { reason: `for id=${ID}` } }],
+      ['hyphenated UUID', { detail: { note: dashed } }],
+      ['split by a space', { detail: { note: `${ID.slice(0, 16)} ${ID.slice(16)}` } }],
+      ['in action', { action: `ban ${ID}` }],
+      ['as a detail key', { detail: { [ID]: true } }],
+      ['as a key, embedded', { detail: { [`ref-${ID}`]: true } }],
+      ['in actor', { actor: `op:${ID}` }],
+      ['in a target of a name row', { target: `alice:${ID}` }],
+      ['fullwidth hex', { detail: { note: ID.replace(/c/g, '\uff43') } }],
+    ];
+    for (const [label, over] of forms) await refused({ ...base, targetKind: 'name', target: 'holger', ...over } as OperatorEvent, label);
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('33 hex characters, or 31, are not an id; an identity row needs a target that IS an id', async () => {
+    await testDb.$transaction(async (tx) => {
+      await recordOperatorEvent(tx, { ...base, targetKind: 'server', target: 'eu', detail: { sha: 'c'.repeat(33), short: 'c'.repeat(31) } });
+    });
+    await refused({ ...base, targetKind: 'identity', target: `alice:${ID}` }, 'identity target that is not an id');
+    await refused({ ...base, targetKind: 'identity', target: 'holger' }, 'identity target that is a name');
+    expect(await testDb.operatorEvent.count()).toBe(1);
+  });
+
+  it('a fullwidth name key and a synonym are judged like their plain spelling', async () => {
+    for (const key of ['\uff4e\uff41\uff4d\uff45', 'nick', 'alias', 'slug', 'title']) {
+      await refused({ ...base, targetKind: 'identity', target: ID, detail: { [key]: 'x' } }, `name key ${key}`);
+    }
+    for (const key of ['account_id', 'principal', 'userId', 'owner']) {
+      await refused({ ...base, targetKind: 'name', target: 'holger', detail: { [key]: 'x' } }, `identity key ${key}`);
+    }
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('display_name is a schema fact, not an event key: it is judged as a name there', async () => {
+    await refused({ ...base, targetKind: 'identity', target: ID, detail: { display_name: 'holger' } }, 'display_name');
+  });
+
   it('a detail value that is not a primitive is refused', async () => {
     await refused({ ...base, targetKind: 'server', target: 'eu', detail: { meta: { name: 'holger' } } as never }, 'nested object');
     await refused({ ...base, targetKind: 'server', target: 'eu', detail: { list: ['x'] } as never }, 'array');
