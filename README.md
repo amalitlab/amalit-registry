@@ -272,6 +272,17 @@ The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`:
 - **the claim flush**, every minute on each host, with no lock: each host adds its own claim counts;
 - **the counter cleanup**, daily under the lock `counter-cleanup`: `server_counters` rows more than 90 days old.
 
+### How we check the promise (R10)
+
+`docs/PROMISE.md` says what the registry keeps and never keeps. Three checks and one table keep the page and the code together:
+
+- **The boot check** (`src/lib/assertDatabaseKeepsNoHistory.ts`, rule U7). At boot the registry reads the database's settings and refuses to start, with one line naming each rule and no value, if the database keeps a history of statements: statement logging (`log_statement` not `none`, `log_min_duration_statement` or `log_min_duration_sample` not `-1`, or a `log_transaction_sample_rate` above 0), parameter logging (`log_parameter_max_length_on_error` not `0`, `log_error_verbosity` not `terse`), commit timestamps (`track_commit_timestamp` not `off`), an audit extension (`pgaudit`, `auto_explain`, `pg_stat_statements`, preloaded or installed), or a publication or a logical replication slot that covers the handles or identities tables. A setting it cannot read counts as a violation. It is off only where `isDevelopmentEnvironment` says so (`development` and `test`, exactly); `Production`, `prod` and an unset `NODE_ENV` all refuse. **It runs at boot only**: a setting changed afterwards is not seen until the next start. Test it with `pnpm vitest run src/lib/assertDatabaseKeepsNoHistory.test.ts`.
+- **The id test** (`src/test/identityIds.test.ts`, rule U2). 10,000 ids made the way the batch makes them must show no order by creation (the rank correlation of every prefix of length 1 to 8 stays under 0.05) and no fixed bits.
+- **The canary over every route** (`src/test/canaryCycle.test.ts`, rules U4, U5, U9, U13). A whole life of a name and an identity runs through the real app, then every log line, every byte on stdout and stderr and every error report is searched for the names, the id and the prefix that were used, each token and receipt, the signing member and a hash of each. It also checks that the name and receipt routes never name the calling server in a log line, that the other signed routes do, that a request line has only its allowed keys, and that the routes the app registers, each as a method and a path, are exactly the routes the cycle called (a new method on a path already called counts as a new route). **It sees only what this process writes.** The database's own log, the proxy's log and the registry's memory are not read here: the boot check covers the first, and the operator's runbook (R12) the second.
+- **The rules table** (`src/test/promiseRules.test.ts`). Each rule U1 to U14 names the test or boot check that holds it, the test asserts each file exists, and it compares the SHA-256 of `docs/PROMISE.md` with the hash Holger approved. This page changes only with his approval: change the hash in the same pull request that carries it.
+
+Run all of them with `pnpm vitest run src/lib/assertDatabaseKeepsNoHistory.test.ts src/test/identityIds.test.ts src/test/canaryCycle.test.ts src/test/promiseRules.test.ts`.
+
 ## Rules every change keeps
 
 - Every failure answers `{"error":{"code":"<CODE>"}}` and nothing else; codes are in `src/lib/errors.ts`.
