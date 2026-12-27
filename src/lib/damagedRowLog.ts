@@ -12,6 +12,10 @@ export interface DamagedRowLogOptions {
   intervalMs: number;
   now: () => number;
   emit: (line: string) => void;
+  /** The line for a row that cannot be read (default `jwks.row_unreadable`). */
+  unreadableLine?: string;
+  /** The last line when the cap is reached (default `jwks.row_unreadable.cap_reached`). */
+  capLine?: string;
 }
 
 export const ROW_UNREADABLE = 'jwks.row_unreadable';
@@ -26,12 +30,12 @@ export function createDamagedRowLog(options: DamagedRowLogOptions): (kid: string
     if (last === undefined && lastLogged.size >= options.cap) {
       if (!capReported) {
         capReported = true;
-        options.emit(ROW_UNREADABLE_CAP);
+        options.emit(options.capLine ?? ROW_UNREADABLE_CAP);
       }
       return;
     }
     if (last !== undefined && now - last < options.intervalMs) return;
     lastLogged.set(kid, now);
-    options.emit(ROW_UNREADABLE);
+    options.emit(options.unreadableLine ?? ROW_UNREADABLE);
   };
 }
