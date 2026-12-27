@@ -1,7 +1,7 @@
 {
   "name": "bad-1-hop-as-link",
   "description": "A hop passed off as a link: its `typ` is `amalit-hop+jwt`.",
-  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtaG9wK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJhIiwiYXVkIjoiYyIsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwicmNwdCI6Ilg3bVAxb1hSWDJHMWtWck4ya3BMQTZCcU0wLUVYbDdCbndlajRqbHRiSlkiLCJpYXQiOjE3OTgzNzI3NzB9.oBHYGdkEkJWLs7vPUYwpHXNokGSmFP2Py0bsErn2oFvNeh0-BtolS-FklgWxMK7gjDkgh5HU35OYBkIXSw2-Cg",
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtaG9wK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJhIiwiYXVkIjoiYyIsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwicmNwdCI6IjJzTGFOX0dtMEJ5V3JfOURxeExGbE52czBrQjBWbHhtMzRrdllrWGw1Q3MiLCJpYXQiOjE3OTgzNzI3NzB9.z1GdLpXJp5UjgKtEBJZvg6kuh_9Qks2cJXKyIQH1i0MPvmLs07mjvUOh9lcN_PfWCC7J-zqqpHoBtRjRVfR0Dw",
   "expect": {
     "code": "LINK_INVALID",
     "check": 1
@@ -266,5 +266,11 @@
   "directoryFetchedAt": "2026-12-27T11:59:55.000Z",
   "now": "2026-12-27T12:00:00.000Z",
   "self": "c",
-  "registry": "https://registry.example"
+  "registry": "https://registry.example",
+  "accepts": {
+    "google": true,
+    "github": true,
+    "email": true,
+    "appleTeam": "TEAM123456"
+  }
 }

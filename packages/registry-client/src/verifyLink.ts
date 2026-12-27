@@ -12,11 +12,11 @@
  * 5 every hop names the receipt's `sub` and its hash, and is signed by a key of its issuer that is not `revoked`;
  * 6 no server in the chain is `revoked` or unknown now (a `suspended` one may be in it);
  * 7 the id is not in the answer of the prefix query made for this link;
- * 8 (`bind`: one proof, of a kind this server accepts) is not built yet: it waits for Holger's answer to QAIK.
+ * 8 `bind` is one entry `{ m, d, team? }`, of a kind this server accepts (`ctx.accepts`; `apple` only for its one developer team).
  */
 import { RegistryClientError } from './errors.js';
 import { receiptHash, verifyReceipt, type ReceiptClaims } from './receipt.js';
-import { hopClaimsSchema, linkClaimsSchema } from './schemas.js';
+import { bindClaimSchema, hopClaimsSchema, linkClaimsSchema, type BindClaim } from './schemas.js';
 import { TYP } from './typ.js';
 import type { Directory } from './directory.js';
 import { COMPACT, isCanonicalSignature64, MAX_HOP_TOKEN, MAX_LINK_TOKEN, publicEd25519, readHeader, readPayload, verifySignature } from './tokens.js';
@@ -53,9 +53,16 @@ export interface VerifyLinkContext {
    * errors of both functions before it logs them (U5: a fetch error may carry the request URL, hence the id prefix).
    */
   fetchBlocked(id: string): Promise<readonly string[]>;
+  /**
+   * The sign-in kinds this server can take as proof (check 8): Google, GitHub and email each on or off, and Apple only within one
+   * developer team (a link whose `apple` entry names another team, or any team when `appleTeam` is absent, is refused).
+   */
+  accepts: { google: boolean; github: boolean; email: boolean; appleTeam?: string };
 }
 
 export interface VerifiedLink {
+  /** The one proof the link carries, as check 8 read it: the receiving server recomputes `d` from what the person gives and compares. */
+  bind: BindClaim;
   jti: string;
   exp: number;
   issuer: string;
@@ -179,5 +186,11 @@ export async function verifyLink(token: string, ctx: VerifyLinkContext): Promise
   const blocked = await ctx.fetchBlocked(claims.sub);
   if (!Array.isArray(blocked) || blocked.includes(claims.sub)) throw fail(7);
 
-  return { jti: link.jti, exp: link.exp, issuer: link.iss, receipt: link.receipt, claims, hops: link.hops };
+  // Check 8: `bind` is one entry, of a kind this server accepts. Its digest is the receiving server's to compare with the proof it is given.
+  const bind = bindClaimSchema.safeParse(link.bind);
+  if (!bind.success) throw fail(8);
+  const accepted = bind.data.m === 'apple' ? ctx.accepts.appleTeam !== undefined && bind.data.team === ctx.accepts.appleTeam : ctx.accepts[bind.data.m] === true;
+  if (!accepted) throw fail(8);
+
+  return { bind: bind.data, jti: link.jti, exp: link.exp, issuer: link.iss, receipt: link.receipt, claims, hops: link.hops };
 }

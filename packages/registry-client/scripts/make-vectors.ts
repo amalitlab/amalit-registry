@@ -8,8 +8,8 @@
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { buildLink, receiptHash, TYP, type Directory } from '../src/index.js';
-import { directoryOf, loadKeys, sign, type KeyEntry, type KeysFile } from './kit.js';
+import { bindDigest, buildLink, receiptHash, TYP, type Directory } from '../src/index.js';
+import { directoryOf, loadKeys, sign, TEST_ACCEPTS, TEST_PROOF, type KeyEntry, type KeysFile } from './kit.js';
 import { importJWK } from 'jose';
 
 export type Expect = 'ok' | { code: string; check?: number; unknownKid?: boolean };
@@ -23,6 +23,8 @@ export interface LinkVector {
   now: string;
   self: string;
   registry: string;
+  /** What the verifying server accepts as proof (check 8). */
+  accepts: { google: boolean; github: boolean; email: boolean; appleTeam?: string };
   /** The ids the prefix query answers. Absent: none. */
   blocked?: string[];
   /** True: `claimJti` answers false (this `jti` was seen before). */
@@ -67,9 +69,11 @@ export async function buildVectors(): Promise<Vector[]> {
   };
   const hop = async (o: { iss: string; aud: string; rc: string; sub?: string; rcpt?: string; key?: KeyEntry; typ?: string }): Promise<string> =>
     sign(o.key ?? srv(o.iss), 'EdDSA', { typ: o.typ ?? TYP.hop }, { v: 1, iss: o.iss, aud: o.aud, sub: o.sub ?? SUB, rcpt: o.rcpt ?? receiptHash(o.rc), iat: NOW_S - 30 });
-  const link = async (o: { rc: string; hops: string[]; iss?: string; aud?: string; iat?: number; exp?: number; key?: KeyEntry; typ?: string; alg?: 'EdDSA' | 'ES256'; jti?: string }): Promise<string> => {
+  const link = async (o: { rc: string; hops: string[]; iss?: string; aud?: string; iat?: number; exp?: number; key?: KeyEntry; typ?: string; alg?: 'EdDSA' | 'ES256'; jti?: string; bind?: unknown; noBind?: boolean }): Promise<string> => {
     const iat = o.iat ?? NOW_S - 5;
-    const payload = { v: 1, iss: o.iss ?? 'a', aud: o.aud ?? SELF, iat, exp: o.exp ?? iat + 300, jti: o.jti ?? hex(16), receipt: o.rc, hops: o.hops };
+    const jti = o.jti ?? hex(16);
+    const bind = o.bind ?? { m: TEST_PROOF.m, d: bindDigest({ jti, m: TEST_PROOF.m, value: TEST_PROOF.value }) };
+    const payload = { v: 1, iss: o.iss ?? 'a', aud: o.aud ?? SELF, iat, exp: o.exp ?? iat + 300, jti, receipt: o.rc, hops: o.hops, ...(o.noBind ? {} : { bind }) };
     return sign(o.key ?? srv(o.iss ?? 'a'), o.alg ?? 'EdDSA', { typ: o.typ ?? TYP.link }, payload);
   };
   /** A chain of servers `s0 -> s1 -> ... -> sn`: one hop for each step, and a link issued by the last but one to `SELF`. */
@@ -80,7 +84,7 @@ export async function buildVectors(): Promise<Vector[]> {
   };
 
   const out: Vector[] = [];
-  const base = { kind: 'link' as const, directory, directoryFetchedAt: fetched, now: NOW.toISOString(), self: SELF, registry: REGISTRY };
+  const base = { kind: 'link' as const, directory, directoryFetchedAt: fetched, now: NOW.toISOString(), self: SELF, registry: REGISTRY, accepts: TEST_ACCEPTS as LinkVector['accepts'] };
   const ok = async (name: string, description: string, token: string, extra: Partial<LinkVector> = {}): Promise<void> => {
     out.push({ name, description, token, expect: 'ok', ...base, ...extra });
   };
@@ -100,10 +104,10 @@ export async function buildVectors(): Promise<Vector[]> {
   const rc = await receipt();
 
   // --- good links ---------------------------------------------------------------------------------------------------------
-  const buildGood = async (path: string[]): Promise<string> => {
+  const buildGood = async (path: string[], proof?: { m: string; value: string; team?: string }): Promise<string> => {
     const issuer = path[path.length - 1]!;
     const earlier = await chain(path, rc);
-    return (await buildLink({ issuer, kid: srv(issuer).kid, privateKey: (await importJWK(srv(issuer).privateJwk, 'EdDSA')) as import('node:crypto').webcrypto.CryptoKey, audience: SELF, receipt: rc, earlierHops: earlier, now: new Date(NOW.getTime() - 5_000) })).token;
+    return (await buildLink({ issuer, kid: srv(issuer).kid, privateKey: (await importJWK(srv(issuer).privateJwk, 'EdDSA')) as import('node:crypto').webcrypto.CryptoKey, audience: SELF, receipt: rc, earlierHops: earlier, proof: (proof ?? TEST_PROOF) as never, now: new Date(NOW.getTime() - 5_000) })).token;
   };
   await ok('good-one-hop', 'One hop: the holder `a` issues the link to this server `c`.', await buildGood(['a']));
   await ok('good-three-hops', 'Three hops, a to b to d to c; `d` issues the link.', await buildGood(['a', 'b', 'd']));
@@ -194,6 +198,24 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-6-chain-through-unknown-server', 6, 'A chain through a server that is not in the directory.', await lk(await chain(['a', 'u', 'b', SELF], rc)));
 
   // --- check 7: the prefix query ---------------------------------------------------------------------------------------------
+  bad('bad-7-id-blocked-and-bad-bind', 7, 'A blocked id and a bad `bind`: check 7 comes first (the prefix query is made before check 8).', await link({ rc, hops: oneHop, bind: { m: 'twitter', d: 'x'.repeat(43) } }), { blocked: [SUB] });
+
+  // --- check 8: bind is one entry, of a kind this server accepts ----------------------------------------------------------------
+  const D = 'x'.repeat(43);
+  await ok('good-bind-google', 'The picked proof is `google`.', await buildGood(['a'], { m: 'google', value: '1234567890' }));
+  await ok('good-bind-github', 'The picked proof is `github`.', await buildGood(['a'], { m: 'github', value: '12345' }));
+  await ok('good-bind-apple', 'The picked proof is `apple`, with the team this server accepts (`TEAM123456`).', await buildGood(['a'], { m: 'apple', value: 'apple-sub-1', team: 'TEAM123456' }));
+  bad('bad-8-missing-bind', 8, 'A link with no `bind` at all.', await link({ rc, hops: oneHop, noBind: true }));
+  bad('bad-8-two-entries', 8, '`bind` holds two entries: one proof only.', await link({ rc, hops: oneHop, bind: [{ m: 'google', d: D }, { m: 'github', d: D }] }));
+  bad('bad-8-unknown-method', 8, '`bind.m` is not one of google, github, apple, email.', await link({ rc, hops: oneHop, bind: { m: 'twitter', d: D } }));
+  bad('bad-8-digest-too-short', 8, '`bind.d` is not 43 base64url characters.', await link({ rc, hops: oneHop, bind: { m: 'google', d: 'x'.repeat(42) } }));
+  bad('bad-8-extra-member', 8, '`bind` has a member besides m, d and team.', await link({ rc, hops: oneHop, bind: { m: 'google', d: D, extra: 1 } }));
+  bad('bad-8-team-on-google', 8, '`bind.team` on a method other than apple.', await link({ rc, hops: oneHop, bind: { m: 'google', d: D, team: 'TEAM123456' } }));
+  bad('bad-8-apple-no-team', 8, '`apple` without a team.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D } }));
+  bad('bad-8-apple-other-team', 8, '`apple` with another developer team than this server accepts.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D, team: 'OTHERTEAM1' } }));
+  bad('bad-8-apple-not-accepted', 8, '`apple`, but this server accepts no Apple team.', await buildGood(['a'], { m: 'apple', value: 'apple-sub-1', team: 'TEAM123456' }), { accepts: { google: true, github: true, email: true } });
+  bad('bad-8-method-not-accepted', 8, 'The link\'s `email` proof, but this server does not accept `email`.', goodToken, { accepts: { google: true, github: true, email: false, appleTeam: 'TEAM123456' } });
+
   bad('bad-7-id-blocked', 7, 'The id is in the answer of the prefix query.', goodToken, { blocked: [SUB, OTHER_SUB] });
 
   // --- changes --------------------------------------------------------------------------------------------------------------

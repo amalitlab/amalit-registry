@@ -1,7 +1,7 @@
 {
   "name": "change-bad-other-issuer",
   "description": "A change whose `iss` is not this registry.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL290aGVyLmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.MOGK-zU6fWTgBz7WkWe_JX3ZFBTDnNiCVi4029of0qk3qr2JSgBRCjm7bMJlTuab_0NF1-SZUx0nqyAeMfJHOg",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL290aGVyLmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.ais65cKdrkLMZtfjoko5vIJLM3R_Rvpg_Ilru7i2m8U5ngRkxhBmIJaZ2MRf9rt8MX3syFJTQ17NCjA-9NdFeg",
   "expect": {
     "code": "CHANGE_INVALID"
   },

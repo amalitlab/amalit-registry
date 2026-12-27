@@ -79,3 +79,6 @@ export const privateKeyOf = async (key: KeyEntry): Promise<import('node:crypto')
 export const TEST_ACCEPTS = { google: true, github: true, email: true, appleTeam: 'TEAM123456' } as const;
 /** The proof the person picked at the issuing server, in the tests: an email address that must never appear in a token. */
 export const TEST_PROOF = { m: 'email', value: 'canary-person@example.test' } as const;
+
+/** A `bind` claim of the right shape, for tests that build a link by hand and are not about check 8. */
+export const TEST_BIND_SHAPE = { m: 'google', d: 'x'.repeat(43) } as const;

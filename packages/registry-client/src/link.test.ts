@@ -76,7 +76,7 @@ describe('buildLink', () => {
     expect(hops[0]).toBe(earlier[0]);
     expect(decode(hops[1]!)).toMatchObject({ iss: 'b', aud: 'c' });
     const directory = directoryOf(keys);
-    const verified = await verifyLink(onward.token, { self: 'c', registry: TEST_REGISTRY, directory, directoryFetchedAt: TEST_NOW, now: TEST_NOW, claimJti: async () => true, fetchBlocked: async () => [] });
+    const verified = await verifyLink(onward.token, { self: 'c', registry: TEST_REGISTRY, directory, directoryFetchedAt: TEST_NOW, now: TEST_NOW, claimJti: async () => true, fetchBlocked: async () => [], accepts: TEST_ACCEPTS });
     expect(verified.hops).toHaveLength(2);
   });
 

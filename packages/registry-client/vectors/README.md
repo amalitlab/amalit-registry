@@ -22,10 +22,11 @@ A **link** vector:
 | `self` | this server's id |
 | `registry` | the registry's address (the receipt's `iss`) |
 | `blocked` | the ids the prefix query answers; absent means none |
+| `accepts` | what the verifying server accepts as proof (check 8): `google`, `github`, `email` and `appleTeam?` |
 | `jtiSeen` | `true`: the `jti` was seen before, so `claimJti` answers false |
 | `expect` | `"ok"`, or `{ "code", "check"? }`: `LINK_INVALID` with the number of the failed check, or `COPIES_STALE` |
 
-Run it as `verifyLink(token, { self, registry, directory, directoryFetchedAt, now, claimJti, fetchBlocked })`, with `claimJti` answering
+Run it as `verifyLink(token, { self, registry, directory, directoryFetchedAt, now, claimJti, fetchBlocked, accepts })`, with `claimJti` answering
 `!jtiSeen` and `fetchBlocked` answering `blocked ?? []`. The result must equal `expect`; a failure's check number must match.
 
 A **change** vector has `token`, `registryKeys` (the directory's registry keys), `registry`, `expect` (`"ok"` or `{ "code": "CHANGE_INVALID",
@@ -38,10 +39,9 @@ A **change** vector has `token`, `registryKeys` (the directory's registry keys),
 - **A retired key still verifies old hops, whatever their `iat`** (by design: old links stay checkable). A leaked retired key of an intermediate server can sign hops for any receipt its holder has; only the link's issuer must sign with an active key. Treat a retired key as retired, not as harmless.
 - **ES256 tokens (receipt, change) have one spelling**: canonical base64url and a low S.
 
-## What is not here yet
+## The proof of the same person (`bind`, check 8)
 
-`bind` (the proof of the same person), its digest and check 8 wait for Holger's answer to QAIK. Their vectors arrive with them. A link
-that carries a `bind` claim fails now, as an unknown claim (check 1).
+A link carries one `bind` entry `{ m, d, team? }`: the method the person picked (`google`, `github`, `apple`, `email`), `d = base64url(SHA-256(jti + "\n" + m + "\n" + value))` (the value of an `email` trimmed and lower-cased), and for `apple` only the issuer's developer team. Check 8 reads the shape and the kind; the receiving server recomputes `d` (`bindDigest`) from the proof the person gives and compares. The vectors `bad-8-*` fail at check 8, and a blocked id still fails at check 7 first.
 
 ## Rebuilding
 

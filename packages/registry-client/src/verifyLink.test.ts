@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { bindDigest, buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
-import { directoryOf, loadKeys, privateKeyOf, sign, TEST_ACCEPTS, TEST_NOW, TEST_PROOF, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
+import { directoryOf, loadKeys, privateKeyOf, sign, TEST_ACCEPTS, TEST_BIND_SHAPE, TEST_NOW, TEST_PROOF, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
 import type { LinkVector } from '../scripts/make-vectors.js';
 
 const keys = loadKeys();
@@ -23,7 +23,7 @@ async function receiptAndHops(path: string[]): Promise<{ rc: string; hops: strin
 async function good(path: string[] = ['a'], now = new Date(TEST_NOW.getTime() - 5_000), proof?: { m: string; value: string; team?: string } | undefined): Promise<{ token: string; jti: string; exp: number; rc: string }> {
   const { rc, hops } = await receiptAndHops(path);
   const issuer = path[path.length - 1]!;
-  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, proof: proof ?? TEST_PROOF, now });
+  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, proof: (proof ?? TEST_PROOF) as never, now });
   return { ...built, rc };
 }
 
@@ -101,7 +101,7 @@ describe('verifyLink', () => {
     for (const f of readdirSync(dir)) {
       const v = JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as LinkVector;
       if (typeof v.expect !== 'object' || v.expect.code !== 'LINK_INVALID' || (v.expect.check ?? 0) >= 7) continue;
-      const cc = ctx({ directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never });
+      const cc = ctx({ accepts: v.accepts, directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never });
       await failure(verifyLink(v.token, cc));
       expect(cc.fetchBlocked, v.name).not.toHaveBeenCalled();
       tried++;
@@ -138,7 +138,7 @@ describe('verifyLink', () => {
     const mk = async (hops: Array<{ iss: string; aud: string; sub?: string }>, linkIssuer: string, tamper = false): Promise<string> => {
       const built: string[] = [];
       for (const h of hops) built.push(await buildHop({ issuer: h.iss, kid: srv(h.iss).kid, privateKey: await privateKeyOf(srv(h.iss)), audience: h.aud, sub: h.sub ?? TEST_SUB, receipt: rc, now: TEST_NOW }));
-      const payload = { v: 1, iss: linkIssuer, aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: built };
+      const payload = { v: 1, iss: linkIssuer, aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: built, bind: TEST_BIND_SHAPE };
       const token = await sign(srv(linkIssuer), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
       return tamper ? `${token.split('.').slice(0, 2).join('.')}.${(token.split('.')[2]![0] === 'A' ? 'B' : 'A') + token.split('.')[2]!.slice(1)}` : token;
     };
@@ -161,7 +161,7 @@ describe('verifyLink', () => {
     for (const f of readdirSync(dir)) {
       const v = JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as LinkVector;
       if (typeof v.expect !== 'object') continue;
-      const cc = ctx({ directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never, fetchBlocked: vi.fn(async () => v.blocked ?? []) as never });
+      const cc = ctx({ accepts: v.accepts, directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never, fetchBlocked: vi.fn(async () => v.blocked ?? []) as never });
       const err = await failure(verifyLink(v.token, cc));
       const seen = `${err.message} ${err.name} ${JSON.stringify(err)} ${err.stack ?? ''}`;
       expect(err.message, v.name).toBe(err.code);
@@ -231,7 +231,7 @@ describe('the hop length cap (check 4)', () => {
     const claims = JSON.stringify({ v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const padded = `${claims.slice(0, -1)}${' '.repeat(1100)}}`;
     const linkWith = async (hop: string): Promise<string> =>
-      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop] });
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], bind: TEST_BIND_SHAPE });
     const small = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, claims);
     const big = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, padded);
     expect(big.length).toBeGreaterThan(1024);
@@ -262,7 +262,7 @@ describe('the jti store is keyed by (iss, jti)', () => {
     const hop = (iss: string, aud: string): Promise<string> =>
       sign(srv(iss), 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkOf = async (iss: string, hops: string[]): Promise<string> =>
-      sign(srv(iss), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(srv(iss), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     const fromA = await linkOf('a', [await hop('a', SELF)]);
     const fromB = await linkOf('b', [await hop('a', 'b'), await hop('b', SELF)]);
     const s = store();
@@ -280,7 +280,7 @@ describe('the header is exactly { alg, typ, kid }', () => {
     const now = TEST_NOW.getTime() / 1000;
     const hop = (extra: Record<string, unknown>): Promise<string> => sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkWith = (hops: string[], extra: Record<string, unknown>): Promise<string> =>
-      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     await verifyLink(await linkWith([await hop({})], {}), ctx());
     expect((await failure(verifyLink(await linkWith([await hop({})], { cty: 'x' }), ctx()))).check).toBe(1);
     expect((await failure(verifyLink(await linkWith([await hop({ cty: 'x' })], {}), ctx()))).check).toBe(4);
@@ -302,7 +302,7 @@ describe('the kid is the key\'s thumbprint', () => {
     const hopOf = (key: typeof keys.registry.current, iss: string, aud: string): Promise<string> =>
       sign(key, 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkOf = (key: typeof keys.registry.current, iss: string, hops: string[]): Promise<string> =>
-      sign(key, 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(key, 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     // The same tokens under the real kid verify: only the relisting differs.
     await verifyLink(await linkOf(srv('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx());
     expect((await failure(verifyLink(await linkOf(forged('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx({ directory: relisted('a') })))).check).toBe(1);

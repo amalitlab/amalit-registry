@@ -1,7 +1,7 @@
 {
   "name": "change-bad-non-canonical-signature",
   "description": "A change whose signature segment is in a second base64url form.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.5K5Bup3rt09QRogOEyHEYf5w4381Q2AOmPO14K6hl_ZdWezC_0dqcybtL0huHX3eWcCFjQimtB0swHGH6ULERh",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.Czsy5T04V0IJOXaDrNTuhu_ibswLcXYbyeNH5osDFf4HtqxfvTkgS2Y-Cv4zGRidLI-nt-SZFsE7sdcFfRq0dB",
   "expect": {
     "code": "CHANGE_INVALID"
   },

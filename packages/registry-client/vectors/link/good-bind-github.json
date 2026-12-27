@@ -1,0 +1,273 @@
+{
+  "name": "good-bind-github",
+  "description": "The picked proof is `github`.",
+  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFtYWxpdC1saW5rK2p3dCIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3cifQ.eyJ2IjoxLCJpc3MiOiJhIiwiYXVkIjoiYyIsImlhdCI6MTc5ODM3Mjc5NSwiZXhwIjoxNzk4MzczMDk1LCJqdGkiOiJtUDdtMWthZEZWcjNiQ1ZDeWVERVVnIiwicmVjZWlwdCI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW10cFpDSTZJa3BOVWpCNlJFeGlUMmhLVm5Sb2FrTktlbGRMT0VwNlkwbG1OSFZtYUVWa1ptWldjbWx6VTJ0c04xa2lMQ0owZVhBaU9pSmhiV0ZzYVhRdGNtVmpaV2x3ZEN0cWQzUWlmUS5leUoySWpveExDSnBjM01pT2lKb2RIUndjem92TDNKbFoybHpkSEo1TG1WNFlXMXdiR1VpTENKdVlXMWxJam9pYUc5c1oyVnlJaXdpYTJsdVpDSTZJblZ6WlhJaUxDSnpkV0lpT2lJd01USXpORFUyTnpnNVlXSmpaR1ZtTURFeU16UTFOamM0T1dGaVkyUmxaaUlzSW1odmJHUmxjaUk2ZXlKelpYSjJaWElpT2lKaElpd2lhMmxrSWpvaU9XbFJhVkpOYUcxT04wOW1WVlJhZUVKdmJTMTJSRW8zVFRONU5YaE9NbDlCVVhKT1RFWXRiR0UzZHlKOWZRLjJtR0VpRnNaY21udHBYRFNaQ0VWZ1VIWG00Qlg5R2NzTGVFM29mT1pHYTB6MlpPdWE2c2NjR0VTWlZoU0FUODdzZVl3N2c0eVlMOHo0NFFRVUhvdUpRIiwiaG9wcyI6WyJleUpoYkdjaU9pSkZaRVJUUVNJc0luUjVjQ0k2SW1GdFlXeHBkQzFvYjNBcmFuZDBJaXdpYTJsa0lqb2lPV2xSYVZKTmFHMU9OMDltVlZSYWVFSnZiUzEyUkVvM1RUTjVOWGhPTWw5QlVYSk9URVl0YkdFM2R5SjkuZXlKMklqb3hMQ0pwYzNNaU9pSmhJaXdpWVhWa0lqb2lZeUlzSW5OMVlpSTZJakF4TWpNME5UWTNPRGxoWW1Oa1pXWXdNVEl6TkRVMk56ZzVZV0pqWkdWbUlpd2ljbU53ZENJNklqSnpUR0ZPWDBkdE1FSjVWM0pmT1VSeGVFeEdiRTUyY3pCclFqQldiSGh0TXpScmRsbHJXR3cxUTNNaUxDSnBZWFFpT2pFM09UZ3pOekkzT1RWOS5XM0kxSHZDd21UUncwQlRFU0drcm5vNmM3aXFhTnN6VWlpUE1Ia29YdGRqT1hrNFd1a0MxMG1tWVRmVVJjcTFjS1hpdjgwbWJGZ0gwb3pGMUotRElDUSJdLCJiaW5kIjp7Im0iOiJnaXRodWIiLCJkIjoiVUs3WndNTXFUNUxsNWNGSU1uaUFKZnN0MWNRLVRydlNteEhFbkRCYW9oMCJ9fQ.DDqfKGWoatNS9RQqycJ9xfo7EzqfinvEcz56NUwXPC8IE1hi3p65T11X_aLLm8FrTzzrr7dbA-fgMLmRYKzAAA",
+  "expect": "ok",
+  "kind": "link",
+  "directory": {
+    "servers": [
+      {
+        "id": "a",
+        "url": "https://a.example",
+        "state": "joined",
+        "handlePrefix": "tmp-ax-",
+        "keys": [
+          {
+            "kid": "9iQiRMhmN7OfUTZxBom-vDJ7M3y5xN2_AQrNLF-la7w",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "icqjJL-B_kB1iUZFOxAnqwP0QNqLzmgTai75sJHSVJU",
+              "kty": "OKP"
+            },
+            "state": "active"
+          },
+          {
+            "kid": "VBKuY3SQzSPsEMEQe3ql1cgVUDDxGJBs6_dVVMTcb-c",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "GraKzaZsDZPGL2lBADLJoKR1z6fSg1mJ9xVkkQ_K63M",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          },
+          {
+            "kid": "ZKtv_ijRneyEPS41uAvh9dQDuEAEaIU85ZLCtKJ_DeA",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "w1o0_bvSuW9HMHvWABl9o0pLAG3KYFoxSKZNjUF8BCc",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          }
+        ]
+      },
+      {
+        "id": "b",
+        "url": "https://b.example",
+        "state": "joined",
+        "handlePrefix": "tmp-bx-",
+        "keys": [
+          {
+            "kid": "86BPJJSp2eJbiP4So-gSe8p1RA2t1S9f6wpTSinm0DM",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "PXqXzXf90xI1pJHL7NqK6PemezGkJ3DAAfHgavSy7-k",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          },
+          {
+            "kid": "NSEb7sWGnq95_n7XA6-cE1-4YP294-CceEfPjZg3LaY",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "xBYl_1VH77mrAxg8ANDJAX6AxCTrNvGfe3SaFygQNkU",
+              "kty": "OKP"
+            },
+            "state": "active"
+          },
+          {
+            "kid": "k44lKaaXJFEJhwRr5WIZRciP49Ab0wcaceesVs85Zro",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "hdz9Vu_t9fmfrlWtSidqyk1G6-0lmfPN1nHZ_lUOiuo",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          }
+        ]
+      },
+      {
+        "id": "c",
+        "url": "https://c.example",
+        "state": "joined",
+        "handlePrefix": "tmp-cx-",
+        "keys": [
+          {
+            "kid": "QZ8VO6_NmHdaZ1m7UB7XpJTy432k00obzOaIQGkgT8k",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "29DErSU4agPJKV2su1vkFNmvMtlGRhfHfDyd4CW5_6w",
+              "kty": "OKP"
+            },
+            "state": "active"
+          },
+          {
+            "kid": "ei__5YYOIncdEvtJdhMN1CUb8ILqE5yJdvThUn6wnEE",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "EhgHj_g6X8aNyYKrEJZqXuRkLrJqtMOaJMraZBuO_2A",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          },
+          {
+            "kid": "entoAoI2KNZN2Hb0Ca8qHIpCrc5OCv4qVvhHJrpc9jM",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "Ig4V1OaTvQjAW22MTg9KoJ2pedFMa2YvE2kiw8PjRUU",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          }
+        ]
+      },
+      {
+        "id": "d",
+        "url": "https://d.example",
+        "state": "joined",
+        "handlePrefix": "tmp-dx-",
+        "keys": [
+          {
+            "kid": "5Q3MWOk5PNt4c_T6TINjfCS5wLz98otmKCTsvL9kjvE",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "xoteg5gH4bINXWE6JyRz0Z3X3XZOfDe5GOR46iCWBWI",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          },
+          {
+            "kid": "GvwLvlVsTDjLcEqLwvc4GWYcIrdCTBjmZVF8P5jHFo4",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "oeJ9jfS7YlTPd64nYzVPbVQlVq-nJwyefijkwbnxZPk",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          },
+          {
+            "kid": "TBxjKovyHYRIG_-W_chj0QKxfGQzWwIM0lWyoOoXhWk",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "wFtmEzQveb99Er5dsrE9JEoFotJngMKwjqg6-LTuHTU",
+              "kty": "OKP"
+            },
+            "state": "active"
+          }
+        ]
+      },
+      {
+        "id": "r",
+        "url": "https://r.example",
+        "state": "revoked",
+        "handlePrefix": "tmp-rx-",
+        "keys": [
+          {
+            "kid": "SVc5xJFhT8qhRpNyF3avvaG8WQcVJdEBhf9Kv1VfsJE",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "jrQfN2W_MWFsyNmGBcVyRiY3ig_SVI-W1fVMEqJbQ7Y",
+              "kty": "OKP"
+            },
+            "state": "active"
+          },
+          {
+            "kid": "Wdlhv0IDzYy3XWd_1cOimBPHLdZUzFGjGclkonQASdk",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "tZjQvAGQ9THH8jYhaPyrLL33MsvF8M_Z-t-66RwfaI4",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          },
+          {
+            "kid": "YERXMUOiL_ZiYKTJLYvznDB5remHjaCd5kIL3zRksN4",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "hty0bljYDB92XO__vwDqzTm6-ooZ4SUwEkITDRwQHgU",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          }
+        ]
+      },
+      {
+        "id": "s",
+        "url": "https://s.example",
+        "state": "suspended",
+        "handlePrefix": "tmp-sx-",
+        "keys": [
+          {
+            "kid": "CrbyOHoInAui7LM2J97vdvyR9isXMmjeIgxTTlQGEe4",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "Z8ana_Ti2RaXs105tRB9Cebk2aGwM1bal_oxnFhUxX4",
+              "kty": "OKP"
+            },
+            "state": "active"
+          },
+          {
+            "kid": "PDtSpOJkQsxdpUv2k8Wqzn6Zcisx6RR4i6jvnFwScic",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "y4YwfOgIaIeLitRio5CR97DsGLaiLYLZEgzGctdyWKA",
+              "kty": "OKP"
+            },
+            "state": "revoked"
+          },
+          {
+            "kid": "niBJwgo9fARM5_mtxb8eQ_xMmIo7oyGsYU7IRyu6Kmk",
+            "publicJwk": {
+              "crv": "Ed25519",
+              "x": "T88xzNt11H5LXJH-DxbtVcadezE8ZvrtGvIs9mSD9Zo",
+              "kty": "OKP"
+            },
+            "state": "retired"
+          }
+        ]
+      }
+    ],
+    "registryKeys": [
+      {
+        "kid": "JMR0zDLbOhJVthjCJzWK8JzcIf4ufhEdffVrisSkl7Y",
+        "publicJwk": {
+          "kty": "EC",
+          "x": "oNLo8eWQHWrP6lTDHSzNxi5fRs58rP0zODpUzbmxY4k",
+          "y": "2UUfWO8xpWBNiSLcJhiBJgrTfRe_9q9bQs5y03OIk_E",
+          "crv": "P-256"
+        },
+        "state": "current"
+      },
+      {
+        "kid": "PO-50zYBRWC3Ziqnnn4SGV8s4opycR3yiKuKu1ZmJ-E",
+        "publicJwk": {
+          "kty": "EC",
+          "x": "vvuW9RAOTUSmVP_lXXttT-CI5kQf6gv_wKS2G7U40IA",
+          "y": "-NWp-zNwvE5XZUGrcJL4aEOcK-znwcvVGHHISDsM654",
+          "crv": "P-256"
+        },
+        "state": "reissue_only"
+      },
+      {
+        "kid": "rSSdlgxUqbysSc9Yk7LT1NlrdaRANZ5D1UOVDiLCJAU",
+        "publicJwk": {
+          "kty": "EC",
+          "x": "Zc1AhMHi74yOkgVf-MQTSEoGLRZlj5hQyuD1ragy__o",
+          "y": "30-gILj7qZ2CsmPcxkmBp3I8SYbquy9kzeRCiJyE3iU",
+          "crv": "P-256"
+        },
+        "state": "revoked"
+      },
+      {
+        "kid": "x_Rlx_tajax0-NUDwPA2svkSO19bpdiMkFkh9z_qUpI",
+        "publicJwk": {
+          "kty": "EC",
+          "x": "Wy7JjwLfiBQctzz5eIR-XtcmZAOe85XyN1FNg0zMOrY",
+          "y": "z-RsZfsiW7n4L325gnQd2GENQF8AFnz3bdoOB-vpbUY",
+          "crv": "P-256"
+        },
+        "state": "verify_only"
+      }
+    ]
+  },
+  "directoryFetchedAt": "2026-12-27T11:59:55.000Z",
+  "now": "2026-12-27T12:00:00.000Z",
+  "self": "c",
+  "registry": "https://registry.example",
+  "accepts": {
+    "google": true,
+    "github": true,
+    "email": true,
+    "appleTeam": "TEAM123456"
+  }
+}

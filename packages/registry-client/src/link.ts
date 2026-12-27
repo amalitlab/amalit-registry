@@ -5,14 +5,16 @@
  *     { v: 1, iss: <issuer>, aud: <the next server>, iat, exp: iat + 300, jti: <16 random bytes>,
  *       receipt: <receipt>, hops: [ <earlier hops>, <this hop> ] }
  *
- * The `bind` claim (one proof of the same person) is not here yet: it waits for Holger's answer to QAIK and arrives with
- * `bind.ts` and check 8 in a later change.
+ *
+ * `bind` is one proof of the same person: `{ m, d, team? }`, the method the person picked at this server, the digest of it with
+ * this link's `jti` (`bindDigest`), and for `apple` this server's developer team. The token never holds the proof's value.
  */
 import { randomBytes, type KeyObject, type webcrypto } from 'node:crypto';
 import { CompactSign } from 'jose';
+import { bindDigest } from './bind.js';
 import { RegistryClientError } from './errors.js';
 import { buildHop } from './hop.js';
-import { receiptClaimsSchema } from './schemas.js';
+import { BIND_METHODS, receiptClaimsSchema, type BindMethod } from './schemas.js';
 import { TYP } from './typ.js';
 import { MAX_LINK_TOKEN, readPayload } from './tokens.js';
 
@@ -30,13 +32,19 @@ export interface BuildLinkInput {
   receipt: string;
   /** The hops this server received, oldest first; it adds its own. */
   earlierHops: readonly string[];
+  /**
+   * The one sign-in the person picked at this server: the method and its value (the provider's account id, or the address), and for
+   * `apple` this server's developer team (required for `apple`, refused for any other method). Only its digest goes into the link.
+   */
+  proof: { m: BindMethod; value: string; team?: string };
   now?: Date;
 }
 
 /**
  * The link and its `jti` and `exp`, for the issuer to keep nothing but the `jti` it may need. Throws
- * `RegistryClientError('LINK_INPUT_INVALID')` for a receipt that is not a user's, more than 7 earlier hops, or a token longer than
- * a verifier accepts.
+ * `RegistryClientError('LINK_INPUT_INVALID')` for a receipt that is not a user's, more than 7 earlier hops, a proof that cannot be
+ * built (an unknown method, an empty value, `team` missing for `apple` or given for another method), or a token longer than a
+ * verifier accepts.
  */
 export async function buildLink(input: BuildLinkInput): Promise<{ token: string; jti: string; exp: number }> {
   const invalid = (): RegistryClientError => new RegistryClientError('LINK_INPUT_INVALID');
@@ -49,6 +57,8 @@ export async function buildLink(input: BuildLinkInput): Promise<{ token: string;
     throw invalid();
   }
   if (input.earlierHops.length > MAX_HOPS - 1) throw invalid();
+  const proof = input.proof;
+  if (!proof || !(BIND_METHODS as readonly string[]).includes(proof.m) || (proof.m === 'apple') !== (typeof proof.team === 'string' && proof.team !== '')) throw invalid();
   const now = input.now ?? new Date();
   const hop = await buildHop({ issuer: input.issuer, kid: input.kid, privateKey: input.privateKey, audience: input.audience, sub, receipt: input.receipt, now }).catch(() => {
     throw invalid();
@@ -56,7 +66,14 @@ export async function buildLink(input: BuildLinkInput): Promise<{ token: string;
   const iat = Math.floor(now.getTime() / 1000);
   const exp = iat + LINK_LIFETIME_SECONDS;
   const jti = randomBytes(16).toString('base64url');
-  const claims = { v: 1, iss: input.issuer, aud: input.audience, iat, exp, jti, receipt: input.receipt, hops: [...input.earlierHops, hop] };
+  let d: string;
+  try {
+    d = bindDigest({ jti, m: proof.m, value: proof.value });
+  } catch {
+    throw invalid();
+  }
+  const bind = proof.m === 'apple' ? { m: proof.m, d, team: proof.team } : { m: proof.m, d };
+  const claims = { v: 1, iss: input.issuer, aud: input.audience, iat, exp, jti, receipt: input.receipt, hops: [...input.earlierHops, hop], bind };
   const token = await new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
     .setProtectedHeader({ alg: 'EdDSA', typ: TYP.link, kid: input.kid })
     .sign(input.privateKey);

@@ -1,7 +1,7 @@
 {
   "name": "change-seq-below-cursor",
   "description": "`seqStep`: a change numbered 3 when the cursor is 4 is `skip`.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjMsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.PeDFXkvAX3Dj7rcK-Lx-IWPsROZSlIaB5kA5NjohaR1y_aEDX3AJWlZPi9XJLgIgmYsziTrKtTMzZ63S_A8F8A",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjMsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.sRp-pDkFIXtkfevH90EeK05qSj6kgAbsXQkYn6F35X5ld4lGjIi1WFWUGBVeh5Ey5D_6PaLL2wV6us77PC_QTQ",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [
