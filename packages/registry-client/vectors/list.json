@@ -1,0 +1,441 @@
+[
+  {
+    "name": "good-one-hop",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-three-hops",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-eight-hops",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-through-suspended",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-old-hop-retired-key",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-iat-59-seconds-ahead",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-directory-60-seconds-old",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "bad-1-bad-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-unknown-kid",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-retired-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-suspended-issuer",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-revoked-issuer",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-unknown-issuer",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-hop-as-link",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-wrong-typ",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-link-signed-es256",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-oversize",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-2-other-audience",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-2-expired",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-2-from-the-future",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-2-lifetime-301",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-2-exp-not-after-iat",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-2-jti-seen",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 2
+    }
+  },
+  {
+    "name": "bad-stale-directory-61-seconds",
+    "kind": "link",
+    "expect": {
+      "code": "COPIES_STALE"
+    }
+  },
+  {
+    "name": "bad-3-receipt-reissue-only-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-3-receipt-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-3-receipt-org",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-3-receipt-signed-eddsa",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-3-receipt-other-registry",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-3-receipt-wrong-typ",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 3
+    }
+  },
+  {
+    "name": "bad-4-nine-hops",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-no-hops",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-first-issuer-not-holder",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-aud-iss-gap",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-last-hop-not-the-links",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-hop-not-a-hop",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-5-hop-other-sub",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-hop-other-receipt-hash",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-hop-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-hop-bad-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-hop-key-of-another-server",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-6-chain-through-revoked-server",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 6
+    }
+  },
+  {
+    "name": "bad-6-chain-through-unknown-server",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 6
+    }
+  },
+  {
+    "name": "bad-7-id-blocked",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 7
+    }
+  },
+  {
+    "name": "change-good-suspended",
+    "kind": "change",
+    "expect": "ok"
+  },
+  {
+    "name": "change-good-lifted",
+    "kind": "change",
+    "expect": "ok"
+  },
+  {
+    "name": "change-good-noop",
+    "kind": "change",
+    "expect": "ok"
+  },
+  {
+    "name": "change-good-verify-only-key",
+    "kind": "change",
+    "expect": "ok"
+  },
+  {
+    "name": "change-bad-wrong-typ",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-signed-eddsa",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-revoked-key",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-reissue-only-key",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-unknown-kid",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID",
+      "unknownKid": true
+    }
+  },
+  {
+    "name": "change-bad-extra-claim",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-other-issuer",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-unknown-change-kind",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-seq-below-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "skip"
+  },
+  {
+    "name": "change-seq-at-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "skip"
+  },
+  {
+    "name": "change-seq-plus-one-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "apply"
+  },
+  {
+    "name": "change-seq-above-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "gap"
+  }
+]

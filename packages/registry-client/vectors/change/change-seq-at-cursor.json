@@ -1,0 +1,52 @@
+{
+  "name": "change-seq-at-cursor",
+  "description": "`seqStep`: a change numbered 4 when the cursor is 4 is `skip`.",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.sHPnrMB54wGBiW5IGqabLgtXuvHv3B5gDRPX68TNqS4tcnYUs2KejUwqkzsvkyU2m0EWyCKB7WUv0SijLpdJ5Q",
+  "expect": "ok",
+  "kind": "change",
+  "registryKeys": [
+    {
+      "kid": "JMR0zDLbOhJVthjCJzWK8JzcIf4ufhEdffVrisSkl7Y",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "oNLo8eWQHWrP6lTDHSzNxi5fRs58rP0zODpUzbmxY4k",
+        "y": "2UUfWO8xpWBNiSLcJhiBJgrTfRe_9q9bQs5y03OIk_E",
+        "crv": "P-256"
+      },
+      "state": "current"
+    },
+    {
+      "kid": "PO-50zYBRWC3Ziqnnn4SGV8s4opycR3yiKuKu1ZmJ-E",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "vvuW9RAOTUSmVP_lXXttT-CI5kQf6gv_wKS2G7U40IA",
+        "y": "-NWp-zNwvE5XZUGrcJL4aEOcK-znwcvVGHHISDsM654",
+        "crv": "P-256"
+      },
+      "state": "reissue_only"
+    },
+    {
+      "kid": "rSSdlgxUqbysSc9Yk7LT1NlrdaRANZ5D1UOVDiLCJAU",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "Zc1AhMHi74yOkgVf-MQTSEoGLRZlj5hQyuD1ragy__o",
+        "y": "30-gILj7qZ2CsmPcxkmBp3I8SYbquy9kzeRCiJyE3iU",
+        "crv": "P-256"
+      },
+      "state": "revoked"
+    },
+    {
+      "kid": "x_Rlx_tajax0-NUDwPA2svkSO19bpdiMkFkh9z_qUpI",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "Wy7JjwLfiBQctzz5eIR-XtcmZAOe85XyN1FNg0zMOrY",
+        "y": "z-RsZfsiW7n4L325gnQd2GENQF8AFnz3bdoOB-vpbUY",
+        "crv": "P-256"
+      },
+      "state": "verify_only"
+    }
+  ],
+  "registry": "https://registry.example",
+  "cursor": 4,
+  "step": "skip"
+}
