@@ -38,7 +38,7 @@ export interface ConfirmInput {
 interface Row {
   name: string;
   state: string;
-  confirm_seal: Buffer | null;
+  confirm_seal: Uint8Array | null;
   reservation_expires_at: Date;
 }
 

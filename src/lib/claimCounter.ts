@@ -18,12 +18,43 @@ export class ClaimCounter {
   /** The flush running now, if any: flushes run one after another. */
   private running: Promise<void> = Promise.resolve();
 
+  /** Slots held by reserves that have not finished, by server: they count toward the limit at once, and are given back if the reserve is refused. */
+  private held = new Map<string, number>();
+
   add(serverId: string): void {
     this.pending.set(serverId, (this.pending.get(serverId) ?? 0) + 1);
   }
 
+  /**
+   * Takes a slot of the day's limit BEFORE the reserve's awaits (R5b): the check and the hold run in one step, so a burst of reserves cannot all
+   * pass the check and overshoot the limit. `count()` turns the hold into a claim; `release()` gives it back (the reserve was refused: a name
+   * taken, a word reserved, a database error). Each is called once.
+   */
+  hold(serverId: string): { count(): void; release(): void } {
+    this.held.set(serverId, (this.held.get(serverId) ?? 0) + 1);
+    const drop = () => {
+      const left = (this.held.get(serverId) ?? 0) - 1;
+      if (left > 0) this.held.set(serverId, left);
+      else this.held.delete(serverId);
+    };
+    let done = false;
+    return {
+      count: () => {
+        if (done) return;
+        done = true;
+        this.add(serverId); // counted before the hold goes, so the total never dips
+        drop();
+      },
+      release: () => {
+        if (done) return;
+        done = true;
+        drop();
+      },
+    };
+  }
+
   total(serverId: string): number {
-    return (this.stored.get(serverId) ?? 0) + (this.pending.get(serverId) ?? 0);
+    return (this.stored.get(serverId) ?? 0) + (this.pending.get(serverId) ?? 0) + (this.held.get(serverId) ?? 0);
   }
 
   flush(db: PrismaClient): Promise<void> {

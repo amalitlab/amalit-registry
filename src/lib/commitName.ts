@@ -21,7 +21,7 @@ export interface CommitDeps {
 interface Row {
   name: string;
   state: string;
-  confirm_seal: Buffer | null;
+  confirm_seal: Uint8Array | null;
 }
 
 const readFinal = (db: Prisma.TransactionClient, hash: Buffer, states: 'pending' | 'active' | 'both') =>

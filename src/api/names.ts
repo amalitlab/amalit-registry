@@ -69,10 +69,20 @@ export function nameRoutes(deps: {
   router.post('/v1/names/reserve', deps.requireServer(deps.limits.reserve), asyncRoute(async (req, res) => {
     const { name } = parse(reserveBody, req.body);
     // The day's claim limit first (R4): a server over it is told so before any name is looked at.
-    assertClaimAllowed(deps.claimCounter, res.locals.server as AuthenticatedServer);
-    const { reservation, expiresAt } = await reserveName(deps.db, name, deps.config.reservationTtlSeconds);
+    const server = res.locals.server as AuthenticatedServer;
+    assertClaimAllowed(deps.claimCounter, server);
+    // The slot is taken in the same step as the check, before any await: a burst cannot all pass the check and overshoot the limit.
+    const slot = deps.claimCounter.hold(server.serverId);
+    let made: Awaited<ReturnType<typeof reserveName>>;
+    try {
+      made = await reserveName(deps.db, name, deps.config.reservationTtlSeconds);
+    } catch (err) {
+      slot.release(); // a refused reserve (name taken, invalid, reserved) is not a claim
+      throw err;
+    }
     // The reservation counts against the day's limit now, not at the confirm: a server cannot hold many and confirm them later.
-    deps.claimCounter.add((res.locals.server as AuthenticatedServer).serverId);
+    slot.count();
+    const { reservation, expiresAt } = made;
     // The token is a secret that is shown once: nothing may keep a copy of this answer.
     res.set('Cache-Control', 'no-store').json({ reservation, expiresAt: expiresAt.toISOString() });
   }));

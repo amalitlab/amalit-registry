@@ -83,7 +83,7 @@ export class IdentityPool {
     if (!this.minting) {
       const run = (async () => {
         const batch = await this.mint(this.db, this.batchSize); // committed ...
-        this.ids.push(...shuffle(batch)); // ... and shuffled, before the first id of it is handed out
+        this.ids = shuffle([...this.ids, ...batch]); // ... and shuffled together with what was left, before the first id of it is handed out
       })();
       this.minting = run.finally(() => {
         this.minting = null;

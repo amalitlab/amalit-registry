@@ -217,6 +217,32 @@ describe('the daily claim limit counts when the reservation is made (D-009 as am
     expect(counter.total('eu')).toBe(1);
   });
 
+  // The check and the count were two steps with an await between them: a burst passed the check together and overshot the limit.
+  it('a burst of reserves at once cannot pass the limit: exactly the limit is reserved, the rest are CLAIM_LIMIT_REACHED', async () => {
+    const server = await seedSigningServer('eu');
+    await limit(5);
+    const counter = new ClaimCounter();
+    const app = testApp({ claimCounter: counter });
+    const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => post(app, server, '/v1/names/reserve', { name: `burst-${i}` })));
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(5);
+    expect(answers.filter((a) => a.status === 429).map(codeOf)).toEqual(Array(15).fill('CLAIM_LIMIT_REACHED'));
+    expect(counter.total('eu')).toBe(5);
+    expect(await testDb.handle.count({ where: { name: { startsWith: 'burst-' } } })).toBe(5);
+  });
+
+  it('a slot held by a reserve that is then refused is given back: a taken name leaves the count and the limit as they were', async () => {
+    const server = await seedSigningServer('eu');
+    await limit(2);
+    await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('is-active', 'active')`;
+    const counter = new ClaimCounter();
+    const app = testApp({ claimCounter: counter });
+    await Promise.all(Array.from({ length: 6 }, () => post(app, server, '/v1/names/reserve', { name: 'is-active' })));
+    expect(counter.total('eu')).toBe(0);
+    expect((await post(app, server, '/v1/names/reserve', { name: 'one' })).status).toBe(200);
+    expect((await post(app, server, '/v1/names/reserve', { name: 'two' })).status).toBe(200);
+    expect(codeOf(await post(app, server, '/v1/names/reserve', { name: 'three' }))).toBe('CLAIM_LIMIT_REACHED');
+  });
+
   it('holding many reservations and confirming later cannot pass the limit', async () => {
     const server = await seedSigningServer('eu');
     await limit(2);

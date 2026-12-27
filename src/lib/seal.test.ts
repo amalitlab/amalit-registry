@@ -1,4 +1,4 @@
-import { createCipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RegistryError } from './errors.js';
 import { openSeal, sealReceipt } from './seal.js';
@@ -64,11 +64,12 @@ describe('the seal (A2, U6)', () => {
     const hash = createHash('sha256').update(TOKEN).digest(); // what the handles row keeps
     // The same HKDF the seal uses, run over the hash instead of the token: a reader of the table must not get a key out of it.
     expect(codeOf(() => openSeal(hash, 'holger', seal))).toBe('INTERNAL');
+    // And by hand, with the key the same HKDF gives from the hash: the real seal does not decrypt.
     const key = Buffer.from(hkdfSync('sha256', hash, Buffer.alloc(0), 'amalit-seal-v1', 32));
-    const nonce = seal.subarray(0, 12);
-    const forged = createCipheriv('aes-256-gcm', key, nonce);
-    forged.setAAD(Buffer.from('holger', 'utf8'));
-    expect(Buffer.concat([forged.update(JSON.stringify(PAYLOAD)), forged.final()]).equals(seal.subarray(12, seal.length - 16))).toBe(false);
+    const decipher = createDecipheriv('aes-256-gcm', key, seal.subarray(0, 12));
+    decipher.setAAD(Buffer.from('holger', 'utf8'));
+    decipher.setAuthTag(seal.subarray(seal.length - 16));
+    expect(() => Buffer.concat([decipher.update(seal.subarray(12, seal.length - 16)), decipher.final()])).toThrow();
   });
 
   it('two seals of the same receipt differ (a random nonce)', () => {

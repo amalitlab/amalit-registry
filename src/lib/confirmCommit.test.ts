@@ -30,15 +30,19 @@ interface Host {
   db: PrismaClient;
   pool: IdentityPool;
 }
+// Two database clients stand for two hosts. A host is a client and a pool of its own; a "restarted" host is a new pool on a client. One client per
+// call (48 in this file) ran the CI Postgres out of connections.
+const clients: PrismaClient[] = [];
 const hosts: Host[] = [];
+let nextClient = 0;
 function host(): Host {
-  const db = newClient();
-  const h = { db, pool: new IdentityPool(testDb) };
+  clients[nextClient % 2] ??= newClient();
+  const h = { db: clients[nextClient++ % 2]!, pool: new IdentityPool(testDb) };
   hosts.push(h);
   return h;
 }
 afterAll(async () => {
-  await Promise.all(hosts.map((h) => h.db.$disconnect()));
+  await Promise.all(clients.map((c) => c.$disconnect()));
 });
 
 async function confirm(h: Host, reservation: string, kind: 'user' | 'org' = 'user', caller = eu, window = 900) {
