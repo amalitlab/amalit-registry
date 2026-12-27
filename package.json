@@ -29,6 +29,7 @@
     "admin:identity-block": "tsx src/admin/identity-block.ts",
     "admin:identity-unblock": "tsx src/admin/identity-unblock.ts",
     "admin:events": "tsx src/admin/events.ts",
+    "admin:stats": "tsx src/admin/stats.ts",
     "admin:registry-key-add": "tsx src/admin/registry-key-add.ts",
     "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts",
     "admin:name-reserve": "tsx src/admin/name-reserve.ts",
