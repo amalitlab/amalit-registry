@@ -54,6 +54,8 @@ export interface AuthenticatedServer {
 }
 
 const SCHEME = /^Amalit-Server +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+) *$/;
+/** A key id: base64url, as the server keys' RFC 7638 thumbprints are, with room to spare. */
+const KID = /^[A-Za-z0-9_-]{1,128}$/;
 /** No signed request needs more: a longer header is refused before it is decoded. */
 const MAX_TOKEN = 4096;
 
@@ -110,7 +112,9 @@ export async function authenticateServer(
     invalid();
   }
   const { typ, alg, kid } = protectedHeader;
-  if (typ !== REQUEST_TYP || alg !== 'EdDSA' || typeof kid !== 'string' || kid === '') invalid();
+  // The kid's shape is judged before it reaches the database, which refuses some characters (a NUL) with an error
+  // that would answer INTERNAL and go uncounted (PR #55, LOCAL F2).
+  if (typ !== REQUEST_TYP || alg !== 'EdDSA' || typeof kid !== 'string' || !KID.test(kid)) invalid();
   const key = await db.serverKey.findUnique({
     where: { kid },
     select: { kid: true, publicJwk: true, state: true, server: { select: { id: true, state: true, canSuspend: true, claimLimitPerDay: true } } },

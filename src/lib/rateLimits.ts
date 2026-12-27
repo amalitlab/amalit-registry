@@ -50,35 +50,53 @@ function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGene
 }
 
 /**
- * The failed-signature limit, by client address. Unlike the others it counts only what `requireServer` reports with
- * {@link FailedSignatureLimit.count}: a refusal by `authenticateServer`, never a request that passes, nor an internal
- * failure (amalit-registry#7, condition 4). Its gate runs before the check and refuses an address that has used up the
- * minute, even one whose next request is well signed.
+ * The failed-signature limit, by client address. Unlike the others it counts only what the check reports through
+ * {@link FailedSignatureLimit.begin}'s `end`: a refusal by `authenticateServer`, never a request that passes, nor an
+ * internal failure (amalit-registry#7, condition 4).
  *
- * Counting after the fact, instead of the library's `skipSuccessfulRequests` (which counts every request on arrival and
- * takes back the good ones when they finish), keeps the requests still in flight out of the count: a busy server
- * behind one address would otherwise be refused for its own load.
+ * An address is refused before its check when its refusals this minute PLUS its checks still running reach the limit.
+ * Counting the checks in flight bounds a parallel burst: without them every request sent at once passed the gate,
+ * because a refusal is counted only when its check ends (PR #55, LOCAL F1, SECURITY P3-1). Only the check is in flight
+ * (from `begin` to `end`, a few milliseconds), not the whole request, so a busy server's requests occupy the count
+ * only while they are being checked; a server that runs more checks at once than the limit from one address is told
+ * to retry (`RATE_LIMITED`, `Retry-After: 60`).
+ *
+ * The library's `skipSuccessfulRequests`, by contrast, counts every request for its whole life and takes the good ones
+ * back when they finish.
  */
 export interface FailedSignatureLimit {
-  gate: RequestHandler;
-  count(req: Request): Promise<void>;
+  /** Admits one check from the address and returns its `end`, called once with whether it was refused; or `null`: over the limit. */
+  begin(req: Request): Promise<((refused: boolean) => Promise<void>) | null>;
 }
 
 function failedSignatureLimit(limit: number): FailedSignatureLimit {
   const store = new MemoryStore();
   store.init({ windowMs: MINUTE } as Options);
-  const refuse = answer('60');
+  const inFlight = new Map<string, number>();
   return {
-    gate: (req: Request, res: Response, next: NextFunction) => {
-      store
-        .get(clientAddress(req))
-        .then((seen) => (seen && seen.totalHits >= limit ? refuse(req, res, next) : next()))
-        .catch(next);
-    },
-    count: async (req: Request) => {
-      await store.increment(clientAddress(req));
+    async begin(req: Request) {
+      const address = clientAddress(req);
+      const refusals = (await store.get(address))?.totalHits ?? 0;
+      const running = inFlight.get(address) ?? 0;
+      if (refusals + running >= limit) return null;
+      inFlight.set(address, running + 1);
+      let ended = false;
+      return async (refused: boolean) => {
+        if (ended) return;
+        ended = true;
+        const left = (inFlight.get(address) ?? 1) - 1;
+        if (left > 0) inFlight.set(address, left);
+        else inFlight.delete(address);
+        if (refused) await store.increment(address);
+      };
     },
   };
+}
+
+/** The answer of a limit that refuses outside `express-rate-limit`'s own middleware. */
+export function refuseRateLimited(res: Response): RegistryError {
+  res.set('Retry-After', '60');
+  return new RegistryError('RATE_LIMITED');
 }
 
 export interface RateLimits {

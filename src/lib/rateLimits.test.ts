@@ -1,4 +1,5 @@
 import type { Router } from 'express';
+import { CompactSign } from 'jose';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SignedRoutes } from '../app.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
@@ -123,5 +124,34 @@ describe('the rate limits', () => {
     expect(over.headers.get('retry-after')).toBe('3600');
     // The other signed routes are not under that limit.
     expect((await good(app, eu)).status).toBe(204);
+  });
+
+  it('a parallel burst of failed signatures is bounded by the limit (PR #55 LOCAL F1, SECURITY P3-1)', async () => {
+    const eu = await seedSigningServer('eu');
+    const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '5' }) });
+    const tokens = await Promise.all(Array.from({ length: 40 }, () => tokenFor(eu, ECHO, BODY, { method: 'PUT' })));
+    const codes = await Promise.all(tokens.map(async (t) => codeOf(await sendSigned(app, ECHO, BODY, t, from('203.0.113.1')))));
+    expect(codes.filter((c) => c === 'REQUEST_SIGNATURE_INVALID').length).toBeLessThanOrEqual(5);
+    expect(codes.filter((c) => c === 'RATE_LIMITED').length).toBeGreaterThanOrEqual(35);
+  });
+
+  it('a parallel burst of good requests under the limit all pass, and leaves nothing counted', async () => {
+    const eu = await seedSigningServer('eu');
+    const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '20' }) });
+    const tokens = await Promise.all(Array.from({ length: 15 }, () => tokenFor(eu, ECHO, BODY)));
+    const answers = await Promise.all(tokens.map((t) => sendSigned(app, ECHO, BODY, t, from('203.0.113.1'))));
+    expect(answers.map((a) => a.status)).toEqual(Array(15).fill(204));
+    for (let i = 0; i < 19; i++) expect(codeOf(await bad(app, eu))).toBe('REQUEST_SIGNATURE_INVALID');
+    expect((await good(app, eu)).status).toBe(204);
+  });
+
+  it('a kid the database cannot take is a failed signature, not an internal error (PR #55 LOCAL F2)', async () => {
+    const eu = await seedSigningServer('eu');
+    const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '2' }) });
+    const token = () =>
+      new CompactSign(new TextEncoder().encode('{}')).setProtectedHeader({ alg: 'EdDSA', typ: 'amalit-request+jwt', kid: 'a\u0000b' }).sign(eu.privateKey);
+    expect(codeOf(await sendSigned(app, ECHO, BODY, await token(), from('203.0.113.1')))).toBe('REQUEST_SIGNATURE_INVALID');
+    expect(codeOf(await sendSigned(app, ECHO, BODY, await token(), from('203.0.113.1')))).toBe('REQUEST_SIGNATURE_INVALID');
+    expect(codeOf(await sendSigned(app, ECHO, BODY, await token(), from('203.0.113.1')))).toBe('RATE_LIMITED');
   });
 });

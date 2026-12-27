@@ -1,4 +1,4 @@
-import type { Router } from 'express';
+import { Router } from 'express';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { SignedRoutes } from '../app.js';
 import { logRequest } from '../lib/log.js';
@@ -186,5 +186,22 @@ describe('the request line names the calling server (R4, U4)', () => {
       await send(app, eu, '/v1/test/echo');
     });
     expect(lines[1]).toEqual(expect.objectContaining({ route: '/v1/test/echo', code: 'RATE_LIMITED', server: 'eu' }));
+  });
+
+  it('a name route on a router mounted under /v1/names names no server (PR #55 LOCAL F3)', async () => {
+    await resetDb();
+    const eu = await seedSigningServer('eu');
+    const app = testApp({
+      routes: (router, signed) => {
+        const names = Router();
+        names.post('/test-sub', signed.requireServer(), (_req, res) => void res.status(204).end());
+        router.use('/v1/names', names);
+      },
+    });
+    const lines = await linesOf(async () => {
+      await send(app, eu, '/v1/names/test-sub');
+    });
+    expect(lines).toEqual([expect.objectContaining({ route: '/v1/names/test-sub', code: 'OK' })]);
+    expect(lines[0]).not.toHaveProperty('server');
   });
 });

@@ -5,6 +5,7 @@ import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb, resetDb } from '../test/db.js';
 import { call } from '../test/http.js';
 import { AUDIENCE, addSigningKey, codeOf, seedSigningServer, sendSigned, signedApp, tokenFor, type TestServer } from '../test/signed.js';
+import { authenticateServer } from './authenticateServer.js';
 import { liftServerSuspension } from './liftServerSuspension.js';
 import { suspendServer } from './suspendServer.js';
 
@@ -252,5 +253,46 @@ describe('authenticateServer', () => {
     const parts = (t: string) => t.split('.');
     const jtiOf = (t: string) => (JSON.parse(Buffer.from(parts(t)[1]!, 'base64url').toString()) as { jti: string }).jti;
     expectNoMarkers(captured, [good, bad, parts(good)[2]!, parts(bad)[2]!, jtiOf(good), jtiOf(bad), eu.kid]);
+  });
+
+  it('returns the server, its key, can_suspend and its claim limit (PR #55 BLIND)', async () => {
+    const eu = await seedSigningServer('eu');
+    await testDb.server.update({ where: { id: 'eu' }, data: { canSuspend: true, claimLimitPerDay: 77 } });
+    const body = Buffer.from(BODY);
+    const header = `Amalit-Server ${await tokenFor(eu, ECHO, BODY)}`;
+    expect(await authenticateServer(testDb, { publicUrl: AUDIENCE }, { header, method: 'POST', originalUrl: ECHO, rawBody: body })).toEqual({
+      serverId: 'eu',
+      kid: eu.kid,
+      canSuspend: true,
+      claimLimitPerDay: 77,
+    });
+  });
+
+  it('the window at its edges: iat exactly 60 ahead and exp exactly 60 behind pass; a lifetime of 61 fails', async () => {
+    const eu = await seedSigningServer('eu');
+    const N = Math.floor(await dbNow());
+    const app = signedApp({ clock: fixedClock(N) });
+    const at = async (offset: number) => codeOf(await sendSigned(app, ECHO, BODY, await tokenFor(eu, ECHO, BODY, { now: new Date((N + offset) * 1000) })));
+    expect(await at(60)).toBeNull();
+    expect(await at(-120)).toBeNull();
+    const claims = await goodClaims(eu);
+    expect(codeOf(await sendSigned(app, ECHO, BODY, await craft(eu, { ...claims, iat: N, exp: N + 61 })))).toBe('REQUEST_EXPIRED');
+  });
+
+  it('the steps in order: claims before the window, the window before the server, the key before the replay', async () => {
+    const eu = await seedSigningServer('eu');
+    const old = new Date((await dbNow()) * 1000 - 300_000);
+    // 4 before 5: an expired token for another method.
+    expect(await send(await tokenFor(eu, ECHO, BODY, { now: old, method: 'PUT' }))).toBe('REQUEST_SIGNATURE_INVALID');
+    // 5 before 6: an expired token of a suspended server.
+    await testDb.$transaction((t) => suspendServer(t, 'eu'));
+    expect(await send(await tokenFor(eu, ECHO, BODY, { now: old }))).toBe('REQUEST_EXPIRED');
+    await testDb.$transaction((t) => liftServerSuspension(t, 'eu'));
+    // 7 before 8: a retired key's token whose jti is already spent.
+    const retired = await addSigningKey('eu', 'retired');
+    const token = await tokenFor(retired, ECHO, BODY);
+    const jti = (JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { jti: string }).jti;
+    await testDb.$executeRaw`INSERT INTO request_ids (jti, expires_at) VALUES (${jti}, now() + interval '5 minutes')`;
+    expect(await send(token)).toBe('KEY_NOT_ACTIVE');
   });
 });

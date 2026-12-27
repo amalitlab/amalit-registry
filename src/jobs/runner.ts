@@ -4,6 +4,10 @@
  * ({@link withLock}), so it runs on one host at a time. A run that fails is reported ({@link reportError}) and the
  * loop goes on.
  *
+ * The first run of each job comes {@link FIRST_RUN_MS} after the start (or after `everyMs`, if that is sooner), not a
+ * whole `everyMs` later: nothing keeps the schedule across restarts, so a host redeployed more often than a daily
+ * job's period would otherwise never run it (PR #55, BLIND P2).
+ *
  * Jobs do not start when `NODE_ENV` is `test`: tests call a job's `run()`, or {@link runJob}.
  */
 import { reportError } from '../lib/errorReport.js';
@@ -30,15 +34,18 @@ export async function runJob(job: Job, opts: { databaseUrl?: string } = {}): Pro
   }
 }
 
+/** How soon after the start each job first runs. */
+export const FIRST_RUN_MS = 30_000;
+
 export function startJobs(
   jobs: Job[],
-  opts: { nodeEnv?: string; databaseUrl?: string } = { nodeEnv: process.env.NODE_ENV },
+  opts: { nodeEnv?: string; databaseUrl?: string; firstRunMs?: number } = { nodeEnv: process.env.NODE_ENV },
 ): { stop(): Promise<void> } {
   if (opts.nodeEnv === 'test') return { stop: async () => undefined };
   let stopped = false;
   const timers = new Set<NodeJS.Timeout>();
   const running = new Set<Promise<unknown>>();
-  const schedule = (job: Job) => {
+  const schedule = (job: Job, delayMs = job.everyMs) => {
     if (stopped) return;
     const timer = setTimeout(() => {
       timers.delete(timer);
@@ -47,10 +54,10 @@ export function startJobs(
         schedule(job);
       });
       running.add(run);
-    }, job.everyMs);
+    }, delayMs);
     timers.add(timer);
   };
-  for (const job of jobs) schedule(job);
+  for (const job of jobs) schedule(job, Math.min(job.everyMs, opts.firstRunMs ?? FIRST_RUN_MS));
   return {
     async stop() {
       stopped = true;

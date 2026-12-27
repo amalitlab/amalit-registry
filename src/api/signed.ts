@@ -1,6 +1,6 @@
 /**
  * `requireServer` (amalit-registry#7): the middleware in front of every signed route. In order: the failed-signature
- * limit (by client address), `authenticateServer`, the per-server limit on every signed call, then the route's own
+ * limit (by client address, around the check), `authenticateServer`, the per-server limit on every signed call, then the route's own
  * limit if it has one. The caller is left in `res.locals.server` for the route and for the request line.
  *
  * Mount it on the route itself (`router.post(path, requireServer(), handler)`), never with `router.use`: the request
@@ -12,7 +12,7 @@ import type { PrismaClient } from '../generated/prisma/index.js';
 import { authenticateServer } from '../lib/authenticateServer.js';
 import type { Clock } from '../lib/dbClock.js';
 import { RegistryError } from '../lib/errors.js';
-import type { RateLimits } from '../lib/rateLimits.js';
+import { refuseRateLimited, type RateLimits } from '../lib/rateLimits.js';
 
 declare module 'http' {
   interface IncomingMessage {
@@ -37,25 +37,29 @@ export function makeRequireServer(deps: { config: Config; db: PrismaClient; limi
     // A body the JSON parser did not read (another content type) cannot be checked against `bh`: refused, not taken
     // for an empty one (condition 3). It is no failed signature.
     if (req.rawBody === undefined && declaresBody(req)) return next(new RegistryError('BAD_REQUEST'));
-    authenticateServer(
-      deps.db,
-      deps.config,
-      { header: req.headers.authorization, method: req.method, originalUrl: req.originalUrl, rawBody: req.rawBody ?? NO_BODY },
-      deps.clock,
-    ).then(
-      (server) => {
-        res.locals.server = server;
-        next();
-      },
-      async (err: unknown) => {
+    void (async () => {
+      const end = await deps.limits.badSignature.begin(req);
+      if (!end) return next(refuseRateLimited(res));
+      let server;
+      try {
+        server = await authenticateServer(
+          deps.db,
+          deps.config,
+          { header: req.headers.authorization, method: req.method, originalUrl: req.originalUrl, rawBody: req.rawBody ?? NO_BODY },
+          deps.clock,
+        );
+      } catch (err) {
         // Only a refusal counts against the address: an internal failure (the database, say) is not the caller's
         // (condition 4).
-        if (err instanceof RegistryError) await deps.limits.badSignature.count(req).catch(() => undefined);
-        next(err);
-      },
-    );
+        await end(err instanceof RegistryError).catch(() => undefined);
+        return next(err);
+      }
+      await end(false);
+      res.locals.server = server;
+      next();
+    })().catch(next);
   };
-  return (routeLimit) => chain([deps.limits.badSignature.gate, authenticate, deps.limits.signed, ...(routeLimit ? [routeLimit] : [])]);
+  return (routeLimit) => chain([authenticate, deps.limits.signed, ...(routeLimit ? [routeLimit] : [])]);
 }
 
 /** Runs `handlers` in turn as one middleware: the first that answers, or passes an error, ends it. */

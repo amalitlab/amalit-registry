@@ -40,7 +40,8 @@ export function requestLog(req: Request, res: Response, next: NextFunction): voi
   const start = process.hrtime.bigint();
   res.once('close', () => {
     const path: unknown = (req.route as { path?: unknown } | undefined)?.path;
-    const route = typeof path === 'string' ? path : undefined;
+    // With the router's mount point, so a route under `app.use('/v1/names', router)` is judged by its whole pattern.
+    const route = typeof path === 'string' ? `${req.baseUrl}${path}` : undefined;
     const server = serverOfLine(route, res.locals.server as AuthenticatedServer | undefined);
     logRequest({
       requestId: res.locals.requestId as string,

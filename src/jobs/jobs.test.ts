@@ -129,4 +129,15 @@ describe('the jobs', () => {
     expect(ran).toBe(false);
     expect(reports).toHaveLength(1);
   });
+
+  it('each job first runs soon after the start, not a whole period later (PR #55 BLIND P2)', async () => {
+    let runs = 0;
+    const jobs = startJobs([{ name: 'daily', everyMs: 86_400_000, lock: false, run: async () => void (runs += 1) }], { nodeEnv: 'development', firstRunMs: 5 });
+    try {
+      await until(() => runs === 1);
+    } finally {
+      await jobs.stop();
+    }
+    expect(runs).toBe(1);
+  });
 });
