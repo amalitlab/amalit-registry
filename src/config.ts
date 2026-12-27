@@ -32,6 +32,19 @@ export interface Config {
   reservationTtlSeconds: number;
   /** How long a name stays `pending` after the confirm, and `active` after the commit, for a repeat (R5b, D-2026-12-25-011: 15 minutes). */
   commitWindowSeconds: number;
+  /** The push of suspensions and lifts to joined servers (R8b, #14). */
+  push: PushConfig;
+}
+
+export interface PushConfig {
+  /** How often the push holder wakes without a change, and probes its lock session (10 s). */
+  intervalSeconds: number;
+  /** After how many hours of failing pushes a server is flagged for the operator (24). */
+  failFlagHours: number;
+  /** At most this many posts in the air at once (32). */
+  maxInFlight: number;
+  /** Development and tests only: lets a `push_url` be `http:` and name a private or loopback address. Refused at boot outside them. */
+  allowPrivateAddresses: boolean;
 }
 
 /** Calls a minute, except `suspendPerHour` and `keysPerDay` (keys added a day). */
@@ -99,6 +112,18 @@ const reservationTtl = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine
 export const MAX_COMMIT_WINDOW_SECONDS = 900;
 const commitWindow = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= 1 && n <= MAX_COMMIT_WINDOW_SECONDS).default(MAX_COMMIT_WINDOW_SECONDS);
 
+/** After how many hours of failing pushes a server is flagged (R8b): `admin:stats` reads the same setting through {@link failFlagHoursOf}. */
+const pushFailFlagHours = count(1, 24);
+
+/** `PUSH_FAIL_FLAG_HOURS` as the registry reads it (this schema); the default, 24, when unset, blank or wrong. For scripts that load no other setting. */
+export function failFlagHoursOf(raw: string | undefined): number {
+  const value = (raw ?? '').trim();
+  const parsed = pushFailFlagHours.safeParse(value === '' ? undefined : value);
+  return parsed.success ? parsed.data : 24;
+}
+
+const flag = z.enum(['true', 'false']).default('false');
+
 const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
   (typeof LIMIT_VARIABLES)[keyof Limits][0],
   ReturnType<typeof count>
@@ -126,6 +151,10 @@ const schema = z.object({
   TRUST_PROXY_HOPS: count(0, 0),
   RESERVATION_TTL_SECONDS: reservationTtl,
   COMMIT_WINDOW_SECONDS: commitWindow,
+  PUSH_INTERVAL_SECONDS: count(1, 10),
+  PUSH_FAIL_FLAG_HOURS: pushFailFlagHours,
+  PUSH_MAX_IN_FLIGHT: count(1, 32),
+  PUSH_ALLOW_PRIVATE_ADDRESSES: flag,
   ...limitShape,
 });
 
@@ -171,6 +200,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   }
   const parsed = schema.safeParse(present);
   const names = new Set(signerProblems(present));
+  // A push to a private address is for development and tests: production (an allow-list, as for the software signer) refuses it at boot.
+  if (present.PUSH_ALLOW_PRIVATE_ADDRESSES === 'true' && !isDevelopmentEnvironment(present.NODE_ENV)) names.add('PUSH_ALLOW_PRIVATE_ADDRESSES');
   if (!parsed.success) for (const issue of parsed.error.issues) names.add(String(issue.path[0]));
   if (!parsed.success || names.size > 0) throw new ConfigError([...names].sort());
   const v = parsed.data;
@@ -185,6 +216,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     trustProxyHops: v.TRUST_PROXY_HOPS,
     reservationTtlSeconds: v.RESERVATION_TTL_SECONDS,
     commitWindowSeconds: v.COMMIT_WINDOW_SECONDS,
+    push: { intervalSeconds: v.PUSH_INTERVAL_SECONDS, failFlagHours: v.PUSH_FAIL_FLAG_HOURS, maxInFlight: v.PUSH_MAX_IN_FLIGHT, allowPrivateAddresses: v.PUSH_ALLOW_PRIVATE_ADDRESSES === 'true' },
     limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,
   };
 }

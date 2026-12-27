@@ -46,6 +46,9 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
+  // R8b (amalit-registry#14): the push job writes this one, not a script, so it is the exception to "the name of the script that writes it":
+  // the registry itself (`actor: 'system'`) flags a server it could not reach for 24 hours. The target is the server; there is no detail.
+  'push-failing': SERVER,
   'name-reserve': NAME,
   'name-unreserve': NAME,
   // R11 (amalit-registry#19): one event per import. The target is the state the names were loaded as (`retired` or `reserved`); the

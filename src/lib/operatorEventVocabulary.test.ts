@@ -15,6 +15,7 @@ describe('the vocabulary of operator events', () => {
       'name-reserve',
       'name-unreserve',
       'names-import',
+      'push-failing',
       'registry-key-add',
       'registry-key-rotate',
       'server-add',

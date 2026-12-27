@@ -52,6 +52,9 @@ export async function refreshIdentityState(tx: Prisma.TransactionClient, identit
     const change = next === 'active' ? 'lifted' : 'suspended';
     await tx.$executeRaw`INSERT INTO identity_changes (seq, identity_id, change) VALUES (${seq}, ${identityId}, ${change}::identity_change_kind)`;
     await tx.$executeRaw`UPDATE feed_state SET last_seq = ${seq} WHERE id = 1`;
+    // R8b (#14): wakes the push holder. The payload is EMPTY on purpose (any session can read a channel), and `pg_notify` inside a
+    // transaction is delivered only at its commit, so the holder never wakes for a change that rolled back.
+    await tx.$executeRaw`SELECT pg_notify('amalit_changes', '')`;
   }
   await tx.$executeRaw`UPDATE identities SET state = ${next}::identity_state WHERE id = ${identityId}`;
   return next;

@@ -12,6 +12,7 @@ import { loadConfigOrExit } from './config.js';
 import { counterCleanupJob } from './jobs/counterCleanup.js';
 import { counterFlushJob } from './jobs/counterFlush.js';
 import { prefixLengthJob } from './jobs/prefixLength.js';
+import { startPush } from './jobs/push.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
@@ -20,6 +21,8 @@ import { getDb } from './lib/db.js';
 import { startIdentities } from './lib/identityPool.js';
 import { reportError } from './lib/errorReport.js';
 import { log } from './lib/log.js';
+import { ChangeTokens } from './lib/changeTokens.js';
+import { postChanges } from './lib/postChanges.js';
 import { createSigner, type DigestSigner } from './lib/signer.js';
 
 // Node prints an uncaught error with its message: report it by name and code instead, and stop.
@@ -94,6 +97,21 @@ async function boot(): Promise<void> {
     nodeEnv: config.nodeEnv,
     databaseUrl: config.databaseUrl,
   });
+  // The push (R8b): on one host at a time, by its own session lock. Not in tests: they start it themselves.
+  const push =
+    config.nodeEnv === 'test'
+      ? null
+      : startPush({
+          db,
+          tokens: new ChangeTokens({ db, signer, issuer: config.publicUrl }),
+          databaseUrl: config.databaseUrl,
+          intervalMs: config.push.intervalSeconds * 1000,
+          failFlagHours: config.push.failFlagHours,
+          maxInFlight: config.push.maxInFlight,
+          post: (url, tokens) => postChanges(url, tokens, { allowPrivate: config.push.allowPrivateAddresses }),
+        });
+  const others = jobs;
+  jobs = { stop: async () => void (await Promise.all([push?.stop(), others?.stop()])) };
 }
 
 void boot();
