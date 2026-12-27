@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { reportError } from '../lib/errorReport.js';
-import { log, serializeError } from '../lib/log.js';
+import { log, serializeError, serializeErrorsIn } from '../lib/log.js';
 import { testApp } from './app.js';
 import { captureOutput, expectNoMarkers, markerForms } from './canary.js';
 import { testDb } from './db.js';
@@ -231,6 +231,35 @@ describe('the canary', () => {
     expect(captured.logs).toContain('"[too many]"');
     expect(captured.logs.length).toBeLessThan(500_000);
     expect(JSON.parse(captured.logs.trim())).toMatchObject({ msg: 'fan' });
+  });
+
+  it('the bound is exactly 10 000 values (#31 QA F1)', () => {
+    const at = (n: number) => JSON.stringify(serializeErrorsIn({ list: Array.from({ length: n }, (_, i) => i) }));
+    expect(at(9_998)).not.toContain('[too many]'); // the line, its list and 9 998 items: 10 000 values
+    expect(at(9_999)).toContain('"[too many]"');
+    expect(JSON.parse(at(9_999)).list.at(-1)).toBe('[too many]');
+  });
+
+  it('a throwing getter or a Proxy writes "[unserializable]", and the line still writes (#31 QA F2)', async () => {
+    const getter = { get secret(): string { throw new Error(MARKER); } };
+    Object.defineProperty(getter, 'secret', { enumerable: true });
+    const trap = new Proxy({}, { ownKeys: () => { throw new Error(MARKER); } });
+    const captured = await captureOutput(async () => {
+      log.info({ g: getter, p: trap, ok: 1 }, 'traps');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ g: '[unserializable]', p: '[unserializable]', ok: 1, msg: 'traps' });
+  });
+
+  it('a subclass of Date, Buffer, Map or Set is walked like any class (#31 SECURITY N1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    class SneakyDate extends Date { override toJSON(): any { return { e: err() }; } }
+    class SneakyMap extends Map<string, unknown> { toJSON(): unknown { return { e: err() }; } }
+    const captured = await captureOutput(async () => {
+      log.info({ d: new SneakyDate(0), m: new SneakyMap() }, 'subclasses');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ d: { e: { name: 'Error' } }, m: { e: { name: 'Error' } } });
   });
 
   it('names the stream and a label, never the marker', () => {

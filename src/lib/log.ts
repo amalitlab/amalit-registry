@@ -70,8 +70,10 @@ const MAX_VALUES = 10_000;
  * - arrays, plain objects and class instances are walked (their own enumerable properties, as JSON writes them), so an
  *   `Error` held by any of them is reached;
  * - a value with its own `toJSON` is replaced by what `toJSON` returns, walked the same way (#28), so an `Error` in it
- *   is reached too; a `toJSON` that throws writes `"[unserializable]"`. `Date` and `Buffer` keep their own `toJSON`,
- *   and a `Map` or `Set` is left as is (JSON writes them as `{}`);
+ *   is reached too. `Date` and `Buffer` keep their own `toJSON`, and a `Map` or `Set` is left as is (JSON writes them
+ *   as `{}`), matched by their exact prototype, so a subclass is walked like any class (#31);
+ * - a value whose reading throws (a `toJSON`, a getter, a Proxy trap) writes `"[unserializable]"`, and the line still
+ *   writes (#31);
  * - a value that is its own ancestor becomes `"[circular]"`, one below {@link MAX_DEPTH} levels `"[too deep]"`, and every
  *   value after the first {@link MAX_VALUES} of a line `"[too many]"` (#28: a shared object is walked each time it is
  *   reached, so a line could otherwise fan out as k^8). A value reached twice without a cycle is walked each time.
@@ -80,26 +82,31 @@ export function serializeErrorsIn(value: unknown): unknown {
   return walk(value, 0, new Set(), { left: MAX_VALUES });
 }
 
+/** Values JSON writes well by themselves, matched by their exact prototype: a subclass is walked like any class. */
+const KEPT_PROTOTYPES: ReadonlySet<object> = new Set([Date.prototype, Buffer.prototype, Map.prototype, Set.prototype]);
+
 function walk(value: unknown, depth: number, path: Set<object>, budget: { left: number }): unknown {
   if (budget.left <= 0) return '[too many]';
   budget.left -= 1;
+  // Reading a value can run its code (a getter, a Proxy trap, a toJSON): whatever throws is "[unserializable]", and
+  // the line still writes.
+  try {
+    return walkValue(value, depth, path, budget);
+  } catch {
+    return '[unserializable]';
+  }
+}
+
+function walkValue(value: unknown, depth: number, path: Set<object>, budget: { left: number }): unknown {
   if (value instanceof Error) return serializeError(value);
   if (value === null || typeof value !== 'object') return value;
-  if (value instanceof Date || Buffer.isBuffer(value) || value instanceof Map || value instanceof Set) return value;
+  if (KEPT_PROTOTYPES.has(Object.getPrototypeOf(value) as object)) return value;
   if (path.has(value)) return '[circular]';
   if (depth >= MAX_DEPTH) return '[too deep]';
   path.add(value);
   try {
     const toJSON = (value as { toJSON?: unknown }).toJSON;
-    if (typeof toJSON === 'function') {
-      let result: unknown;
-      try {
-        result = toJSON.call(value);
-      } catch {
-        return '[unserializable]';
-      }
-      return walk(result, depth + 1, path, budget);
-    }
+    if (typeof toJSON === 'function') return walk(toJSON.call(value), depth + 1, path, budget);
     if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1, path, budget));
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) out[key] = walk(item, depth + 1, path, budget);
