@@ -38,7 +38,7 @@ describe('server-key-replace', () => {
     const jwk = newPublicJwk();
     const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(jwk), '--revoke', k1, '--retire', k2], env);
     const added = await kidOf(jwk);
-    expect(out).toEqual({ code: 0, line: 'ok', more: [`active ${added}`] });
+    expect(out).toEqual({ code: 0, line: 'ok', more: [`active ${added}`, `retired ${k2}`] });
     expect(await activeKids()).toEqual([added]);
     const [e, ...rest] = await events();
     expect(rest).toEqual([]);
@@ -85,6 +85,26 @@ describe('server-key-replace', () => {
     expect(ok.line).toBe('ok');
     expect(ok.more!.slice().sort()).toEqual([`active ${added}`, `active ${k1}`].sort());
     expect((await events())[0]).toMatchObject({ detail: { added, revoked: 1, retired: 0, kept: 1 } });
+  });
+
+  it('a retired key left unnamed is refused with a retired line; naming it prints it as retired or revoked', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'retired', retiredAt: new Date() } }); // the thief added k2 and retired it
+    const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', k1], env);
+    expect(refused).toEqual({ code: 1, line: 'failed: key-unnamed', more: [`retired ${k2}`] });
+    expect(await events()).toEqual([]);
+    const kept = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k2}`], env);
+    expect(kept.line).toBe('ok');
+    expect(kept.more).toContain(`retired ${k2}`);
+    expect(kept.more!.filter((l) => l.startsWith('active ')).length).toBe(2);
+  });
+
+  it('a --keep with no value is refused with BAD_REQUEST and nothing changes', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    const before = await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } });
+    expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', k2, '--keep'], env)).toEqual({ code: 1, line: 'failed: BAD_REQUEST' });
+    expect(await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } })).toEqual(before);
+    expect(k1).toBeTruthy();
   });
 
   it('the README way against a thief: suspend the server, replace (it stays suspended), unsuspend', async () => {

@@ -361,8 +361,32 @@ describe('replaceServerKeys (the operator)', () => {
     const err = await replace({ revoke: [k1] }).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(OperatorError);
     expect((err as OperatorError).reason).toBe('key-unnamed');
-    expect((err as OperatorError).kids).toEqual([t]);
+    expect((err as OperatorError).kids).toEqual([{ kid: t, state: 'active' }]);
     expect(await keys()).toEqual(before);
+  });
+
+  it('a key the thief added and then retired is named too: unnamed it is refused as retired, and revoke or keep names it', async () => {
+    const k1 = await realServer();
+    const t = await add();
+    await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: t, callerKid: k1 })); // a retired key still verifies what it signed
+    const before = await keys();
+    const err = await replace({ keep: [k1] }).then(() => null, (e: unknown) => e);
+    expect((err as OperatorError).reason).toBe('key-unnamed');
+    expect((err as OperatorError).kids).toEqual([{ kid: t, state: 'retired' }]);
+    expect(await keys()).toEqual(before);
+    const out = await replace({ keep: [k1], revoke: [t] });
+    expect((await keys())[t]!.state).toBe('revoked');
+    expect(out.retired).toEqual([]);
+  });
+
+  it('a retired key may be kept: it stays retired, and the result lists it as retired', async () => {
+    const k1 = await realServer();
+    const t = await add();
+    await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: t, callerKid: k1 }));
+    const out = await replace({ keep: [k1, t] });
+    expect((await keys())[t]!.state).toBe('retired');
+    expect(out.retired).toEqual([t]);
+    expect(out.active.slice().sort()).toEqual([k1, out.kid].sort());
   });
 
   it('--keep names an active key to leave as it is: the result is the new key and the kept one', async () => {
@@ -378,7 +402,7 @@ describe('replaceServerKeys (the operator)', () => {
     const k2 = await add();
     const err = await replace({}).then(() => null, (e: unknown) => e);
     expect((err as OperatorError).reason).toBe('key-unnamed');
-    expect([...(err as OperatorError).kids].sort()).toEqual([k1, k2].sort());
+    expect((err as OperatorError).kids.map((k) => k.kid).sort()).toEqual([k1, k2].sort());
   });
 
   it('a kept key counts: two kept keys and a new one are three, refused with key-limit', async () => {
@@ -388,7 +412,7 @@ describe('replaceServerKeys (the operator)', () => {
     expect((await activeKids()).length).toBe(2);
   });
 
-  it('--keep is checked like the other lists: another server key, an unknown one, a duplicate, one in two lists: key-unknown; not active: key-not-active', async () => {
+  it('--keep is checked like the other lists: another server key, an unknown one, a duplicate, one in two lists: key-unknown; a revoked key: key-not-active', async () => {
     const k1 = await realServer();
     const k2 = await add();
     await realServer('us');
@@ -398,7 +422,7 @@ describe('replaceServerKeys (the operator)', () => {
     expect(await codeOf(replace({ keep: [k1, k1], revoke: [k2] }))).toBe('key-unknown');
     expect(await codeOf(replace({ keep: [k1], revoke: [k1] }))).toBe('key-unknown');
     expect(await codeOf(replace({ keep: [k1], retire: [k1] }))).toBe('key-unknown');
-    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'retired', retiredAt: new Date() } });
+    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'revoked', revokedAt: new Date() } }); // a revoked key cannot be kept; a retired one can
     expect(await codeOf(replace({ keep: [k1], revoke: [k2] }))).toBe('key-not-active');
     expect((await keys('us'))[usKey]!.state).toBe('active');
   });

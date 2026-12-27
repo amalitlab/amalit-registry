@@ -4,15 +4,17 @@
  * `retire` becomes `retired` (from `active` only), every key in `keep` stays `active` as it is, and the new key is inserted
  * `active`. The server's state is not touched (a `suspended` server takes a replace and stays suspended).
  *
- * Every `active` key must be named in one of the three lists: one that is not is refused with `key-unnamed`, carrying the kids of
- * ALL such keys, so the operator sees what a thief added. It is checked before `key-limit`.
+ * Every key that is not `revoked` (`active` or `retired`) must be named in one of the three lists: one that is not is refused with
+ * `key-unnamed`, carrying the kids and states of ALL such keys, so the operator sees what a thief added, a key it added and then
+ * retired included (a retired key still verifies what it signed). It is checked before `key-limit`. A retired key is named by
+ * `revoke` (revoked) or `keep` (stays retired).
  *
  * Refusals (operator words, nothing is written): `server-unknown`, `server-revoked` (a revoked server is final: no key, ever),
  * `key-invalid` / `key-known` (the new key, checked as `addServer` does), `key-unknown` (a named kid that is not this server's,
- * a kid named twice or in two lists, `keep` included), `key-not-active` (a `retire` or `keep` key that is not `active`), `key-limit` (the server would
- * not end with one or two `active` keys).
+ * a kid named twice or in two lists, `keep` included), `key-not-active` (a `retire` key that is not `active`, a `keep` key that is revoked), `key-limit` (the server would
+ * not end with one or two `active` keys; a kept retired key is not counted).
  *
- * Returns the new key's kid and EVERY kid still `active` afterwards. Revoking the thief's first key does not stop a thief who
+ * Returns the new key's kid, EVERY kid still `active` afterwards and every kid left `retired`. Revoking the thief's first key does not stop a thief who
  * added a second one before the replace; the operator sees the kid in the list and revokes it.
  */
 import { calculateJwkThumbprint } from 'jose';
@@ -26,11 +28,11 @@ export interface ReplaceServerKeysInput {
   newPublicJwk: unknown;
   revoke: readonly string[];
   retire: readonly string[];
-  /** Active keys to leave as they are (at most one fits beside the new key). */
+  /** Keys to leave as they are: an `active` one (at most one fits beside the new key) or a `retired` one (stays retired). */
   keep?: readonly string[];
 }
 
-export async function replaceServerKeys(tx: Prisma.TransactionClient, input: ReplaceServerKeysInput): Promise<{ kid: string; active: string[] }> {
+export async function replaceServerKeys(tx: Prisma.TransactionClient, input: ReplaceServerKeysInput): Promise<{ kid: string; active: string[]; retired: string[] }> {
   const key = publicKeyOf(input.newPublicJwk);
   const kid = await calculateJwkThumbprint(key);
 
@@ -44,8 +46,9 @@ export async function replaceServerKeys(tx: Prisma.TransactionClient, input: Rep
   const own = await tx.serverKey.findMany({ where: { serverId: input.serverId, kid: { in: named } }, select: { kid: true, state: true } });
   if (own.length !== named.length) throw new OperatorError('key-unknown');
   const stateOf = new Map(own.map((k) => [k.kid, k.state]));
-  if (input.retire.some((k) => stateOf.get(k) !== 'active') || keep.some((k) => stateOf.get(k) !== 'active')) throw new OperatorError('key-not-active');
-  const unnamed = (await activeKidsOf(tx, input.serverId)).filter((k) => !named.includes(k));
+  if (input.retire.some((k) => stateOf.get(k) !== 'active') || keep.some((k) => stateOf.get(k) === 'revoked')) throw new OperatorError('key-not-active');
+  const live = await tx.$queryRaw<{ kid: string; state: 'active' | 'retired' }[]>`SELECT kid, state::text AS state FROM server_keys WHERE server_id = ${input.serverId} AND state IN ('active', 'retired') ORDER BY kid`;
+  const unnamed = live.filter((k) => !named.includes(k.kid));
   if (unnamed.length > 0) throw new OperatorError('key-unnamed', unnamed);
   if ((await tx.serverKey.count({ where: { kid } })) > 0) throw new OperatorError('key-known');
 
@@ -65,5 +68,6 @@ export async function replaceServerKeys(tx: Prisma.TransactionClient, input: Rep
 
   const active = await activeKidsOf(tx, input.serverId);
   if (active.length < 1 || active.length > 2) throw new OperatorError('key-limit');
-  return { kid, active };
+  const retired = (await tx.serverKey.findMany({ where: { serverId: input.serverId, state: 'retired' }, select: { kid: true } })).map((k) => k.kid).sort();
+  return { kid, active, retired };
 }

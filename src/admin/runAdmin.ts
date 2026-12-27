@@ -59,7 +59,7 @@ export async function executeAdmin(
   } catch (err) {
     const code = err instanceof OperatorError ? err.reason : err instanceof RegistryError ? err.code : 'INTERNAL';
     const kids = err instanceof OperatorError ? err.kids : [];
-    return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map((k) => `active ${k}`) } : {}) };
+    return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map((k) => `${k.state} ${k.kid}`) } : {}) };
   }
 }
 

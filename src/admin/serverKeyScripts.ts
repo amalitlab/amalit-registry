@@ -2,9 +2,9 @@
  * The mains of the three R3b scripts (amalit-registry#6). Each runs ONE operation and ONE operator event in the SAME transaction
  * (a refusal rolls both back: a failed script writes no event and changes nothing). U10: no command takes a name and an id
  * together; `suspension-lift` takes a server id and an identity id, and the identity id is NOT written into the event.
- * Printed: `ok`, and for `server-key-replace` one line per kid still `active` (`active <kid>`), so a second key a thief added
- * shows. A refusal `key-unnamed` (an active key named in none of --revoke, --retire, --keep) prints the same lines for the keys
- * left unnamed. A kid is a public thumbprint, never a key.
+ * Printed: `ok`, and for `server-key-replace` one line per kid still `active` (`active <kid>`) and one per kid left `retired`
+ * (`retired <kid>`), so a second key a thief added shows, and a key it added and retired. A refusal `key-unnamed` (an active or
+ * retired key named in none of --revoke, --retire, --keep) prints the same lines for the keys left unnamed. A kid is a public thumbprint, never a key.
  */
 import { readFileSync } from 'node:fs';
 import { RegistryError } from '../lib/errors.js';
@@ -59,7 +59,7 @@ export async function serverKeyReplace(ctx: AdminContext): Promise<string[]> {
     (tx) => replaceServerKeys(tx, { serverId, newPublicJwk, revoke, retire, keep }),
     (r) => ({ actor: ctx.actor, action: 'server-key-replace', targetKind: 'server', target: serverId, detail: { added: r.kid, revoked: revoke.length, retired: retire.length, kept: keep.length } }), // counts of the kids the operator NAMED, not of rows changed
   );
-  return out.active.map((kid) => `active ${kid}`);
+  return [...out.active.map((kid) => `active ${kid}`), ...out.retired.map((kid) => `retired ${kid}`)];
 }
 
 export async function serverKeyRevoke(ctx: AdminContext): Promise<void> {

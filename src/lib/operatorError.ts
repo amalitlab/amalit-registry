@@ -34,8 +34,8 @@ export const OPERATOR_REASONS = [
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
 
 export class OperatorError extends Error {
-  /** Public key ids (thumbprints) a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
-  constructor(readonly reason: OperatorReason, readonly kids: readonly string[] = []) {
+  /** Public key ids (thumbprints) and their state, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
+  constructor(readonly reason: OperatorReason, readonly kids: readonly { kid: string; state: 'active' | 'retired' }[] = []) {
     super(reason);
     this.name = 'OperatorError';
   }
