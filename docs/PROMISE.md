@@ -1,14 +1,14 @@
 # What the Amalit registry knows about you
 
-Amalit runs on many servers. Some we run, like `us.amalit.ai` and `eu.amalit.ai`. Others are run by organizations for themselves. The **registry** is a small service that makes sure a name, such as your handle or your organization's name, is used only once across all of them.
+Amalit runs on many servers. Some we run, like `us.amalit.ai` and `eu.amalit.ai`. Others are run by organizations for themselves. The **registry** is a small service that makes sure a name, such as your handle or your organization's address in Amalit (for example `micromentor.org`), is used only once across all of them.
 
 We built the registry to know as little about you as possible. This page says exactly what it knows, what it never knows, and where our promise ends.
 
 ## What the registry stores
 
-- **Names, and whether each is taken.** For example, the handle `holger` is in use. It does not store whose it is, when it was taken, or which server took it.
+- **Names, and whether each is taken.** For example, the handle `holger` is in use. It does not store whose it is or which server took it. While a sign-up or a rename is in progress, for up to about an hour, it keeps a deadline for finishing it, and deletes that deadline afterwards. It never keeps the time a name was taken.
 - **Identity numbers, and whether each is active.** When you sign up, you get a random identity number. It is not made from your name or the time, and it reveals nothing about you. The registry stores the number and its state (active, suspended or deleted), nothing else.
-- **The servers that have joined the network,** with their addresses and public keys. Every server is approved by Amalit before it joins.
+- **The servers it knows:** those that have joined the network, those that have applied, and those that are paused or were removed, with their addresses and public keys. Every server is approved by Amalit before it joins.
 - **Suspensions.** If a server suspends an identity, the registry records which server did it, so that only that server, or Amalit, can lift it. This is the one place where the registry stores an identity number beside a server.
 
 ## What the registry never stores
@@ -33,6 +33,7 @@ These are rules in the code, and most are checked by an automated test:
 We want you to know the limits as well:
 - **While it is working, the registry briefly sees a name next to an identity number.** That happens when it signs a receipt at sign-up or a rename. It does not keep this, but someone who changed the code or watched the running system could record it. Our promise is about how we run the registry, not something its data makes impossible on its own.
 - **A rename shows that two names belonged together,** but not to whom.
+- **Two rare emergency procedures are run by Amalit staff.** One replaces the registry's signing key after a break-in. The other moves a person's home to another server when their first server has closed or been removed. While one of these runs, the registry keeps a name beside the server that holds it, and, for the key replacement, beside a coded form of the identity number that only that procedure can read. It deletes all of it when the procedure ends.
 - **When a server checks for suspensions,** it asks about a group of at least about 1,000 identity numbers that share the same first characters, never about one. The registry learns only that the server asked about one of them.
 - **Every joined server is told about every suspension,** so that it can act on it. A suspension shows a server an identity number, never a name.
 - **Each server knows its own users.** This page is about the registry only. Each server has its own privacy policy, and you trust each server you sign up with separately.
@@ -51,4 +52,4 @@ On Amalit's servers in the United States. It holds no email addresses, names or 
 
 If any of this changes, we will update this page before the change takes effect, and say what changed and when.
 
-*Last updated: 2026-12-26*
+*Last updated: 2026-12-27*
