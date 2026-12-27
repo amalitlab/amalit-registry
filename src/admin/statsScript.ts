@@ -4,15 +4,13 @@
  * by state, open suspensions; per joined server how far behind its push is, since when its pushes fail (`UNREACHABLE>24h` past
  * `PUSH_FAIL_FLAG_HOURS`), and its claims by day for the last 14 days. Counts, server ids and days only (see readStats).
  */
+import { failFlagHoursOf } from '../config.js';
 import { printable } from './eventsScript.js';
 import { readStats } from '../lib/readStats.js';
 import type { AdminContext } from './runAdmin.js';
 
-/** `PUSH_FAIL_FLAG_HOURS` as the registry reads it (digits, 1 and up), 24 when unset or wrong: this script has no other setting to load. */
-export function failFlagHours(raw: string | undefined): number {
-  const v = (raw ?? '').trim();
-  return /^[0-9]{1,7}$/.test(v) && Number(v) >= 1 ? Number(v) : 24;
-}
+/** The hours, read by the registry's own parser (`failFlagHoursOf` in src/config.ts): the mark and the event cannot disagree. */
+export const failFlagHours = failFlagHoursOf;
 
 export async function stats({ db }: AdminContext): Promise<void> {
   const hours = failFlagHours(process.env.PUSH_FAIL_FLAG_HOURS);

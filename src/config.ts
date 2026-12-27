@@ -112,6 +112,16 @@ const reservationTtl = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine
 export const MAX_COMMIT_WINDOW_SECONDS = 900;
 const commitWindow = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= 1 && n <= MAX_COMMIT_WINDOW_SECONDS).default(MAX_COMMIT_WINDOW_SECONDS);
 
+/** After how many hours of failing pushes a server is flagged (R8b): `admin:stats` reads the same setting through {@link failFlagHoursOf}. */
+const pushFailFlagHours = count(1, 24);
+
+/** `PUSH_FAIL_FLAG_HOURS` as the registry reads it (this schema); the default, 24, when unset, blank or wrong. For scripts that load no other setting. */
+export function failFlagHoursOf(raw: string | undefined): number {
+  const value = (raw ?? '').trim();
+  const parsed = pushFailFlagHours.safeParse(value === '' ? undefined : value);
+  return parsed.success ? parsed.data : 24;
+}
+
 const flag = z.enum(['true', 'false']).default('false');
 
 const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
@@ -142,7 +152,7 @@ const schema = z.object({
   RESERVATION_TTL_SECONDS: reservationTtl,
   COMMIT_WINDOW_SECONDS: commitWindow,
   PUSH_INTERVAL_SECONDS: count(1, 10),
-  PUSH_FAIL_FLAG_HOURS: count(1, 24),
+  PUSH_FAIL_FLAG_HOURS: pushFailFlagHours,
   PUSH_MAX_IN_FLIGHT: count(1, 32),
   PUSH_ALLOW_PRIVATE_ADDRESSES: flag,
   ...limitShape,
