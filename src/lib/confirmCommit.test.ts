@@ -321,6 +321,43 @@ describe('commitName', () => {
     expect((await checkNames(testDb, ['holger']))[0]).toMatchObject({ state: 'active' });
   });
 
+  // #95: the update of a `pending` row changes no row when the row moves between the read and the update. The re-check then decides.
+  // `beforeUpdate` runs after commitName's read and before its update, on the connection the test owns.
+  const commitWithRaceBefore = (reservation: string, beforeUpdate: () => Promise<unknown>) => {
+    let calls = 0;
+    const db = new Proxy(testDb, {
+      get(target, prop) {
+        if (prop !== '$queryRaw') return Reflect.get(target, prop, target) as unknown;
+        return async (...args: unknown[]) => {
+          if (++calls === 2) await beforeUpdate(); // call 1 is the read, call 2 the update
+          return (target.$queryRaw as (...a: unknown[]) => Promise<unknown>)(...args);
+        };
+      },
+    });
+    return commitName({ db: db as PrismaClient, commitWindowSeconds: 900 }, { reservation });
+  };
+
+  it('the update changes no row because another call committed first: the re-check finds it active and answers the same receipt', async () => {
+    const h = host();
+    const token = await reserve('holger');
+    await confirm(h, token);
+    let first = '';
+    const second = await commitWithRaceBefore(token, async () => {
+      first = (await commit(h, token)).receipt; // the other call commits between the read and the update
+    });
+    expect(first).not.toBe('');
+    expect(second.receipt).toBe(first);
+    expect((await rowOf('holger'))!.state).toBe('active');
+  });
+
+  it('the update changes no row because the window passed: the re-check finds nothing, RESERVATION_NOT_FOUND, and the name is not final', async () => {
+    const h = host();
+    const token = await reserve('holger');
+    await confirm(h, token);
+    expect(await codeOf(commitWithRaceBefore(token, () => setExpiry('holger', '-1 second')))).toBe('RESERVATION_NOT_FOUND');
+    expect((await rowOf('holger'))!.state).toBe('pending'); // never became active, and no receipt left the call
+  });
+
   // The gate's second condition: the seal is opened BEFORE the update. A name whose seal does not open must not become final with no
   // receipt for anybody.
   it('a pending row with a damaged seal answers INTERNAL and STAYS pending', async () => {

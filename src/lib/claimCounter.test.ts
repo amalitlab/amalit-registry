@@ -156,4 +156,36 @@ describe('the claim counter', () => {
     expect(codeOf(answer)).toBe('CLAIM_LIMIT_REACHED');
     expect(answer.headers.get('retry-after')).toBe('3600');
   });
+
+  describe('a hold handle is spent once (#95)', () => {
+    it('a second count() adds no second claim', () => {
+      const counter = new ClaimCounter();
+      const h = counter.hold('eu');
+      h.count();
+      h.count();
+      expect(counter.total('eu')).toBe(1);
+    });
+
+    it('a second release() gives back no second slot: another hold stays counted', () => {
+      const counter = new ClaimCounter();
+      const a = counter.hold('eu');
+      counter.hold('eu'); // a second reserve in flight
+      expect(counter.total('eu')).toBe(2);
+      a.release();
+      a.release();
+      expect(counter.total('eu')).toBe(1);
+    });
+
+    it('release() after count() does not take the claim back, and count() after release() adds none', () => {
+      const counter = new ClaimCounter();
+      const counted = counter.hold('eu');
+      const other = counter.hold('eu');
+      counted.count();
+      counted.release(); // spent already: must not drop `other`'s slot
+      expect(counter.total('eu')).toBe(2);
+      other.release();
+      other.count(); // spent already: must not add a claim
+      expect(counter.total('eu')).toBe(1);
+    });
+  });
 });
