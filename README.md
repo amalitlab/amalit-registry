@@ -127,15 +127,6 @@ pnpm admin:server-unsuspend --id <server>
 
 `pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
 
-### The reserved words
-
-`pnpm admin:name-reserve --word <w>` adds a word for good: the name then answers `NAME_TAKEN` to everyone. It refuses a name
-outside the root rule (`name-invalid`) and a name that is claimed, which is any existing row except a reservation whose
-window has passed (`name-claimed`). `pnpm admin:name-unreserve --word <w>` frees it; it refuses anything that is not a
-reserved word (`not-a-reserved-word`) and the five words the spec fixes, `ama`, `hrn`, `urn`, `platform` and `server`
-(`fixed-reserved-word`): the operator's list only adds to those. `pnpm admin:names-reserved` prints the words and writes
-no event. The first two write one `operator_events` row each (target kind `name`, no detail).
-
 `pnpm build` compiles to `dist/` and `pnpm start` runs it. The Docker image (`docker build -t amalit-registry .`)
 generates the client and applies the migrations when it starts (`scripts/docker-start.sh`), using `MIGRATE_DATABASE_URL`
 for the migrations when it is set.
@@ -159,6 +150,21 @@ On the first boot the registry makes 1,024 padding ids (never handed out), under
 mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
 writes nothing to `identities`.
 
+A name reservation is a secret that names no server, so the registry cannot attribute live reservations to a server or cap
+them per server. What bounds squatting is `LIMIT_RESERVE_PER_MINUTE` and the hold, `RESERVATION_TTL_SECONDS` (an hour at
+most); a server that reserves at the limit can keep names held. A per-server cap would need the server stored with the
+reservation, which rule U13 forbids; that is a design decision, not a fix.
+
+### The reserved words
+
+`pnpm admin:name-reserve --word <w>` adds a word for good: the name then answers `NAME_TAKEN` to everyone. It refuses a name
+outside the root rule and a `tmp-` name, which nobody may take (`name-invalid`); a word the URN library already reserves
+(`fixed-reserved-word`), because no row of it could ever be removed; and a name that is claimed, which is any existing row
+except a reservation whose window has passed (`name-claimed`). `pnpm admin:name-unreserve --word <w>` frees it. It refuses
+the five words the spec fixes, `ama`, `hrn`, `urn`, `platform` and `server`, and any other word the URN library reserves
+(`fixed-reserved-word`), and anything that is not a reserved word (`not-a-reserved-word`): the operator's list only adds to
+those. `pnpm admin:names-reserved` prints the words and writes no event. The first two write one `operator_events` row each (target kind `name`, no detail).
+
 ### Signed requests and jobs
 
 A joined server signs each call with one of its `active` Ed25519 keys (`signRequest` and `generateServerKeyPair` in
@@ -166,9 +172,12 @@ A joined server signs each call with one of its `active` Ed25519 keys (`signRequ
 checks it. The token's `bh` covers the body's bytes as the registry reads them, after any `Content-Encoding` is undone,
 so sign the body before compressing it. A body the JSON parser does not read (another content type) is `BAD_REQUEST`.
 
-The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`: every minute the sweep (under the advisory
-lock `sweep`) of spent request ids, of expired name reservations and of the spent windows of committed names and each host's flush of its claim counts (no lock), and daily the deletion of
-`server_counters` rows more than 90 days old (under the lock `counter-cleanup`).
+The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`:
+
+- **the sweep**, every minute under the advisory lock `sweep`: spent request ids, expired name reservations and the spent
+  windows of committed names;
+- **the claim flush**, every minute on each host, with no lock: each host adds its own claim counts;
+- **the counter cleanup**, daily under the lock `counter-cleanup`: `server_counters` rows more than 90 days old.
 
 ## Rules every change keeps
 
