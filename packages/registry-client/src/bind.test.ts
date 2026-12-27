@@ -16,6 +16,11 @@ describe('bindDigest', () => {
     expect(bindDigest({ jti: JTI, m: 'google', value: ' 1 ' })).not.toBe(bindDigest({ jti: JTI, m: 'google', value: '1' }));
   });
 
+  it('an address with non-ASCII letters is folded by the JavaScript rules: a pinned digest for other languages to meet', () => {
+    expect(bindDigest({ jti: JTI, m: 'email', value: '  ÉLÈVE@Exämple.TEST ' })).toBe('AFb-iT5ifGCl84LkEU2MEHq9MnINe-OzO7Qxxv23y1Q');
+    expect(bindDigest({ jti: JTI, m: 'email', value: 'élève@exämple.test' })).toBe('AFb-iT5ifGCl84LkEU2MEHq9MnINe-OzO7Qxxv23y1Q');
+  });
+
   it('is 43 base64url characters and depends on the jti, the method and the value', () => {
     const base = bindDigest({ jti: JTI, m: 'google', value: '1' });
     expect(base).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -62,6 +67,12 @@ describe('matchesBind', () => {
     expect(matchesBind(verified, { m: 'github', value: 'person@example.test' })).toBe(false);
     expect(matchesBind({ ...verified, jti: 'BBBBBBBBBBBBBBBBBBBBBB' }, { m: 'email', value: 'person@example.test' })).toBe(false);
     expect(matchesBind(verified, { m: 'email', value: '' })).toBe(false);
+  });
+
+  it('a missing or malformed proof is false, never a throw; an apple link needs the team', () => {
+    for (const bad of [null, undefined, {}, { m: 'email' }, { m: 'email', value: 5 }]) expect(matchesBind(verified, bad as never), String(bad)).toBe(false);
+    const apple = { jti: JTI, bind: { m: 'apple' as const, d: bindDigest({ jti: JTI, m: 'apple', value: 'a-1' }), team: 'TEAM123456' } };
+    expect(matchesBind(apple, { m: 'apple', value: 'a-1' })).toBe(false);
   });
 
   it('for apple the team must match too', () => {

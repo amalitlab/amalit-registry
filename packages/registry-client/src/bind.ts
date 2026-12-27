@@ -44,11 +44,13 @@ export function bindDigest(input: BindDigestInput): string {
 /**
  * True if `proof` is the one the link's `bind` was built from: it recomputes `d` with the link's own `jti` and compares. The receiving
  * server calls this with what the person gives it, so the comparison has one implementation (check 8 reads only the shape and the
- * kind, so a server that forgets this accepts any proof). It also compares the method, and the team for `apple`.
+ * kind, so a server that forgets this accepts any proof). It also compares the method, and the team for `apple`: pass the receiving
+ * server's own accepted team (`accepts.appleTeam`), never a team the person supplies; a call without it is false for every Apple
+ * link. A missing or malformed `proof` is false.
  */
 export function matchesBind(verified: { jti: string; bind: { m: BindMethod; d: string; team?: string } }, proof: { m: BindMethod; value: string; team?: string }): boolean {
-  if (proof.m !== verified.bind.m || proof.team !== verified.bind.team) return false;
   try {
+    if (proof.m !== verified.bind.m || proof.team !== verified.bind.team) return false;
     return bindDigest({ jti: verified.jti, m: proof.m, value: proof.value }) === verified.bind.d;
   } catch {
     return false;

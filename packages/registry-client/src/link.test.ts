@@ -45,6 +45,7 @@ describe('buildLink', () => {
     await expect(link({ proof: { m: 'apple', value: 'a', team: '' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
     await expect(link({ proof: { m: 'apple', value: 'a', team: 'T'.repeat(65) } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
     await link({ proof: { m: 'apple', value: 'a', team: 'T'.repeat(64) } });
+    await expect(link({ proof: { m: 'google', value: '1', team: '' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
   });
 
   it('refuses a proof it cannot build with LINK_INPUT_INVALID: an unknown method, an empty value', async () => {
