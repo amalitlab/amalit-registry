@@ -76,13 +76,22 @@ describe('the database refuses', () => {
     await refuses(`INSERT INTO identities (id) VALUES ('${id}')`, 'chk_identities_id');
   });
 
-  it('a second open suspension for one server and id, and a second once the first is lifted', async () => {
+  // A lift deletes the row (#111): a suspension row exists only while it is open, so one row per server and id, plain unique.
+  it('a second suspension for one server and id is refused; once the first is lifted (its row deleted) a new one is allowed', async () => {
     await testDb.$executeRawUnsafe(addServer('eu'));
     await testDb.$executeRawUnsafe(`INSERT INTO identities (id) VALUES ('${ID}')`);
     await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
-    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`, 'identity_suspensions_open_uniq');
-    await testDb.$executeRawUnsafe(`UPDATE identity_suspensions SET lifted_at = now()`);
+    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`, 'identity_suspensions_identity_id_server_id_key');
+    await testDb.$executeRawUnsafe(`DELETE FROM identity_suspensions`);
     await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
+  });
+
+  it('identity_suspensions has no lifted_at column, and no partial index: the unique index covers every row', async () => {
+    const cols = await testDb.$queryRaw<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns WHERE table_name = 'identity_suspensions' ORDER BY column_name`;
+    expect(cols.map((c) => c.column_name)).toEqual(['created_at', 'id', 'identity_id', 'server_id']);
+    const idx = await testDb.$queryRaw<{ indexname: string; indexdef: string }[]>`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'identity_suspensions' AND indexname <> 'identity_suspensions_pkey'`;
+    expect(idx).toHaveLength(1);
+    expect(idx[0]!.indexdef).toMatch(/UNIQUE INDEX identity_suspensions_identity_id_server_id_key .*\(identity_id, server_id\)$/);
   });
 
   // #30 item 7 (U14): both foreign keys of identity_suspensions hold. With either dropped, every other test stayed green.
