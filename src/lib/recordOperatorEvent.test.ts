@@ -102,6 +102,15 @@ describe('recordOperatorEvent', () => {
     expect(await testDb.operatorEvent.count()).toBe(0);
   });
 
+  // The 3rd review (#29 at e409bd5b, BLIND F1, QA F2): any separator splits an id, not only a space or a hyphen.
+  it('an id split by any separator, a zero-width or a soft hyphen, beside a name, is refused', async () => {
+    const groups = [ID.slice(0, 8), ID.slice(8, 16), ID.slice(16, 24), ID.slice(24)];
+    for (const sep of ['_', '.', ':', '/', '|', ',', '\u200b', '\u200d', '\u00ad', '\u2060', '\t']) {
+      await refused({ ...base, targetKind: 'name', target: 'holger', detail: { note: groups.join(sep) } }, `separator U+${sep.codePointAt(0)!.toString(16)}`);
+    }
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
   it('33 hex characters, or 31, are not an id; an identity row needs a target that IS an id', async () => {
     await testDb.$transaction(async (tx) => {
       await recordOperatorEvent(tx, { ...base, targetKind: 'server', target: 'eu', detail: { sha: 'c'.repeat(33), short: 'c'.repeat(31) } });
