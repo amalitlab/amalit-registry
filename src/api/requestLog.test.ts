@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { logRequest } from '../lib/log.js';
 import { testApp } from '../test/app.js';
+import { asyncRoute } from './respond.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
 import { call } from '../test/http.js';
@@ -66,6 +67,24 @@ describe('the request log', () => {
     });
     expect(requestLines(captured.logs)).toEqual([expect.objectContaining({ route: '/test/late', code: 'INTERNAL' })]);
     expect(captured.reports).not.toBe('');
+  });
+
+  it('a request the client aborts before the answer is logged ABORTED, not OK (#26 item 4, LOCAL F3)', async () => {
+    const abort = new AbortController();
+    let closed!: () => void;
+    const responseClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const app = testApp({
+      routes: (router) => router.get('/test/slow', asyncRoute(async (_req, res) => {
+        res.once('close', () => setImmediate(closed)); // after the request line's own close handler
+        abort.abort(); // the client goes away while the route works
+        await responseClosed;
+      })),
+    });
+    const captured = await captureOutput(async () => {
+      await call(app, 'GET', '/test/slow', { signal: abort.signal }).catch(() => undefined);
+      await responseClosed; // the line is written when the response closes, which can come after fetch gave up
+    });
+    expect(requestLines(captured.logs)).toEqual([expect.objectContaining({ route: '/test/slow', code: 'ABORTED' })]);
   });
 
   it('a failed request carries its error code', async () => {

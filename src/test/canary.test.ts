@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { reportError } from '../lib/errorReport.js';
-import { log } from '../lib/log.js';
+import { log, serializeError } from '../lib/log.js';
 import { testApp } from './app.js';
 import { captureOutput, expectNoMarkers, markerForms } from './canary.js';
 import { testDb } from './db.js';
@@ -47,6 +47,35 @@ describe('markerForms, encodings of the marker itself (SECURITY F2)', () => {
     const odd = 'a "b"/c d';
     expect(() => expectNoMarkers({ logs: JSON.stringify({ v: odd }), stdout: '', stderr: '', reports: '' }, [odd])).toThrow(/logs/);
     expect(() => expectNoMarkers({ logs: '', stdout: `/x?q=${encodeURIComponent(odd)}`, stderr: '', reports: '' }, [odd])).toThrow(/stdout/);
+  });
+});
+
+describe('markerForms, each form on its own (#26 item 2, N4)', () => {
+  const LABELS = ['plain', 'hex', 'base64', 'base64url', 'percent', 'json', 'sha256-hex', 'sha256-base64', 'sha256-base64url'];
+  const odd = 'a "b"/c d';
+  const forms = markerForms(odd);
+
+  it('has the nine forms, in order', () => {
+    const raw = Buffer.from(odd, 'utf8');
+    const digest = createHash('sha256').update(odd).digest();
+    expect(forms).toEqual([
+      odd,
+      raw.toString('hex'),
+      raw.toString('base64').replace(/=+$/, ''),
+      raw.toString('base64url'),
+      encodeURIComponent(odd),
+      JSON.stringify(odd).slice(1, -1),
+      digest.toString('hex'),
+      digest.toString('base64').replace(/=+$/, ''),
+      digest.toString('base64url'),
+    ]);
+  });
+
+  LABELS.forEach((label, i) => {
+    it(`a stream holding only the ${label} form fails, naming ${label}`, () => {
+      const form = markerForms(odd)[i] ?? `no ${label} form`;
+      expect(() => expectNoMarkers({ logs: `x ${form} x`, stdout: '', stderr: '', reports: '' }, [odd])).toThrow(new RegExp(`\\(${label}\\) in logs`));
+    });
   });
 });
 
@@ -113,12 +142,40 @@ describe('the canary', () => {
     const captured = await captureOutput(async () => {
       reportError(new Error(`first\n    at ${MARKER} (file.js:1:1)`));
       log.error({ err: new Error(`first\n    at ${MARKER} (file.js:1:1)`) });
-      // The message changed after the stack was taken: the old one is still at the head of the stack.
-      const changed = new Error(`    at ${MARKER} (file.js:1:1)\nsecond`);
-      changed.message = 'other';
-      reportError(changed);
     });
     expect(captured.reports).toContain('"stack"'); // frames are still reported
+    expectNoMarkers(captured, [MARKER]);
+  });
+
+  it('an error whose message changed after its stack was made keeps no frame (#26 item 1, N3)', async () => {
+    const made = () => {
+      const e = new Error(`first\n    at ${MARKER} (file.js:1:1)`);
+      void e.stack; // V8 makes the stack text on first read: read it now, so it holds the original message
+      e.message = 'other';
+      return e;
+    };
+    expect(serializeError(made())).not.toHaveProperty('stack');
+    const captured = await captureOutput(async () => {
+      reportError(made());
+      log.error({ err: made() });
+    });
+    expect(captured.reports).toContain('"name":"Error"'); // the report was made
+    expect(captured.reports).not.toContain('"stack"');
+    expectNoMarkers(captured, [MARKER]);
+  });
+
+  it('an Error under any key, at any depth, is written as name, code and frames (#26 item 3, LOCAL F1)', async () => {
+    const withMeta = () => Object.assign(new Error(`message ${MARKER}`), { code: 'P2002', meta: { target: MARKER, modelName: 'Handle' } });
+    const captured = await captureOutput(async () => {
+      log.error({ cause: withMeta() });
+      log.warn({ detail: { e: withMeta() } });
+      log.info({ list: [withMeta()], deeper: { a: { b: { c: withMeta() } } } });
+    });
+    const lines = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]!.cause).toMatchObject({ name: 'Error', code: 'P2002' });
+    expect(lines[1]!.detail).toMatchObject({ e: { name: 'Error', code: 'P2002' } });
+    expect(captured.logs).not.toContain('"meta"');
     expectNoMarkers(captured, [MARKER]);
   });
 

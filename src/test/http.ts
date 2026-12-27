@@ -17,13 +17,13 @@ export async function call(
   app: Express,
   method: string,
   path: string,
-  init: { headers?: Record<string, string>; body?: string } = {},
+  init: { headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {},
 ): Promise<Answer> {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
     const { port } = server.address() as AddressInfo;
-    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: init.headers, body: init.body });
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: init.headers, body: init.body, signal: init.signal });
     return { status: res.status, text: await res.text(), headers: res.headers };
   } finally {
     server.closeAllConnections();
