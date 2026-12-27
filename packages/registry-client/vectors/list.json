@@ -367,6 +367,30 @@
     }
   },
   {
+    "name": "bad-5-last-hop-other-receipt-hash",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-last-hop-bad-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-last-hop-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
     "name": "bad-5-last-hop-other-sub",
     "kind": "link",
     "expect": {

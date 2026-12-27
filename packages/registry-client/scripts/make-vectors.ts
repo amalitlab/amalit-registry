@@ -181,6 +181,10 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-5-middle-hop-other-receipt-hash', 5, 'The middle hop of three names another receipt.', await mid(await hop({ iss: 'b', aud: 'd', rc, rcpt: other })));
   bad('bad-5-middle-hop-bad-signature', 5, 'The middle hop of three has a signature that does not verify.', await mid(flip(await hop({ iss: 'b', aud: 'd', rc }))));
   bad('bad-5-middle-hop-revoked-key', 5, 'The middle hop of three is signed with a `revoked` key.', await mid(await hop({ iss: 'b', aud: 'd', rc, key: srv('b', 'revoked') })));
+  const lastOf = async (last: string): Promise<string> => link({ rc, iss: 'd', hops: [await hop({ iss: 'a', aud: 'b', rc }), await hop({ iss: 'b', aud: 'd', rc }), last] });
+  bad('bad-5-last-hop-other-receipt-hash', 5, 'The last hop (the link issuer\'s own) names another receipt.', await lastOf(await hop({ iss: 'd', aud: SELF, rc, rcpt: other })));
+  bad('bad-5-last-hop-bad-signature', 5, 'The last hop has a signature that does not verify.', await lastOf(flip(await hop({ iss: 'd', aud: SELF, rc }))));
+  bad('bad-5-last-hop-revoked-key', 5, 'The last hop is signed with a `revoked` key of the link issuer.', await lastOf(await hop({ iss: 'd', aud: SELF, rc, key: srv('d', 'revoked') })));
   bad('bad-5-last-hop-other-sub', 5, 'The last hop (the link issuer\'s own) names another identity.', await link({ rc, iss: 'd', hops: [await hop({ iss: 'a', aud: 'b', rc }), await hop({ iss: 'b', aud: 'd', rc }), await hop({ iss: 'd', aud: SELF, rc, sub: OTHER_SUB })] }));
   bad('bad-5-hop-bad-signature', 5, 'A hop whose signature does not verify.', await lk([flip(await hop({ iss: 'a', aud: 'b', rc })), await hop({ iss: 'b', aud: SELF, rc })]));
   bad('bad-5-hop-key-of-another-server', 5, 'A hop from `a` signed with a key that belongs to `d`: the key is looked up under the hop\'s own issuer.', await lk([await hop({ iss: 'a', aud: 'b', rc, key: srv('d') }), await hop({ iss: 'b', aud: SELF, rc })]));

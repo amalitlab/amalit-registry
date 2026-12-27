@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { calculateJwkThumbprint, compactVerify, decodeProtectedHeader, importJWK, type JWK } from 'jose';
 import { RegistryClientError } from './errors.js';
 import { receiptClaimsSchema } from './schemas.js';
+import { isLowS } from './tokens.js';
 import { TYP } from './typ.js';
 
 export interface RegistryKeyView {
@@ -31,8 +32,6 @@ const MAX_TOKEN = 4096;
 const claimsSchema = receiptClaimsSchema;
 
 const HEADER_MEMBERS = 'alg,kid,typ';
-/** Half the order of P-256: an S above it is the other form of a signature with the low S, and is refused. */
-const HALF_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n / 2n;
 
 /**
  * One receipt has one form, so its {@link receiptHash} is unique (a hop names its receipt by it, and a receipt never
@@ -43,7 +42,7 @@ const HALF_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255
 function isCanonicalSignature(segment: string): boolean {
   const bytes = Buffer.from(segment, 'base64url');
   if (bytes.length !== 64 || bytes.toString('base64url') !== segment) return false;
-  return BigInt(`0x${bytes.subarray(32).toString('hex')}`) <= HALF_N;
+  return isLowS(segment);
 }
 const ACCEPTED_STATES: ReadonlySet<RegistryKeyView['state']> = new Set(['current', 'verify_only']);
 
