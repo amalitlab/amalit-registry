@@ -18,6 +18,7 @@ import type { AuthenticatedServer } from './authenticateServer.js';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
+const DAY = 86_400_000;
 
 /** The client address a limit counts by: the library's helper, so an IPv6 client cannot spread over its /64. */
 export function clientAddress(req: Request): string {
@@ -30,22 +31,24 @@ function callingServer(_req: Request, res: Response): string {
 }
 
 /** The refusal: the header here, the answer by the error handler, as for any other code. */
-function answer(retryAfter: '60' | '3600') {
+function answer(retryAfter: '60' | '3600' | '86400') {
   return (_req: Request, res: Response, next: NextFunction) => {
     res.set('Retry-After', retryAfter);
     next(new RegistryError('RATE_LIMITED'));
   };
 }
 
-function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGenerator']): RequestHandler {
+function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGenerator'], countOnlySuccess = false): RequestHandler {
   return rateLimit({
     windowMs,
     limit,
     keyGenerator,
+    // A call the route refuses (a bad body, the key limit) gives its place back when it ends: only what succeeded counts.
+    skipFailedRequests: countOnlySuccess,
     standardHeaders: false,
     legacyHeaders: false,
     validate: false,
-    handler: answer(windowMs === HOUR ? '3600' : '60'),
+    handler: answer(windowMs === DAY ? '86400' : windowMs === HOUR ? '3600' : '60'),
   });
 }
 
@@ -121,6 +124,8 @@ export interface RateLimits {
   suspend: RequestHandler;
   suspended: RequestHandler;
   changes: RequestHandler;
+  /** `POST /v1/server/keys`: keys added a day, by server; a refused call is not counted (R13). */
+  keys: RequestHandler;
 }
 
 export function createRateLimits(limits: Limits): RateLimits {
@@ -133,5 +138,6 @@ export function createRateLimits(limits: Limits): RateLimits {
     suspend: limiter(HOUR, limits.suspendPerHour, callingServer),
     suspended: limiter(MINUTE, limits.suspendedPerMinute, callingServer),
     changes: limiter(MINUTE, limits.changesPerMinute, callingServer),
+    keys: limiter(DAY, limits.keysPerDay, callingServer, true),
   };
 }
