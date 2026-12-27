@@ -27,12 +27,15 @@ export const OPERATOR_REASONS = [
   'key-limit',
   'last-active-key',
   'suspension-not-open',
+  // #43: server-key-replace leaves no active key unnamed unless --keep names it
+  'key-unnamed',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
 
 export class OperatorError extends Error {
-  constructor(readonly reason: OperatorReason) {
+  /** Public key ids (thumbprints) and their state, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
+  constructor(readonly reason: OperatorReason, readonly kids: readonly { kid: string; state: 'active' | 'retired' }[] = []) {
     super(reason);
     this.name = 'OperatorError';
   }
