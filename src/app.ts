@@ -6,6 +6,7 @@
  * Each app has its own rate limits, counted in memory: one app is one host (plan A10).
  */
 import express, { Router, type Express } from 'express';
+import { directoryRoutes } from './api/directory.js';
 import { errorHandler, notFound } from './api/errorHandler.js';
 import { publicRoutes } from './api/public.js';
 import { requestId, requestLog } from './api/requestLog.js';
@@ -49,6 +50,7 @@ export function buildApp(
   );
   // Mounted at the root, so `req.route.path` is the whole pattern (`/v1/info`).
   app.use(publicRoutes({ ...deps, limits }));
+  app.use(directoryRoutes(deps, signed));
   if (testRoutes) {
     const router = Router();
     testRoutes(router, signed);

@@ -24,6 +24,8 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm prisma generate
+      # `src/` imports `@amalit/registry-client`, which resolves to its dist/: build it first.
+      - run: pnpm build:client
       - name: tsc --noEmit (the registry)
         run: pnpm tsc --noEmit -p .
       - name: tsc --noEmit (packages/registry-client)

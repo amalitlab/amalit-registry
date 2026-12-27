@@ -8,3 +8,11 @@ export { TYP, type TokenType } from './typ.js';
 export { RegistryClientError } from './errors.js';
 export { receiptHash, verifyReceipt, type ReceiptClaims, type RegistryKeyView } from './receipt.js';
 export { bodyHash, generateServerKeyPair, REQUEST_LIFETIME_SECONDS, signRequest, type RequestClaims, type SignRequestInput } from './request.js';
+export type {
+  Directory,
+  DirectoryJwk,
+  DirectoryRegistryKeyState,
+  DirectoryServer,
+  DirectoryServerKeyState,
+  DirectoryServerState,
+} from './directory.js';

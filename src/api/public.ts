@@ -1,5 +1,5 @@
 /**
- * The routes that need no credential: `GET /healthz`, `GET /v1/info` and `GET /.well-known/jwks.json`, each under the
+ * The routes that need no credential: `GET /healthz`, `GET /v1/info`, `GET /v1/servers` and `GET /.well-known/jwks.json`, each under the
  * public rate limit (by client address).
  */
 import { readFileSync } from 'node:fs';
@@ -7,9 +7,11 @@ import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { createDamagedRowLog } from '../lib/damagedRowLog.js';
+import { listServers } from '../lib/listServers.js';
 import { log } from '../lib/log.js';
 import type { RateLimits } from '../lib/rateLimits.js';
 import { publicP256Of } from '../lib/p256Jwk.js';
+import { sendWithEtag } from './etag.js';
 import { asyncRoute, sendError } from './respond.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -71,6 +73,21 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: R
     });
     res.set('Cache-Control', 'public, max-age=300').json({ keys });
   }));
+
+  // The public server list the apps' picker reads (R7). Readable from any origin: the header is set BEFORE the limiter, so the
+  // 429 carries it too, and Express keeps it on the 304. Proxies may cache it 5 minutes (U8). A strong ETag, 304 on a match.
+  router.get(
+    '/v1/servers',
+    (_req, res, next) => {
+      res.set('Access-Control-Allow-Origin', '*');
+      next();
+    },
+    limited,
+    asyncRoute(async (_req, res) => {
+      res.set('Cache-Control', 'public, max-age=300');
+      sendWithEtag(res, await listServers(deps.db));
+    }),
+  );
 
   return router;
 }

@@ -11,6 +11,7 @@ You need Node 22, pnpm 11 (`corepack enable`) and PostgreSQL.
 ```sh
 pnpm install
 pnpm prisma generate          # needs DATABASE_URL set; it does not connect
+pnpm build:client                # builds packages/registry-client: `src/` imports it as `@amalit/registry-client`, which resolves to its dist/ (tsc needs it)
 ```
 
 The variables are listed in [`.env.example`](.env.example). They are read from the environment: nothing loads a
@@ -90,6 +91,16 @@ it added and then retired; nothing changes. After a success the script prints `o
 and one `retired <kid>` line per key left retired. A `--keep` with no value is refused (`failed: BAD_REQUEST`). A kid is a
 public thumbprint, never a key.
 `pnpm admin:server-key-revoke --id <server> --kid <kid>` revokes one key (never the last active one).
+
+**How to name each old key.** Rotation retires a key; it does not revoke it. So name the old retired keys you recognise with
+`--keep`: they stay retired and still verify what they signed, and the links that ran through them keep working. Use `--revoke`
+only for a key that was stolen, a key the thief added, or one you cannot account for. A revoked key verifies nothing: every
+link whose chain has a hop signed by that key fails, and those people have to link again. Do not revoke a key just to shorten
+the list. The replace asks for every key because a key the thief added and then retired still verifies what it signed: the
+operator must look at it and say what becomes of it. The refusal reasons are listed in `src/lib/operatorError.ts`
+(`OPERATOR_REASONS`); there `key-not-active` is explained: for `--keep` it means the key is `revoked`, for `--retire` that it
+is not `active`.
+
 
 A thief who still holds a working key can add and retire keys between two attempts, so each replace meets a new unnamed
 key. Stop that first:

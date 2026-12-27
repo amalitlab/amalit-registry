@@ -23,6 +23,7 @@ export const OPERATOR_REASONS = [
   // R3b (amalit-registry#6): server keys and the operator's lift
   'server-revoked',
   'key-unknown',
+  // key-not-active: for server-key-replace --keep the key is `revoked` (an active or a retired key can be kept); for --retire the key is not `active`
   'key-not-active',
   'key-limit',
   'last-active-key',
