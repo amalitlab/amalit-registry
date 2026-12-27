@@ -203,6 +203,36 @@ describe('the canary', () => {
     expect(wr!.at).toBe('2030-01-01T00:00:00.000Z'); // a value with toJSON is left to it
   });
 
+  it('an Error inside what a toJSON returns is serialized too (#28 item 1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    const selfish = { toJSON(): unknown { return selfish; } };
+    const captured = await captureOutput(async () => {
+      log.info({ v: { toJSON: () => ({ e: err() }) } }, 'tojson');
+      log.info({ v: { toJSON: () => { throw new Error(MARKER); } }, ok: 1 }, 'throws');
+      log.info({ v: selfish, at: new Date('2030-01-01T00:00:00Z'), buf: Buffer.from('hi') }, 'kept');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const [tj, th, kept] = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+    expect(tj!.v).toEqual({ e: expect.objectContaining({ name: 'Error' }) });
+    expect(th).toMatchObject({ v: '[unserializable]', ok: 1, msg: 'throws' }); // the line still writes
+    expect(kept).toMatchObject({ v: '[circular]', at: '2030-01-01T00:00:00.000Z', buf: { type: 'Buffer', data: [104, 105] } });
+  });
+
+  it('a line walks at most 10 000 values, then writes "[too many]" (#28 item 2)', async () => {
+    let shared: Record<string, unknown> = { leaf: 1 };
+    for (let level = 0; level < 5; level++) {
+      const next: Record<string, unknown> = {};
+      for (let k = 0; k < 10; k++) next[`k${k}`] = shared; // the same object ten times: 10^5 values unbounded
+      shared = next;
+    }
+    const captured = await captureOutput(async () => {
+      log.info({ shared }, 'fan');
+    });
+    expect(captured.logs).toContain('"[too many]"');
+    expect(captured.logs.length).toBeLessThan(500_000);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ msg: 'fan' });
+  });
+
   it('names the stream and a label, never the marker', () => {
     let message = '';
     try {
