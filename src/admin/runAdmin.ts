@@ -20,6 +20,15 @@ export interface AdminContext {
   args: Record<string, string | true>;
   /** The environment the script runs in: the put-back scripts read `RESTORE_STATE` from it. */
   env: NodeJS.ProcessEnv;
+  /** All of standard input as text, read when asked (the put-back batch). */
+  stdin: () => Promise<string>;
+}
+
+/** The process's standard input, read whole. */
+export async function readProcessStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 export function parseArgs(argv: readonly string[]): Record<string, string | true> {
@@ -44,6 +53,7 @@ export async function executeAdmin(
   main: (ctx: AdminContext) => Promise<void | readonly string[]>,
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
+  stdin: () => Promise<string> = readProcessStdin,
 ): Promise<{ code: number; line: string; more?: string[] }> {
   try {
     const args = parseArgs(argv);
@@ -55,7 +65,7 @@ export async function executeAdmin(
     const db = getDb(url);
     let more: readonly string[] | void;
     try {
-      more = await main({ db, actor, args, env });
+      more = await main({ db, actor, args, env, stdin });
     } finally {
       await db.$disconnect();
     }

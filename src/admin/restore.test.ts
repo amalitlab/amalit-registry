@@ -3,7 +3,7 @@
  * The restore state is the setting `RESTORE_STATE=true`, read at start: `POST /v1/names/check` still answers joined servers and every
  * other signed route answers 503; both scripts refuse unless the setting is `true`.
  */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
 import { testApp, testConfig } from '../test/app.js';
 import { resetDb, testDb } from '../test/db.js';
@@ -11,12 +11,17 @@ import { call } from '../test/http.js';
 import { seedIdentity } from '../test/serverFixtures.js';
 import { codeOf, seedSigningServer, sendSigned, tokenFor, type TestServer } from '../test/signed.js';
 import { eventShapeError } from '../lib/operatorEventVocabulary.js';
+import { holdRestoreState } from '../lib/restoreHost.js';
 import { executeAdmin } from './runAdmin.js';
 import { identityRestore, nameRestore } from './restoreScripts.js';
 import { readFileSync } from 'node:fs';
 
 afterAll(() => testDb.$disconnect());
 beforeEach(() => resetDb());
+// A host in the restore state (it holds the restore-state lock): the put-back scripts check it, not only their own environment.
+let host: Awaited<ReturnType<typeof holdRestoreState>> | null = null;
+beforeEach(async () => { host = await holdRestoreState(); });
+afterEach(async () => { await host?.release(); host = null; });
 
 const open = { DATABASE_URL: process.env.DATABASE_URL, OPERATOR: 'op' };
 const restoring = { ...open, RESTORE_STATE: 'true' };
@@ -168,7 +173,7 @@ describe('name-restore', () => {
     expect(out).toEqual({ code: 0, line: 'ok' });
     const [e, ...rest] = await events();
     expect(rest).toEqual([]);
-    expect(e).toMatchObject({ actor: 'op', action: 'name-restore', targetKind: 'names', target: 'active', detail: { retired: 1 } });
+    expect(e).toMatchObject({ actor: 'op', action: 'name-restore', targetKind: 'names', target: 'active', detail: { restored: 1, retired: 1 } });
     expect(JSON.stringify({ target: e!.target, detail: e!.detail, action: e!.action, actor: e!.actor })).not.toMatch(/new-name|old-name/);
   });
 
@@ -245,7 +250,8 @@ describe('identity-restore', () => {
 
 describe('the vocabulary, the scripts and the runbook of the package', () => {
   it('lists both actions: name-restore (names, retired a count), identity-restore (identity, no detail)', () => {
-    expect(eventShapeError({ action: 'name-restore', targetKind: 'names', detail: { retired: 0 } })).toBeNull();
+    expect(eventShapeError({ action: 'name-restore', targetKind: 'names', detail: { restored: 3, retired: 0 } })).toBeNull();
+    expect(eventShapeError({ action: 'name-restore', targetKind: 'names', detail: { restored: 'many', retired: 0 } })).toBe('detail-value');
     expect(eventShapeError({ action: 'name-restore', targetKind: 'names', detail: { retired: 'old' } })).toBe('detail-value');
     expect(eventShapeError({ action: 'name-restore', targetKind: 'names', detail: { name: 'alice' } })).toBe('detail-key');
     expect(eventShapeError({ action: 'name-restore', targetKind: 'name' })).toBe('target-kind');

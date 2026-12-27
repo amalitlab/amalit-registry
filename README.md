@@ -36,7 +36,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `PUSH_FAIL_FLAG_HOURS` | `24` | After this many hours of failing pushes to one server, one `push-failing` operator event is written for it (it stays `joined`). From 1. |
 | `PUSH_MAX_IN_FLIGHT` | `32` | At most this many pushes to servers in the air at once, so servers that hang cannot use up the sockets. From 1. |
 | `PUSH_ALLOW_PRIVATE_ADDRESSES` | `false` | `true` lets a server's `push_url` be `http:` and name a loopback or private address (development and tests only; refused at boot unless `NODE_ENV` is `development` or `test`). Without it a `push_url` must be `https:` and resolve only to public addresses, checked on every connection. |
-| `RESTORE_STATE` | `false` | `true` puts the registry in the restore state (R12a): the registry is closed to servers while the operator puts names and identity numbers back after a restore. `POST /v1/names/check` still answers joined servers; every other signed route answers `503` (`{"error":{"code":"INTERNAL"}}`); the public routes stay open. Read at start (restart to change it). `admin:name-restore` and `admin:identity-restore` refuse unless it is exactly `true` in **their** environment too: set it for the script run as well as for the host. Any value but `true` or `false` stops the boot |
+| `RESTORE_STATE` | `false` | `true` puts the registry in the restore state (R12a): the registry is closed to servers while the operator puts names and identity numbers back after a restore. `POST /v1/names/check` still answers joined servers; every other signed route answers `503` (`{"error":{"code":"INTERNAL"}}`); the public routes stay open. Read at start (restart to change it). `admin:name-restore` and `admin:identity-restore` refuse unless it is exactly `true` in **their** environment too (set it for the script run as well as for the host) AND a host in the restore state holds the `restore-state` lock. Any value but `true` or `false` stops the boot |
 | `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
 | `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
 | `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
@@ -136,24 +136,40 @@ pnpm admin:server-unsuspend --id <server>
 ### After a restore: the restore state and the put-back scripts (R12a)
 
 While the operator puts names and identity numbers back after a restore, the registry is closed to servers: start every host with
-`RESTORE_STATE=true`. In that state `POST /v1/names/check` still answers joined servers (they report which names are `free`), and
-every other signed route answers `503`. Reopen it by restarting without the setting. The two scripts refuse (`failed: not-in-restore-state`)
-unless `RESTORE_STATE=true` is also in their own environment:
+`RESTORE_STATE=true`. In that state exactly `POST /v1/names/check` still answers joined servers (they report which names are `free`; a
+trailing slash or another letter case is another path and gets the same `503` as every other route), and every other signed route
+answers `503` (`{"error":{"code":"INTERNAL"}}`, before authentication, so an unsigned caller gets `503` too). The public routes stay
+open. Reopen it by restarting without the setting.
+
+**The scripts check the host, not only your shell.** A host in the restore state holds the session lock `restore-state` for as long as it
+runs, and both scripts refuse (`failed: not-in-restore-state`) unless `RESTORE_STATE=true` is in their own environment AND some host holds
+that lock. So a host forgotten or restarted without the setting stops the scripts. One lock cannot say that every host is in the restore
+state: start all of them with it, and check each one answers `503` to a signed route other than `names/check`.
 
 ```sh
-RESTORE_STATE=true OPERATOR=me pnpm admin:name-restore --name <name> [--retire <old name>]
+RESTORE_STATE=true OPERATOR=me pnpm admin:name-restore --batch < names.txt
 RESTORE_STATE=true OPERATOR=me pnpm admin:identity-restore --id <identity id>
 ```
 
-`name-restore` sets a name that is `free` to `active` and stores **the name only**: no id, no server, no time of taking. With
-`--retire` the old name is set to `retired` in the same transaction (one person never holds two live names after a rename; an old
-name the restore lost is stored as `retired` so nobody can claim it again). A name that is not free (`active`, `retired`, reserved,
-held by a live reservation, a library word or a `tmp-` name) is refused with `failed: name-not-free` and nothing changes.
-`identity-restore` inserts one identity number as `active` and refuses one that exists (`failed: identity-exists`); it takes an id
-and never a name. Neither prints anything but `ok`, neither keeps a copy of what it is given, and each writes one `operator_events` row
-that holds no name (`name-restore`: target `active`, detail `retired` 0 or 1; `identity-restore`: the id). The reports servers send the
-operator are outside the registry: the operator deletes them once names and numbers are back. Never put a name beside an identity
-number in one report or one command line (U10).
+**The order, and why (U10).** Put back ALL names in one pass, then ALL ids in a separate pass, each in sorted order: never person by person
+and never in the order of a server's report. The database links rows by their transaction and their time, so one name put back at a time
+would carry its own moment, and a person-by-person run would pair each name with the id put back next to it.
+
+- `name-restore --batch` reads standard input, one line each: `<name>`, or `<name> <old name>` for a rename (the old name is retired in
+  the same step; an old name the restore lost is stored as `retired`, so nobody can claim it again). The whole pass is ONE transaction
+  with ONE `operator_events` row that counts (`restored`, `retired`) and holds no name: every name of the pass shares one transaction id
+  and one time, the time of the pass, and the names are written sorted. A line that cannot be done rolls the whole pass back and prints only
+  the reason. `--name <name> [--retire <old>]` is a pass of one: use it only for a single name. Keep `names.txt` off disk once the pass is
+  done (the reports servers send are outside the registry, and the operator deletes them), and keep a rename out of your shell history
+  (`HISTCONTROL=ignorespace` and a leading space) when you use the flags.
+- A name that is not free (`active`, `retired`, reserved, held by a live reservation, a library word or a `tmp-` name) is refused with
+  `failed: name-not-free` and nothing changes; that includes an old name that is a `tmp-` name: a rename whose old name cannot be stored
+  rolls the new name back too.
+- `identity-restore` inserts one identity number as `active` and refuses one that exists (`failed: identity-exists`); it takes an id and never
+  a name. Its event holds the id and no name.
+
+Neither script prints anything but `ok` or `failed: <reason>`, and neither keeps a copy of what it is given. Never put a name beside an
+identity number in one report or one command line.
 
 ### Suspensions, blocks and the feed (R8a)
 

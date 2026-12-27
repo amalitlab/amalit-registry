@@ -17,7 +17,8 @@ afterEach(async () => { await host?.release(); host = null; });
 const inRestoreState = async () => { host = await holdRestoreState(); };
 const stdin = (text: string) => async () => text;
 const events = () => testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } });
-const states = async () => Object.fromEntries((await testDb.handle.findMany()).map((h) => [h.name, h.state]));
+// The seeded reserved words stay in `handles`; only what a test puts back is looked at.
+const states = async () => Object.fromEntries((await testDb.handle.findMany({ where: { state: { not: 'reserved' } } })).map((h) => [h.name, h.state]));
 
 describe('name-restore --batch', () => {
   beforeEach(inRestoreState);
@@ -35,20 +36,20 @@ describe('name-restore --batch', () => {
     const [e, ...rest] = await events();
     expect(rest).toEqual([]);
     expect(e).toMatchObject({ actor: 'op', action: 'name-restore', targetKind: 'names', target: 'active', detail: { restored: 3, retired: 1 } });
-    expect(JSON.stringify(e)).not.toMatch(/alice|zed|new-one|old-one/);
+    expect(JSON.stringify({ ...e, id: undefined })).not.toMatch(/alice|zed|new-one|old-one/);
   });
 
   it('every name and the event of a pass share ONE transaction id and ONE time (nothing ties a name to its own moment)', async () => {
     await executeAdmin(nameRestore, ['--batch'], env, stdin('alice\nbob\ncarol\ndave\n'));
-    const rows = await testDb.$queryRaw<{ xmin: string; n: bigint }[]>`SELECT h.xmin::text AS xmin, count(*) AS n FROM handles h GROUP BY h.xmin`;
+    const rows = await testDb.$queryRaw<{ xmin: string; n: bigint }[]>`SELECT h.xmin::text AS xmin, count(*) AS n FROM handles h WHERE h.state <> 'reserved' GROUP BY h.xmin`;
     expect(rows).toHaveLength(1);
-    const joined = await testDb.$queryRaw<{ name: string }[]>`SELECT h.name FROM handles h JOIN operator_events e ON e.xmin = h.xmin WHERE e.action = 'name-restore'`;
+    const joined = await testDb.$queryRaw<{ name: string }[]>`SELECT h.name FROM handles h JOIN operator_events e ON e.xmin = h.xmin WHERE e.action = 'name-restore' AND h.state <> 'reserved'`;
     expect(joined).toHaveLength(4); // the whole pass: the join says nothing per name
   });
 
   it('writes the names sorted, whatever the order of the input (the order of a server report is not kept)', async () => {
     await executeAdmin(nameRestore, ['--batch'], env, stdin('zed\nmike\nalice\nbob\n'));
-    const physical = await testDb.$queryRaw<{ name: string }[]>`SELECT name FROM handles ORDER BY ctid`;
+    const physical = await testDb.$queryRaw<{ name: string }[]>`SELECT name FROM handles WHERE state <> 'reserved' ORDER BY ctid`;
     expect(physical.map((r) => r.name)).toEqual(['alice', 'bob', 'mike', 'zed']);
   });
 

@@ -13,6 +13,7 @@ import { counterCleanupJob } from './jobs/counterCleanup.js';
 import { counterFlushJob } from './jobs/counterFlush.js';
 import { prefixLengthJob } from './jobs/prefixLength.js';
 import { startPush } from './jobs/push.js';
+import { startRestoreHold } from './lib/restoreHost.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
@@ -88,6 +89,9 @@ async function boot(): Promise<void> {
   // The registry's 1,024 padding ids once (waiting for the other hosts' boots), then this host's pool and its first batch: both before the port opens.
   const identityPool = await startIdentities(db);
   if (stopping) return;
+  // The restore state (R12a): the put-back scripts check that a host holds this lock, so they cannot be fooled by the operator's shell.
+  const restoreHold = await startRestoreHold(config);
+  if (restoreHold) log.info('restore.state');
   const app = buildApp({ config, db, claimCounter, signer, identityPool });
   server = app.listen(config.port, () => {
     const address = server?.address();
@@ -111,7 +115,7 @@ async function boot(): Promise<void> {
           post: (url, tokens) => postChanges(url, tokens, { allowPrivate: config.push.allowPrivateAddresses }),
         });
   const others = jobs;
-  jobs = { stop: async () => void (await Promise.all([push?.stop(), others?.stop()])) };
+  jobs = { stop: async () => void (await Promise.all([push?.stop(), others?.stop(), restoreHold?.release()])) };
 }
 
 void boot();
