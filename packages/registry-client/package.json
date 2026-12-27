@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./contract": {
+      "types": "./dist/contract/suite.d.ts",
+      "import": "./dist/contract/suite.js"
     }
   },
   "files": [
@@ -30,5 +34,13 @@
     "@types/node": "^22.20.8",
     "typescript": "^5.6.0",
     "vitest": "^4.0.18"
+  },
+  "peerDependencies": {
+    "vitest": "^4.0.18"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
   }
 }

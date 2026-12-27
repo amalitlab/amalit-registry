@@ -318,6 +318,13 @@ describe('release and retireKey accept 204 with no body', () => {
     await expect(client.retireKey(KID)).resolves.toBeUndefined();
   });
 
+  it('a 200, with or without a body, is not the answer to them', async () => {
+    for (const answer of [() => json(200, {}), () => new Response(null, { status: 200 })]) {
+      await expect(rig(answer).client.release(TOKEN)).rejects.toMatchObject({ code: 'REGISTRY_UNAVAILABLE' });
+      await expect(rig(answer).client.retireKey(KID)).rejects.toMatchObject({ code: 'REGISTRY_UNAVAILABLE' });
+    }
+  });
+
   it('a failure answer still throws its code', async () => {
     const { client } = rig(() => json(409, { error: { code: 'LAST_ACTIVE_KEY' } }));
     await expect(client.retireKey(KID)).rejects.toMatchObject({ code: 'LAST_ACTIVE_KEY' });
