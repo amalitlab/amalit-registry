@@ -46,6 +46,20 @@ const claimsSchema = z.discriminatedUnion('kind', [
 ]);
 
 const HEADER_MEMBERS = 'alg,kid,typ';
+/** Half the order of P-256: an S above it is the other form of a signature with the low S, and is refused. */
+const HALF_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n / 2n;
+
+/**
+ * One receipt has one form, so its {@link receiptHash} is unique (a hop names its receipt by it, and a receipt never
+ * expires). The header and the payload cannot be changed without breaking the signature, which covers their ASCII;
+ * the signature segment could be, by an unused bit of its base64url or by giving S as n - S. Both are refused: the
+ * segment must be the canonical base64url of exactly 64 bytes, and S must be low.
+ */
+function isCanonicalSignature(segment: string): boolean {
+  const bytes = Buffer.from(segment, 'base64url');
+  if (bytes.length !== 64 || bytes.toString('base64url') !== segment) return false;
+  return BigInt(`0x${bytes.subarray(32).toString('hex')}`) <= HALF_N;
+}
 const ACCEPTED_STATES: ReadonlySet<RegistryKeyView['state']> = new Set(['current', 'verify_only']);
 
 function invalid(): RegistryClientError {
@@ -62,7 +76,11 @@ function publicP256(jwk: JWK): JWK | null {
  * Throws RegistryClientError('RECEIPT_INVALID') unless every check passes. In this order: the header is exactly
  * `{ alg, typ, kid }`, `typ` is `amalit-receipt+jwt` and `alg` is `ES256`; `kid` names exactly one key in `keys`, in
  * state `current` or `verify_only`, whose RFC 7638 thumbprint it is; the signature verifies (ES256 only); the payload
- * has the shape of {@link ReceiptClaims} and nothing more; `iss` equals `opts.issuer` when given.
+ * has the shape of {@link ReceiptClaims} and nothing more; `iss` equals `opts.issuer` when given. Before all of them,
+ * the signature must be in its one canonical form (low S, canonical base64url).
+ *
+ * `opts.issuer` is optional as the plan sketches it: without it any `iss` is accepted, and only the signature binds
+ * the receipt to the registry's keys. A server that knows its registry's address should pass it.
  */
 export async function verifyReceipt(token: string, keys: readonly RegistryKeyView[], opts: { issuer?: string } = {}): Promise<ReceiptClaims> {
   try {
@@ -75,6 +93,7 @@ export async function verifyReceipt(token: string, keys: readonly RegistryKeyVie
 
 async function check(token: string, keys: readonly RegistryKeyView[], opts: { issuer?: string }): Promise<ReceiptClaims> {
   if (typeof token !== 'string' || token.length > MAX_TOKEN || !COMPACT.test(token)) throw invalid();
+  if (!isCanonicalSignature(token.split('.')[2]!)) throw invalid();
 
   const header = decodeProtectedHeader(token);
   if (Object.keys(header).sort().join(',') !== HEADER_MEMBERS) throw invalid();
@@ -97,7 +116,8 @@ async function check(token: string, keys: readonly RegistryKeyView[], opts: { is
 
 /**
  * base64url (no padding) of the SHA-256 of the token's ASCII bytes: how a hop names its receipt (`rcpt`). The encoding
- * is a choice of #4; the plan says "sha256 of the receipt". Text that is not a compact token is refused.
+ * is a choice of #4; the plan says "sha256 of the receipt". Text that is not a compact token is refused. Hash a
+ * receipt `verifyReceipt` accepted: only then is it in its one form, and the hash unique.
  */
 export function receiptHash(token: string): string {
   if (typeof token !== 'string' || token.length > MAX_TOKEN || !COMPACT.test(token)) throw invalid();

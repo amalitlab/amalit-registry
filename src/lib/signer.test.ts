@@ -131,6 +131,35 @@ describe('the KMS signer', () => {
   });
 });
 
+describe('a signature has one form: S is low (#35 SECURITY F1)', () => {
+  const HALF_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n / 2n;
+  const sOf = (raw: Uint8Array) => BigInt(`0x${Buffer.from(raw.subarray(32)).toString('hex')}`);
+
+  it('the KMS signer turns a high S from the KMS into a low one, and the signature still verifies', async () => {
+    const kms = fakeKms();
+    const signer = await createKmsSigner({ kmsKeyId: 'alias/registry' }, kms.client);
+    let highFromKms = 0;
+    for (let i = 0; i < 40; i++) {
+      const digest = createHash('sha256').update(`s${i}`).digest();
+      const raw = await signer.signDigest(new Uint8Array(digest));
+      expect(sOf(raw) <= HALF_N).toBe(true);
+      expect(p256.verify(raw, digest, kms.point, { prehash: false, lowS: true })).toBe(true);
+    }
+    // The fake KMS signs with either S; the loop above must have met a high one for the test to mean anything.
+    for (let i = 0; i < 40 && highFromKms === 0; i++) {
+      const digest = createHash('sha256').update(`s${i}`).digest();
+      const der = p256.sign(digest, p256.utils.randomSecretKey(), { prehash: false, lowS: false, format: 'der' });
+      if (sOf(derToRawSignature(der)) > HALF_N) highFromKms++;
+    }
+    expect(highFromKms).toBeGreaterThan(0);
+  });
+
+  it('the software signer signs with a low S', async () => {
+    const signer = await createSoftwareSigner(newP256Jwk());
+    for (let i = 0; i < 40; i++) expect(sOf(await signer.signDigest(new Uint8Array(createHash('sha256').update(`t${i}`).digest()))) <= HALF_N).toBe(true);
+  });
+});
+
 describe('a DER signature from the KMS becomes 64 bytes of R||S', () => {
   it('plain, with a leading zero byte (high bit set), and shorter than 32 bytes', () => {
     const plain = [bytes32((i) => 0x11 + i), bytes32((i) => 0x22 + i)] as const;

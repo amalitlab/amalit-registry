@@ -58,9 +58,10 @@ export async function createKmsSigner(config: { kmsKeyId: string }, client: KmsC
         new SignCommand({ KeyId: config.kmsKeyId, Message: message, MessageType: 'DIGEST', SigningAlgorithm: 'ECDSA_SHA_256' }),
       )) as SignCommandOutput;
       if (!(res.Signature instanceof Uint8Array)) throw internal();
-      const raw = derToRawSignature(res.Signature);
-      // KMS does not normalise S, so a high S is accepted here as it is by every ES256 verifier.
-      if (!p256.verify(raw, message, point, { prehash: false, lowS: false })) throw internal();
+      // KMS does not normalise S. A receipt must have one form (its hash names it in a hop), so S is made low here,
+      // and verifyReceipt refuses a high S.
+      const raw = lowS(derToRawSignature(res.Signature));
+      if (!p256.verify(raw, message, point, { prehash: false, lowS: true })) throw internal();
       return raw;
     },
   });
@@ -68,7 +69,21 @@ export async function createKmsSigner(config: { kmsKeyId: string }, client: KmsC
 
 function defaultClient(): KmsClientLike {
   const kms = new KMSClient({});
+  // The two arms look alike but call different overloads of `send`: TypeScript resolves an overload per argument
+  // type, and a union of the two commands matches none of them.
   return { send: (command) => (command instanceof SignCommand ? kms.send(command) : kms.send(command)) };
+}
+
+/** The order of P-256. */
+const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+
+/** R || S with S replaced by n - S when it is in the upper half: the same signature, in its one low-S form. */
+export function lowS(raw: Uint8Array): Uint8Array {
+  const s = BigInt(`0x${Buffer.from(raw.subarray(32)).toString('hex')}`);
+  if (s <= N / 2n) return raw;
+  const out = Uint8Array.from(raw);
+  out.set(Buffer.from((N - s).toString(16).padStart(64, '0'), 'hex'), 32);
+  return out;
 }
 
 /**

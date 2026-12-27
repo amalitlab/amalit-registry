@@ -17,10 +17,19 @@ async function newKey(alg: 'ES256' | 'EdDSA' = 'ES256'): Promise<Key> {
   return { privateKey, publicJwk, kid: await calculateJwkThumbprint(publicJwk) };
 }
 
+const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+
+/** Signs as the registry does: ES256 with a low S (WebCrypto gives either; the registry normalises, #35). */
 async function sign(key: Key, payload: object, header: Record<string, unknown> = {}): Promise<string> {
-  return new CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
+  const token = await new CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
     .setProtectedHeader({ alg: 'ES256', typ: 'amalit-receipt+jwt', kid: key.kid, ...header })
     .sign(key.privateKey);
+  const [h, p, sig] = token.split('.');
+  const bytes = Buffer.from(sig!, 'base64url');
+  const s = BigInt(`0x${bytes.subarray(32).toString('hex')}`);
+  if (bytes.length !== 64 || s <= N / 2n) return token;
+  const low = Buffer.concat([bytes.subarray(0, 32), Buffer.from((N - s).toString(16).padStart(64, '0'), 'hex')]);
+  return `${h}.${p}.${low.toString('base64url')}`;
 }
 
 const view = (key: Key, state: RegistryKeyView['state'] = 'current'): RegistryKeyView => ({ kid: key.kid, publicJwk: key.publicJwk, state });
@@ -160,6 +169,35 @@ describe('verifyReceipt', () => {
     for (const bad of ['', 'a.b', `${token}.x`, `${token} `, token.replace('.', '..'), `${token}${'A'.repeat(9000)}`]) {
       await expectInvalid(verifyReceipt(bad, [view(key)]));
     }
+  });
+});
+
+describe('one receipt has one form (#35 SECURITY F1)', () => {
+  const sigOf = (token: string) => Buffer.from(token.split('.')[2]!, 'base64url');
+  const withSig = (token: string, sig: string) => `${token.split('.').slice(0, 2).join('.')}.${sig}`;
+
+  it('a high S is refused: (r, n - s) of a valid signature does not verify', async () => {
+    const key = await newKey();
+    const token = await sign(key, USER);
+    const sig = sigOf(token);
+    const s = BigInt(`0x${sig.subarray(32).toString('hex')}`);
+    const flipped = Buffer.concat([sig.subarray(0, 32), Buffer.from((N - s).toString(16).padStart(64, '0'), 'hex')]);
+    // Exactly one of the two forms is low; the low one verifies and the high one is refused.
+    const [low, high] = s <= N / 2n ? [token, withSig(token, flipped.toString('base64url'))] : [withSig(token, flipped.toString('base64url')), token];
+    expect(await verifyReceipt(low, [view(key)])).toEqual(USER);
+    await expectInvalid(verifyReceipt(high, [view(key)]));
+  });
+
+  it('a signature segment that is not canonical base64url is refused', async () => {
+    const key = await newKey();
+    const token = await sign(key, USER);
+    const seg = token.split('.')[2]!;
+    // 64 bytes are 86 characters with 4 unused bits in the last one: set one of them.
+    const last = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const altered = seg.slice(0, -1) + last[last.indexOf(seg.at(-1)!) ^ 1];
+    expect(Buffer.from(altered, 'base64url').equals(Buffer.from(seg, 'base64url'))).toBe(true);
+    await expectInvalid(verifyReceipt(withSig(token, altered), [view(key)]));
+    await expectInvalid(verifyReceipt(withSig(token, `${seg}A`), [view(key)]));
   });
 });
 

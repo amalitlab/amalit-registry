@@ -37,8 +37,8 @@ export async function createSoftwareSigner(privateJwk: unknown): Promise<DigestS
     publicJwk: Object.freeze(publicJwk),
     async signDigest(digest: Uint8Array): Promise<Uint8Array> {
       assertDigest(digest);
-      // `prehash: false`: the digest is signed as it is, not hashed again.
-      return p256.sign(digest, secret, { prehash: false });
+      // `prehash: false`: the digest is signed as it is, not hashed again. `lowS`: one form per signature.
+      return p256.sign(digest, secret, { prehash: false, lowS: true });
     },
   });
 }
