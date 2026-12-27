@@ -1,0 +1,98 @@
+# Publishes @amalit/registry-client to npm with trusted publishing (OIDC): no npm token and no one-time code. Modelled on
+# amalitlab/urn-lib-js's publish.yml. The filename is load-bearing: npm matches the Trusted Publisher configuration on `publish.yml`
+# and does not check it when it is saved. Do not rename it without changing the npm configuration.
+#
+# Two jobs, so that install scripts and test code never run with the OIDC token: `verify` (contents: read only) guards, installs,
+# tests, builds and packs; only `publish` holds id-token: write, and it runs no repository code, just `npm publish` of the tarball
+# `verify` produced. This repository also holds the registry, which is not published: only a tag `registry-client-vX.Y.Z` starts
+# this workflow.
+name: publish
+
+on:
+  push:
+    tags:
+      - 'registry-client-v*'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No `version:`: read from the `packageManager` field of package.json.
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.14.0'
+      - name: Fetch main
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+      - name: Release guard (tag = registry-client-v + package.json version, commit on main)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash packages/registry-client/scripts/release-guard.sh "$TAG"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @amalit/registry-client typecheck
+      - run: pnpm --filter @amalit/registry-client test
+      - run: pnpm --filter @amalit/registry-client build
+      - name: Pack
+        run: mkdir -p "$RUNNER_TEMP/pkg" && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pkg"
+        working-directory: packages/registry-client
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pkg/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A named environment lets the owner add protection rules (required reviewers, tag restrictions) and, if wanted, name it in npm's
+    # Trusted Publisher configuration. It is created unprotected on first use and is not required by npm unless the owner sets it there.
+    environment: npm-publish
+    # One group per tag: a run for another tag can neither wait behind nor replace this one.
+    concurrency:
+      group: publish-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # No checkout, no install, no repository code: this job only publishes the tarball `verify` made.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.14.0'
+      # Trusted publishing needs npm >= 11.5.1; Node 22.14 ships npm 10.
+      - name: Install npm 11
+        run: npm install -g --ignore-scripts npm@11.21.3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+          path: pkg
+      # Tags can be pushed close together and their runs finish in any order. npm refuses a version lower than the HIGHEST version
+      # already published unless it is given a dist-tag. So the publish is tried plainly first; if npm refuses it, the published
+      # versions are read and the version is republished under its own dist-tag only when it is not published yet and a higher stable
+      # version is. Otherwise the job fails. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as a Git shorthand.
+      - name: Publish
+        run: |
+          set -euo pipefail
+          tgz=$(ls pkg/*.tgz)
+          version=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          if ! npm publish --ignore-scripts "./$tgz"; then
+            versions=$(npm view @amalit/registry-client versions --json)
+            node -e '
+              const t = process.argv[1];
+              const all = [].concat(JSON.parse(require("fs").readFileSync(0, "utf8")));
+              const key = (v) => v.split(".").map(Number);
+              const gt = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+              const stable = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v));
+              process.exit(!all.includes(t) && stable.some((v) => gt(v, t)) ? 0 : 1);
+            ' "$version" <<<"$versions" || exit 1
+            npm publish --ignore-scripts --tag older-than-latest "./$tgz"
+          fi

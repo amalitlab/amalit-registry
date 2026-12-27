@@ -117,9 +117,11 @@ describe('FakeRegistry', () => {
     const confirmed = await a.confirm({ reservation: reserved.reservation, kind: 'user' });
     expect(confirmed.commitBy).toBe(new Date(start.getTime() + 900_000).toISOString());
     fake.advance(899);
-    await a.commit(reserved.reservation);
-    fake.advance(2);
-    expect(await codeOf(a.commit(reserved.reservation))).toBe('RESERVATION_NOT_FOUND');
+    await a.commit(reserved.reservation); // the last second but one: it still commits
+    const late = await a.reserve(nm('late'));
+    await a.confirm({ reservation: late.reservation, kind: 'user' });
+    fake.advance(900); // the window ends at its last second
+    expect(await codeOf(a.commit(late.reservation))).toBe('RESERVATION_NOT_FOUND');
   });
 
   it("a suspended server's client gets SERVER_SUSPENDED, and after setServerState(id, 'joined') it works again", async () => {
@@ -378,12 +380,13 @@ describe('FakeRegistry', () => {
     expect((await c.client.reserve(nm('l3'))).reservation).toBeTruthy();
 
     // keys: its first and four more in the day; the sixth is RATE_LIMITED; a day later there is room again
-    let client = c.client;
-    let current = c.kid;
+    const k = await fake.addServer({ id: 'k' });
+    let client = k.client;
+    let current = k.kid;
     for (let n = 0; n < 4; n++) {
       const next = await generateServerKeyPair();
       await client.addKey(next.publicJwk);
-      client = new RegistryClient({ registryUrl: fake.url, serverId: 'c', key: next, fetch: fake.fetch });
+      client = new RegistryClient({ registryUrl: fake.url, serverId: 'k', key: next, fetch: fake.fetch });
       await client.retireKey(current);
       current = next.kid;
     }
@@ -396,9 +399,12 @@ describe('FakeRegistry', () => {
     const { fake, a, keys } = await scene();
     const second = await generateServerKeyPair();
     await a.addKey(second.publicJwk);
-    expect(await codeOf(a.addKey(second.publicJwk))).toBe('BAD_REQUEST');
     expect(await codeOf(a.addKey((await generateServerKeyPair()).publicJwk))).toBe('KEY_LIMIT_REACHED');
-    await a.retireKey(keys.a!.kid);
+    const viaSecond = new RegistryClient({ registryUrl: fake.url, serverId: 'a', key: second, fetch: fake.fetch });
+    await viaSecond.retireKey(keys.a!.kid);
+    expect(await codeOf(viaSecond.addKey(second.publicJwk))).toBe('BAD_REQUEST'); // a key the registry knows, in any state
+    expect(await codeOf(viaSecond.addKey({ kty: 'OKP', crv: 'Ed25519', x: keys.a!.privateJwk.x! }))).toBe('BAD_REQUEST');
+    expect(await codeOf(viaSecond.addKey({ kty: 'OKP', crv: 'Ed25519', x: 'short' }))).toBe('BAD_REQUEST');
     expect(await codeOf(a.checkNames([nm('x')]))).toBe('KEY_NOT_ACTIVE');
     const dir = fake.directory().servers.find((s) => s.id === 'a')!;
     expect(dir.keys.map((k) => [k.kid, k.state]).sort()).toEqual([[keys.a!.kid, 'retired'], [second.kid, 'active']].sort());
