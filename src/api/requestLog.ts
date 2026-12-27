@@ -12,6 +12,16 @@ export function requestId(_req: Request, res: Response, next: NextFunction): voi
   next();
 }
 
+/**
+ * The line's code: the error code answered; `ABORTED` when the response never finished (the client went away first,
+ * #26), a log-only code that no caller is ever answered; else `OK` or, for an unlabelled failure, `INTERNAL`.
+ */
+function resultCode(res: Response): string {
+  if (typeof res.locals.code === 'string') return res.locals.code;
+  if (!res.writableFinished) return 'ABORTED';
+  return res.statusCode < 400 ? 'OK' : 'INTERNAL';
+}
+
 export function requestLog(req: Request, res: Response, next: NextFunction): void {
   const start = process.hrtime.bigint();
   res.once('close', () => {
@@ -20,7 +30,7 @@ export function requestLog(req: Request, res: Response, next: NextFunction): voi
       requestId: res.locals.requestId as string,
       route: typeof path === 'string' ? path : 'unmatched',
       status: res.statusCode,
-      code: typeof res.locals.code === 'string' ? res.locals.code : res.statusCode < 400 ? 'OK' : 'INTERNAL',
+      code: resultCode(res),
       ms: Math.round(Number(process.hrtime.bigint() - start) / 1e5) / 10,
     });
   });

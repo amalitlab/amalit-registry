@@ -2,8 +2,8 @@
  * The registry's one logger: pino, one JSON line per event on stdout, `service: "amalit-registry"`, no pid or hostname.
  *
  * U4: logs are for troubleshooting and hold no name and no id. A request line ({@link logRequest}) takes a closed list
- * of fields, checked by its type and again at run time. An `Error` is written as its name, its code and its stack
- * frames, never its message, which can hold anything the code that threw put in it (as amalit-server's logger does).
+ * of fields, checked by its type and again at run time. An `Error`, under any key (#26), is written as its name, its
+ * code and its stack frames, never its message or its other properties, which can hold anything the code that threw put in it (as amalit-server's logger does).
  * There is no key-based redaction: it would hide a leak from the canary (src/test/canary.ts) instead of failing it.
  *
  * `LOG_LEVEL` picks the level, `silent` by default under Vitest; `src/index.ts` sets the checked level of the
@@ -61,6 +61,25 @@ export function serializeError(value: unknown): unknown {
   };
 }
 
+const MAX_DEPTH = 8;
+
+/**
+ * A line's fields with every `Error` in them, at any key, in an array or down to {@link MAX_DEPTH} levels of plain
+ * objects, replaced by {@link serializeError}: an error's own properties (a Prisma error's `meta` can hold a column
+ * value) never reach a line. Values that are not plain objects or arrays are left as they are; a cycle stops the walk.
+ */
+export function serializeErrorsIn(value: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): unknown {
+  if (value instanceof Error) return serializeError(value);
+  if (value === null || typeof value !== 'object' || depth >= MAX_DEPTH || seen.has(value)) return value;
+  const isArray = Array.isArray(value);
+  if (!isArray && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return value;
+  seen.add(value);
+  if (isArray) return value.map((item) => serializeErrorsIn(item, depth + 1, seen));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) out[key] = serializeErrorsIn(item, depth + 1, seen);
+  return out;
+}
+
 // Synchronous writes, so that a line written just before `process.exit` is not lost.
 let stdout: DestinationStream | null = null;
 let redirected: { write(line: string): void } | null = null;
@@ -76,7 +95,7 @@ export const log: Logger = pino(
     level: initialLevel(),
     base: { service: SERVICE_NAME },
     timestamp: pino.stdTimeFunctions.isoTime,
-    formatters: { level: (label) => ({ level: label }) },
+    formatters: { level: (label) => ({ level: label }), log: (fields) => serializeErrorsIn(fields) as Record<string, unknown> },
     serializers: { err: serializeError, error: serializeError },
     // pino takes an error's message as the line's message when the call gives none: give it the error's name instead.
     hooks: {

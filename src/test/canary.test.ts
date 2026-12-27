@@ -51,32 +51,32 @@ describe('markerForms, encodings of the marker itself (SECURITY F2)', () => {
 });
 
 describe('markerForms, each form on its own (#26 item 2, N4)', () => {
-  const LABELS = ['plain', 'hex', 'base64', 'base64url', 'percent', 'json', 'sha256-hex', 'sha256-base64', 'sha256-base64url'];
-  const odd = 'a "b"/c d';
-  const forms = markerForms(odd);
+  // Chosen so that every form differs from every other: its base64 holds a '+' that base64url writes as '-'.
+  const odd = 'a "b"/c d ~~~';
+  const raw = Buffer.from(odd, 'utf8');
+  const digest = createHash('sha256').update(odd).digest();
+  // Each form computed here, independently of markerForms, with the label expectNoMarkers gives it.
+  const EXPECTED: [string, string][] = [
+    ['plain', odd],
+    ['hex', raw.toString('hex')],
+    ['base64', raw.toString('base64').replace(/=+$/, '')],
+    ['base64url', raw.toString('base64url')],
+    ['percent', encodeURIComponent(odd)],
+    ['json', JSON.stringify(odd).slice(1, -1)],
+    ['sha256-hex', digest.toString('hex')],
+    ['sha256-base64', digest.toString('base64').replace(/=+$/, '')],
+    ['sha256-base64url', digest.toString('base64url')],
+  ];
 
   it('has the nine forms, in order', () => {
-    const raw = Buffer.from(odd, 'utf8');
-    const digest = createHash('sha256').update(odd).digest();
-    expect(forms).toEqual([
-      odd,
-      raw.toString('hex'),
-      raw.toString('base64').replace(/=+$/, ''),
-      raw.toString('base64url'),
-      encodeURIComponent(odd),
-      JSON.stringify(odd).slice(1, -1),
-      digest.toString('hex'),
-      digest.toString('base64').replace(/=+$/, ''),
-      digest.toString('base64url'),
-    ]);
+    expect(markerForms(odd)).toEqual(EXPECTED.map(([, form]) => form));
   });
 
-  LABELS.forEach((label, i) => {
+  for (const [label, form] of EXPECTED) {
     it(`a stream holding only the ${label} form fails, naming ${label}`, () => {
-      const form = markerForms(odd)[i] ?? `no ${label} form`;
       expect(() => expectNoMarkers({ logs: `x ${form} x`, stdout: '', stderr: '', reports: '' }, [odd])).toThrow(new RegExp(`\\(${label}\\) in logs`));
     });
-  });
+  }
 });
 
 describe('the canary', () => {
