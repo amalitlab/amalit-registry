@@ -1,35 +1,30 @@
 /**
- * `admin:stats` (R8b, amalit-registry#14), as a module so a test can import it. Read-only: it writes no event and changes no row.
- * Tab-separated lines: handles by state, the identity rows, servers by state, open suspensions; per joined server how far behind its
- * push is, since when its pushes fail (`UNREACHABLE>24h` past a day), and its claims by day for the last 14 days.
- *
- * It prints counts, server ids and days only: no name, no identity id, no push URL, no key (U1, U2, U4, U10). Server ids are the
- * operator's own labels, as in `admin:events`.
+ * `admin:stats` (R8b, amalit-registry#14), as a module so a test can import it. Read-only: it writes no event and changes no row. The
+ * rule is `readStats` (src/lib/readStats.ts); this only prints it as tab-separated lines: handles by state, the identity rows, servers
+ * by state, open suspensions; per joined server how far behind its push is, since when its pushes fail (`UNREACHABLE>24h` past
+ * `PUSH_FAIL_FLAG_HOURS`), and its claims by day for the last 14 days. Counts, server ids and days only (see readStats).
  */
-import type { AdminContext } from './runAdmin.js';
 import { printable } from './eventsScript.js';
+import { readStats } from '../lib/readStats.js';
+import type { AdminContext } from './runAdmin.js';
+
+/** `PUSH_FAIL_FLAG_HOURS` as the registry reads it (digits, 1 and up), 24 when unset or wrong: this script has no other setting to load. */
+export function failFlagHours(raw: string | undefined): number {
+  const v = (raw ?? '').trim();
+  return /^[0-9]{1,7}$/.test(v) && Number(v) >= 1 ? Number(v) : 24;
+}
 
 export async function stats({ db }: AdminContext): Promise<void> {
+  const hours = failFlagHours(process.env.PUSH_FAIL_FLAG_HOURS);
   const out = (...cells: (string | number | bigint)[]): void => console.log(cells.map((c) => printable(String(c))).join('\t'));
-
-  for (const r of await db.$queryRaw<{ state: string; n: bigint }[]>`SELECT state::text AS state, count(*) AS n FROM handles GROUP BY state ORDER BY state`) out('handles', r.state, r.n);
-  const [{ n: identities }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM identities`;
-  out('identities', identities!);
-  for (const r of await db.$queryRaw<{ state: string; n: bigint }[]>`SELECT state::text AS state, count(*) AS n FROM servers GROUP BY state ORDER BY state`) out('servers', r.state, r.n);
-  const [{ n: open }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM identity_suspensions`;
-  out('suspensions', 'open', open!);
-
-  const pushes = await db.$queryRaw<{ id: string; behind: bigint; since: Date | null; stale: boolean | null }[]>`
-    SELECT s.id, GREATEST(f.last_seq - s.push_acked_seq, 0) AS behind, s.push_failing_since AS since,
-           s.push_failing_since < now() - interval '24 hours' AS stale
-    FROM servers s, feed_state f WHERE s.state = 'joined' ORDER BY s.id`;
-  for (const p of pushes) {
+  const s = await readStats(db, hours);
+  for (const r of s.handles) out('handles', r.state, r.n);
+  out('identities', s.identities);
+  for (const r of s.servers) out('servers', r.state, r.n);
+  out('suspensions', 'open', s.openSuspensions);
+  for (const p of s.pushes) {
     out('push', p.id, 'behind', p.behind);
-    if (p.since !== null) out('push', p.id, 'failing', p.since.toISOString(), ...(p.stale ? ['UNREACHABLE>24h'] : []));
+    if (p.failingSince !== null) out('push', p.id, 'failing', p.failingSince.toISOString(), ...(p.unreachable ? [`UNREACHABLE>${hours}h`] : []));
   }
-
-  const claims = await db.$queryRaw<{ server_id: string; day: Date; count: bigint }[]>`
-    SELECT server_id, day, count FROM server_counters
-    WHERE class = 'claim' AND day > (now() AT TIME ZONE 'UTC')::date - 14 ORDER BY server_id, day`;
-  for (const c of claims) out('claims', c.server_id, c.day.toISOString().slice(0, 10), c.count);
+  for (const c of s.claims) out('claims', c.serverId, c.day, c.count);
 }

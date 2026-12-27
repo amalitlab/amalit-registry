@@ -11,7 +11,8 @@ import { resetDb, testDb } from '../test/db.js';
 import { noContent, startFakePush, type Answerer, type FakePush } from '../test/pushServer.js';
 import { ackedOf, addChanges, countingSigner, ISS, serverRow, tokensWith, type CountingSigner, type Post } from '../test/pushFixtures.js';
 import { newClient, seedIdentity, seedServer } from '../test/serverFixtures.js';
-import { startPush, type PushHandle } from './push.js';
+import { lockKey } from '../lib/withLock.js';
+import { PUSH_LOCK, startPush, type PushHandle } from './push.js';
 
 afterAll(() => testDb.$disconnect());
 beforeEach(() => resetDb());
@@ -33,6 +34,15 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promis
     if (Date.now() > end) throw new Error('condition not reached in time');
     await settle(15);
   }
+}
+/** Ends the session that holds the push lock, and only it: other files' lock sessions (holdLock.test.ts) run in parallel. */
+async function terminatePushLock(): Promise<void> {
+  const key = BigInt(lockKey(PUSH_LOCK));
+  const classid = Number(key >> 32n) >>> 0;
+  const objid = Number(key & 0xffffffffn) >>> 0;
+  await testDb.$executeRaw`
+    SELECT pg_terminate_backend(pid) FROM pg_locks
+    WHERE locktype = 'advisory' AND granted AND classid = ${classid}::oid AND objid = ${objid}::oid AND pid <> pg_backend_pid()`;
 }
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_v, i) => a + i);
 
@@ -304,9 +314,7 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     const b = await host({ own: true, intervalMs: 80 });
     await settle(200);
     expect(b.handle.holding()).toBe(false);
-    await testDb.$executeRaw`
-      SELECT pg_terminate_backend(pid) FROM pg_locks
-      WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid() AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle')`;
+    await terminatePushLock();
     await until(() => !a.handle.holding(), 2000);
     await addChanges(2);
     // Whichever host gets the lock next (a tries again as b does), the changes arrive, once the lock is held again.
@@ -324,9 +332,7 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     await addChanges(1);
     const a = await host({ own: true, intervalMs: 1500, baseMs: 20, capMs: 40 });
     await until(() => f.calls.length >= 3);
-    await testDb.$executeRaw`
-      SELECT pg_terminate_backend(pid) FROM pg_locks
-      WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid() AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle')`;
+    await terminatePushLock();
     await until(() => !a.handle.holding(), 1000);
     await settle(100); // a round already in the air may finish
     const at = f.calls.length;

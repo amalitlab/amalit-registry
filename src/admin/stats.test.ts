@@ -4,7 +4,8 @@ import { resetDb, testDb } from '../test/db.js';
 import { addChanges } from '../test/pushFixtures.js';
 import { seedIdentity, seedServer } from '../test/serverFixtures.js';
 import { executeAdmin } from './runAdmin.js';
-import { stats } from './statsScript.js';
+import { readStats } from '../lib/readStats.js';
+import { failFlagHours, stats } from './statsScript.js';
 
 beforeEach(() => resetDb());
 afterAll(() => testDb.$disconnect());
@@ -84,5 +85,32 @@ describe('admin:stats', () => {
     await testDb.$executeRaw`UPDATE feed_state SET last_seq = 1 WHERE id = 1`;
     const text = (await run()).join('\n');
     for (const secret of [id, 'push.example.test', 'secret-path', 'Server a', 'tmp-aa-name', 'tmp-aa']) expect(text, secret).not.toContain(secret);
+  });
+});
+
+describe('readStats marks a server by the same hours as the flag (the rule is the library\'s, not the script\'s)', () => {
+  it('unreachable only past the hours given; no mark without a failing stretch', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    await seedServer(testDb, 'b', 'joined');
+    await seedServer(testDb, 'c', 'joined');
+    await testDb.$executeRaw`UPDATE servers SET push_failing_since = now() - interval '5 hours' WHERE id = 'a'`;
+    await testDb.$executeRaw`UPDATE servers SET push_failing_since = now() - interval '30 hours' WHERE id = 'b'`;
+    const at = async (h: number) => Object.fromEntries((await readStats(testDb, h)).pushes.map((p) => [p.id, p.unreachable]));
+    expect(await at(24)).toEqual({ a: false, b: true, c: false });
+    expect(await at(4)).toEqual({ a: true, b: true, c: false });
+    expect(await at(48)).toEqual({ a: false, b: false, c: false });
+  });
+
+  it('the script takes the hours from PUSH_FAIL_FLAG_HOURS, 24 when unset or wrong', async () => {
+    expect([undefined, '', '0', 'x', '1.5', '-3'].map(failFlagHours)).toEqual([24, 24, 24, 24, 24, 24]);
+    expect(failFlagHours(' 48 ')).toBe(48);
+    await seedServer(testDb, 'a', 'joined');
+    await testDb.$executeRaw`UPDATE servers SET push_failing_since = now() - interval '5 hours' WHERE id = 'a'`;
+    process.env.PUSH_FAIL_FLAG_HOURS = '4';
+    try {
+      expect((await run()).find((l) => l.startsWith('push\ta\tfailing'))).toMatch(/\tUNREACHABLE>4h$/);
+    } finally {
+      delete process.env.PUSH_FAIL_FLAG_HOURS;
+    }
   });
 });
