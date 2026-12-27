@@ -3,12 +3,18 @@
  * build the app, listen, and close the server and the database on SIGTERM or SIGINT. A configuration it refuses ends
  * the process with 1 before it opens a port or a database connection, and names the variables, never a value. A
  * signer it cannot make prints `signer.unavailable`, one that is not the current key `signer.not_current` (A7); both
- * end the process with 1 before it opens a port.
+ * end the process with 1 before it opens a port. Once the port is open the jobs start (the sweep, the claim counter's
+ * flush and its cleanup); on a signal they stop, and the counter flushes once more, before the database closes.
  */
 import type { Server } from 'node:http';
 import { buildApp } from './app.js';
 import { loadConfigOrExit } from './config.js';
+import { counterCleanupJob } from './jobs/counterCleanup.js';
+import { counterFlushJob } from './jobs/counterFlush.js';
+import { startJobs } from './jobs/runner.js';
+import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
+import { ClaimCounter } from './lib/claimCounter.js';
 import { getDb } from './lib/db.js';
 import { reportError } from './lib/errorReport.js';
 import { log } from './lib/log.js';
@@ -28,7 +34,10 @@ const config = loadConfigOrExit(process.env);
 log.level = config.logLevel;
 
 const db = getDb(config.databaseUrl);
+// This host's claim counts; the claim routes (R5b) take it too.
+const claimCounter = new ClaimCounter();
 let server: Server | null = null;
+let jobs: { stop(): Promise<void> } | null = null;
 
 // Registered before the port opens, so a signal that arrives as it opens still closes it.
 let stopping = false;
@@ -36,7 +45,12 @@ function stop(): void {
   if (stopping) return;
   stopping = true;
   log.info('server.stopping');
-  const done = () => void db.$disconnect().finally(() => process.exit(0));
+  const done = () =>
+    void (jobs?.stop() ?? Promise.resolve())
+      // The counts of the last minute would be lost otherwise.
+      .then(() => claimCounter.flush(db))
+      .catch((err: unknown) => reportError(err))
+      .finally(() => void db.$disconnect().finally(() => process.exit(0)));
   if (!server) return done();
   server.close(done);
   server.closeIdleConnections();
@@ -71,6 +85,10 @@ async function boot(): Promise<void> {
   server = app.listen(config.port, () => {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');
+  });
+  jobs = startJobs([sweepJob(db), counterFlushJob(db, claimCounter), counterCleanupJob(db)], {
+    nodeEnv: config.nodeEnv,
+    databaseUrl: config.databaseUrl,
   });
 }
 

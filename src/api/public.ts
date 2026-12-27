@@ -1,10 +1,14 @@
-/** The routes that need no credential: `GET /healthz`, `GET /v1/info` and `GET /.well-known/jwks.json`. */
+/**
+ * The routes that need no credential: `GET /healthz`, `GET /v1/info` and `GET /.well-known/jwks.json`, each under the
+ * public rate limit (by client address).
+ */
 import { readFileSync } from 'node:fs';
 import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { createDamagedRowLog } from '../lib/damagedRowLog.js';
 import { log } from '../lib/log.js';
+import type { RateLimits } from '../lib/rateLimits.js';
 import { publicP256Of } from '../lib/p256Jwk.js';
 import { asyncRoute, sendError } from './respond.js';
 
@@ -13,11 +17,13 @@ const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.me
 /** The damaged-row line: at most once a day per kid, 1,000 kids remembered (memory only; `damagedRowLog.ts`). */
 const noteUnreadable = createDamagedRowLog({ cap: 1000, intervalMs: 24 * 60 * 60 * 1000, now: Date.now, emit: (line) => log.warn(line) });
 
-export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router {
+export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits }): Router {
   const router = Router();
+  // Each route's first handler, so a refusal is logged with the route's pattern.
+  const limited = deps.limits.public;
 
   // A probe: a database that does not answer is its 503 and its request line, not an error report on every probe.
-  router.get('/healthz', asyncRoute(async (_req, res) => {
+  router.get('/healthz', limited, asyncRoute(async (_req, res) => {
     try {
       await deps.db.$queryRaw`SELECT 1`;
     } catch {
@@ -26,7 +32,7 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
     res.json({ status: 'ok' });
   }));
 
-  router.get('/v1/info', (_req, res) => {
+  router.get('/v1/info', limited, (_req, res) => {
     res.json({
       name: 'amalit-registry',
       version: VERSION,
@@ -41,7 +47,7 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
   // Only `current` and `verify_only` keys (settled at the gate of #4): a `reissue_only` key is treated as exposed, and
   // a route without states cannot say so; a `revoked` one is out too. Each key is rebuilt from its four public members,
   // so nothing else a row might hold is ever served.
-  router.get('/.well-known/jwks.json', asyncRoute(async (_req, res) => {
+  router.get('/.well-known/jwks.json', limited, asyncRoute(async (_req, res) => {
     const rows = await deps.db.registryKey.findMany({
       where: { state: { in: ['current', 'verify_only'] } },
       orderBy: [{ createdAt: 'asc' }, { kid: 'asc' }],

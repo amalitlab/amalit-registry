@@ -24,7 +24,35 @@ export interface Config {
   nodeEnv: string | undefined;
   /** Which signer signs the registry's tokens (#4): the KMS, or for development and tests a key in the process. */
   signer: SignerConfig;
+  /** How many proxies in front of the registry set `X-Forwarded-For` (Express's `trust proxy`); `0` trusts none. */
+  trustProxyHops: number;
+  /** The rate limits (plan A10), counted in memory on each host. */
+  limits: Limits;
 }
+
+/** Calls a minute, except `suspendPerHour`. */
+export interface Limits {
+  publicPerMinute: number;
+  badSignaturePerMinute: number;
+  signedPerMinute: number;
+  reservePerMinute: number;
+  checkPerMinute: number;
+  suspendPerHour: number;
+  suspendedPerMinute: number;
+  changesPerMinute: number;
+}
+
+/** Each limit's variable and default. */
+export const LIMIT_VARIABLES = {
+  publicPerMinute: ['LIMIT_PUBLIC_PER_MINUTE', 60],
+  badSignaturePerMinute: ['LIMIT_BAD_SIGNATURE_PER_MINUTE', 30],
+  signedPerMinute: ['LIMIT_SIGNED_PER_MINUTE', 600],
+  reservePerMinute: ['LIMIT_RESERVE_PER_MINUTE', 120],
+  checkPerMinute: ['LIMIT_CHECK_PER_MINUTE', 20],
+  suspendPerHour: ['LIMIT_SUSPEND_PER_HOUR', 60],
+  suspendedPerMinute: ['LIMIT_SUSPENDED_PER_MINUTE', 120],
+  changesPerMinute: ['LIMIT_CHANGES_PER_MINUTE', 60],
+} as const satisfies Record<keyof Limits, readonly [string, number]>;
 
 /**
  * `kms` (the default, and the only one production accepts) names the KMS key. `software` holds a P-256 private JWK; it
@@ -53,6 +81,15 @@ function isAddress(value: string, protocols: readonly string[]): boolean {
 }
 
 // Every rule answers true or false only: no zod message can carry the value it saw.
+/** A whole number from `min` to 1,000,000, written in digits only. */
+const count = (min: number, fallback: number) =>
+  z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= min && n <= 1_000_000).default(fallback);
+
+const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
+  (typeof LIMIT_VARIABLES)[keyof Limits][0],
+  ReturnType<typeof count>
+>;
+
 const schema = z.object({
   DATABASE_URL: z.string().refine((v) => {
     try {
@@ -72,6 +109,8 @@ const schema = z.object({
   KMS_KEY_ID: z.string().regex(/^[A-Za-z0-9:/_.-]{1,2048}$/).optional(),
   // Judged below with the signer; never parsed by zod, whose message could quote it.
   SOFTWARE_SIGNER_JWK: z.string().optional(),
+  TRUST_PROXY_HOPS: count(0, 0),
+  ...limitShape,
 });
 
 function parseJwk(text: string | undefined): PrivateP256 | null {
@@ -127,6 +166,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     logLevel: v.LOG_LEVEL ?? (env.VITEST ? 'silent' : 'info'),
     nodeEnv: v.NODE_ENV,
     signer: signerOf(v.SIGNER, present),
+    trustProxyHops: v.TRUST_PROXY_HOPS,
+    limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,
   };
 }
 
