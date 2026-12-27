@@ -20,8 +20,9 @@
 import { calculateJwkThumbprint } from 'jose';
 import { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
+import type { KeyInfo } from './keyLine.js';
 import { publicKeyOf } from './addServer.js';
-import { activeKidsOf, lockServer } from './lockServer.js';
+import { lockServer } from './lockServer.js';
 
 export interface ReplaceServerKeysInput {
   serverId: string;
@@ -30,9 +31,14 @@ export interface ReplaceServerKeysInput {
   retire: readonly string[];
   /** Keys to leave as they are: an `active` one (at most one fits beside the new key) or a `retired` one (stays retired). */
   keep?: readonly string[];
+  /**
+   * Also keep every key that was `retired` before this moment (`retired_at`, set by the database, so not backdatable); a key named
+   * in `revoke` is still revoked, and an `active` key is never kept by the date. Not in the future (`date-invalid`).
+   */
+  keepRetiredBefore?: Date;
 }
 
-export async function replaceServerKeys(tx: Prisma.TransactionClient, input: ReplaceServerKeysInput): Promise<{ kid: string; active: string[]; retired: string[] }> {
+export async function replaceServerKeys(tx: Prisma.TransactionClient, input: ReplaceServerKeysInput): Promise<{ kid: string; active: string[]; retired: string[]; keys: KeyInfo[]; keptByDate: number }> {
   const key = publicKeyOf(input.newPublicJwk);
   const kid = await calculateJwkThumbprint(key);
 
@@ -47,8 +53,11 @@ export async function replaceServerKeys(tx: Prisma.TransactionClient, input: Rep
   if (own.length !== named.length) throw new OperatorError('key-unknown');
   const stateOf = new Map(own.map((k) => [k.kid, k.state]));
   if (input.retire.some((k) => stateOf.get(k) !== 'active') || keep.some((k) => stateOf.get(k) === 'revoked')) throw new OperatorError('key-not-active');
-  const live = await tx.$queryRaw<{ kid: string; state: 'active' | 'retired' }[]>`SELECT kid, state::text AS state FROM server_keys WHERE server_id = ${input.serverId} AND state IN ('active', 'retired') ORDER BY kid`;
-  const unnamed = live.filter((k) => !named.includes(k.kid));
+  const before = input.keepRetiredBefore;
+  if (before !== undefined && !(before.getTime() <= Date.now())) throw new OperatorError('date-invalid');
+  const live = await liveKeys(tx, input.serverId);
+  const byDate = before === undefined ? [] : live.filter((k) => k.state === 'retired' && k.retiredAt !== null && k.retiredAt < before && !named.includes(k.kid));
+  const unnamed = live.filter((k) => !named.includes(k.kid) && !byDate.includes(k));
   if (unnamed.length > 0) throw new OperatorError('key-unnamed', unnamed);
   if ((await tx.serverKey.count({ where: { kid } })) > 0) throw new OperatorError('key-known');
 
@@ -66,8 +75,15 @@ export async function replaceServerKeys(tx: Prisma.TransactionClient, input: Rep
     throw err;
   }
 
-  const active = await activeKidsOf(tx, input.serverId);
+  const keys = await liveKeys(tx, input.serverId);
+  const active = keys.filter((k) => k.state === 'active').map((k) => k.kid);
   if (active.length < 1 || active.length > 2) throw new OperatorError('key-limit');
-  const retired = (await tx.serverKey.findMany({ where: { serverId: input.serverId, state: 'retired' }, select: { kid: true } })).map((k) => k.kid).sort();
-  return { kid, active, retired };
+  const retired = keys.filter((k) => k.state === 'retired').map((k) => k.kid).sort();
+  return { kid, active, retired, keys, keptByDate: byDate.length };
+}
+
+/** The server's `active` and `retired` keys with their dates, by kid. */
+async function liveKeys(tx: Prisma.TransactionClient, serverId: string): Promise<KeyInfo[]> {
+  const rows = await tx.$queryRaw<{ kid: string; state: 'active' | 'retired'; created_at: Date; retired_at: Date | null }[]>`SELECT kid, state::text AS state, created_at, retired_at FROM server_keys WHERE server_id = ${serverId} AND state IN ('active', 'retired') ORDER BY state, kid`;
+  return rows.map((r) => ({ kid: r.kid, state: r.state, createdAt: r.created_at, retiredAt: r.retired_at }));
 }
