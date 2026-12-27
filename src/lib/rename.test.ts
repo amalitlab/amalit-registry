@@ -197,6 +197,21 @@ describe('a rename by the holder', () => {
 });
 
 describe('only the holder renames', () => {
+  it('the holder is judged by its server, not by the key that signs the request: after a key rotation the holder renames with its second key (#99)', async () => {
+    const k2 = { serverId: 'eu', kid: 'F'.repeat(43) }; // the same server, a second key of its own: a different kid
+    expect(k2.kid).not.toBe(eu.kid);
+    const old = await makeActive('old-name'); // claimed as eu with K1
+    expect(payloadOf(old.receipt).holder).toEqual({ server: 'eu', kid: eu.kid });
+    const { reservation, answer } = await startRename(old.receipt, 'new-name', { caller: k2 });
+    expect(answer.id).toBe(old.id);
+    const { receipt } = await commit(hostA, reservation);
+    const claims = await verifyReceipt(receipt, await keys(), { issuer: ISSUER });
+    // The new receipt names the server and the key that signed THIS request: K2, not the old receipt's K1.
+    expect(claims.holder).toEqual({ server: 'eu', kid: k2.kid });
+    expect((await rowOf('old-name'))!.state).toBe('retired');
+    expect((await rowOf('new-name'))!.state).toBe('active');
+  });
+
   it('a server that is not the holder gets NOT_HOLDER', async () => {
     const old = await makeActive('old-name');
     expect(await codeOf(startRename(old.receipt, 'new-name', { caller: us }))).toBe('NOT_HOLDER');
