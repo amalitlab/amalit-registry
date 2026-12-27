@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { reportError } from '../lib/errorReport.js';
-import { log } from '../lib/log.js';
+import { log, serializeError } from '../lib/log.js';
 import { testApp } from './app.js';
 import { captureOutput, expectNoMarkers, markerForms } from './canary.js';
 import { testDb } from './db.js';
@@ -48,6 +48,35 @@ describe('markerForms, encodings of the marker itself (SECURITY F2)', () => {
     expect(() => expectNoMarkers({ logs: JSON.stringify({ v: odd }), stdout: '', stderr: '', reports: '' }, [odd])).toThrow(/logs/);
     expect(() => expectNoMarkers({ logs: '', stdout: `/x?q=${encodeURIComponent(odd)}`, stderr: '', reports: '' }, [odd])).toThrow(/stdout/);
   });
+});
+
+describe('markerForms, each form on its own (#26 item 2, N4)', () => {
+  // Chosen so that every form differs from every other: its base64 holds a '+' that base64url writes as '-'.
+  const odd = 'a "b"/c d ~~~';
+  const raw = Buffer.from(odd, 'utf8');
+  const digest = createHash('sha256').update(odd).digest();
+  // Each form computed here, independently of markerForms, with the label expectNoMarkers gives it.
+  const EXPECTED: [string, string][] = [
+    ['plain', odd],
+    ['hex', raw.toString('hex')],
+    ['base64', raw.toString('base64').replace(/=+$/, '')],
+    ['base64url', raw.toString('base64url')],
+    ['percent', encodeURIComponent(odd)],
+    ['json', JSON.stringify(odd).slice(1, -1)],
+    ['sha256-hex', digest.toString('hex')],
+    ['sha256-base64', digest.toString('base64').replace(/=+$/, '')],
+    ['sha256-base64url', digest.toString('base64url')],
+  ];
+
+  it('has the nine forms, in order', () => {
+    expect(markerForms(odd)).toEqual(EXPECTED.map(([, form]) => form));
+  });
+
+  for (const [label, form] of EXPECTED) {
+    it(`a stream holding only the ${label} form fails, naming ${label}`, () => {
+      expect(() => expectNoMarkers({ logs: `x ${form} x`, stdout: '', stderr: '', reports: '' }, [odd])).toThrow(new RegExp(`\\(${label}\\) in logs`));
+    });
+  }
 });
 
 describe('the canary', () => {
@@ -113,13 +142,65 @@ describe('the canary', () => {
     const captured = await captureOutput(async () => {
       reportError(new Error(`first\n    at ${MARKER} (file.js:1:1)`));
       log.error({ err: new Error(`first\n    at ${MARKER} (file.js:1:1)`) });
-      // The message changed after the stack was taken: the old one is still at the head of the stack.
-      const changed = new Error(`    at ${MARKER} (file.js:1:1)\nsecond`);
-      changed.message = 'other';
-      reportError(changed);
     });
     expect(captured.reports).toContain('"stack"'); // frames are still reported
     expectNoMarkers(captured, [MARKER]);
+  });
+
+  it('an error whose message changed after its stack was made keeps no frame (#26 item 1, N3)', async () => {
+    const made = () => {
+      const e = new Error(`first\n    at ${MARKER} (file.js:1:1)`);
+      void e.stack; // V8 makes the stack text on first read: read it now, so it holds the original message
+      e.message = 'other';
+      return e;
+    };
+    expect(serializeError(made())).not.toHaveProperty('stack');
+    const captured = await captureOutput(async () => {
+      reportError(made());
+      log.error({ err: made() });
+    });
+    expect(captured.reports).toContain('"name":"Error"'); // the report was made
+    expect(captured.reports).not.toContain('"stack"');
+    expectNoMarkers(captured, [MARKER]);
+  });
+
+  it('an Error under any key, at any depth, is written as name, code and frames (#26 item 3, LOCAL F1)', async () => {
+    const withMeta = () => Object.assign(new Error(`message ${MARKER}`), { code: 'P2002', meta: { target: MARKER, modelName: 'Handle' } });
+    const captured = await captureOutput(async () => {
+      log.error({ cause: withMeta() });
+      log.warn({ detail: { e: withMeta() } });
+      log.info({ list: [withMeta()], deeper: { a: { b: { c: withMeta() } } } });
+    });
+    const lines = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]!.cause).toMatchObject({ name: 'Error', code: 'P2002' });
+    expect(lines[1]!.detail).toMatchObject({ e: { name: 'Error', code: 'P2002' } });
+    expect(captured.logs).not.toContain('"meta"');
+    expectNoMarkers(captured, [MARKER]);
+  });
+
+  it('a cycle, a shared object, a deep value and a class instance leak no Error property (#27 QA F1, SECURITY F1, F2, N1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    const cyclic: Record<string, unknown> = { name: 'cyc', err: err() };
+    cyclic.self = cyclic;
+    const shared = { err: err() };
+    let deep: Record<string, unknown> = { err: err() };
+    for (let i = 0; i < 12; i++) deep = { next: deep };
+    class Wrapper { constructor(readonly inner: Error) {} }
+    const captured = await captureOutput(async () => {
+      log.info({ cyclic }, 'cycle');
+      log.info({ one: shared, two: shared }, 'shared');
+      log.info({ deep }, 'deep');
+      log.info({ wrapped: new Wrapper(err()), at: new Date('2030-01-01T00:00:00Z') }, 'wrapper');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const [cyc, sh, dp, wr] = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+    expect(cyc!.cyclic).toMatchObject({ name: 'cyc', err: { name: 'Error' }, self: '[circular]' });
+    expect(sh!.one).toEqual(sh!.two); // a shared object is walked each time it is reached, not cut as a cycle
+    expect(sh!.two.err).toMatchObject({ name: 'Error' });
+    expect(JSON.stringify(dp!.deep)).toContain('"[too deep]"');
+    expect(wr!.wrapped).toMatchObject({ inner: { name: 'Error' } });
+    expect(wr!.at).toBe('2030-01-01T00:00:00.000Z'); // a value with toJSON is left to it
   });
 
   it('names the stream and a label, never the marker', () => {

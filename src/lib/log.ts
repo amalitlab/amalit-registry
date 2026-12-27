@@ -2,8 +2,8 @@
  * The registry's one logger: pino, one JSON line per event on stdout, `service: "amalit-registry"`, no pid or hostname.
  *
  * U4: logs are for troubleshooting and hold no name and no id. A request line ({@link logRequest}) takes a closed list
- * of fields, checked by its type and again at run time. An `Error` is written as its name, its code and its stack
- * frames, never its message, which can hold anything the code that threw put in it (as amalit-server's logger does).
+ * of fields, checked by its type and again at run time. An `Error`, under any key (#26), is written as its name, its
+ * code and its stack frames, never its message or its other properties, which can hold anything the code that threw put in it (as amalit-server's logger does).
  * There is no key-based redaction: it would hide a leak from the canary (src/test/canary.ts) instead of failing it.
  *
  * `LOG_LEVEL` picks the level, `silent` by default under Vitest; `src/index.ts` sets the checked level of the
@@ -61,6 +61,35 @@ export function serializeError(value: unknown): unknown {
   };
 }
 
+const MAX_DEPTH = 8;
+
+/**
+ * A line's fields with every `Error` in them replaced by {@link serializeError}, so an error's own properties (a
+ * Prisma error's `meta` can hold a column value) never reach a line. It fails closed:
+ * - arrays, plain objects and class instances are walked (their own enumerable properties, as JSON writes them), so an
+ *   `Error` held by any of them is reached;
+ * - a value with a `toJSON` method (`Date`, `Buffer`) is left to it, and a `Map` or `Set` is left as is (JSON writes
+ *   them as `{}`);
+ * - a value that is its own ancestor becomes `"[circular]"`, and one below {@link MAX_DEPTH} levels `"[too deep]"`, so
+ *   neither reaches the line unwalked. A value reached twice without a cycle is walked each time.
+ */
+export function serializeErrorsIn(value: unknown, depth = 0, path: Set<object> = new Set()): unknown {
+  if (value instanceof Error) return serializeError(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function' || value instanceof Map || value instanceof Set) return value;
+  if (path.has(value)) return '[circular]';
+  if (depth >= MAX_DEPTH) return '[too deep]';
+  path.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => serializeErrorsIn(item, depth + 1, path));
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = serializeErrorsIn(item, depth + 1, path);
+    return out;
+  } finally {
+    path.delete(value);
+  }
+}
+
 // Synchronous writes, so that a line written just before `process.exit` is not lost.
 let stdout: DestinationStream | null = null;
 let redirected: { write(line: string): void } | null = null;
@@ -76,7 +105,7 @@ export const log: Logger = pino(
     level: initialLevel(),
     base: { service: SERVICE_NAME },
     timestamp: pino.stdTimeFunctions.isoTime,
-    formatters: { level: (label) => ({ level: label }) },
+    formatters: { level: (label) => ({ level: label }), log: (fields) => serializeErrorsIn(fields) as Record<string, unknown> },
     serializers: { err: serializeError, error: serializeError },
     // pino takes an error's message as the line's message when the call gives none: give it the error's name instead.
     hooks: {
