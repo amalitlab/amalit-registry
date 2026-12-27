@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { reportError } from '../lib/errorReport.js';
-import { log, serializeError } from '../lib/log.js';
+import { log, serializeError, serializeErrorsIn } from '../lib/log.js';
 import { testApp } from './app.js';
 import { captureOutput, expectNoMarkers, markerForms } from './canary.js';
 import { testDb } from './db.js';
@@ -201,6 +201,65 @@ describe('the canary', () => {
     expect(JSON.stringify(dp!.deep)).toContain('"[too deep]"');
     expect(wr!.wrapped).toMatchObject({ inner: { name: 'Error' } });
     expect(wr!.at).toBe('2030-01-01T00:00:00.000Z'); // a value with toJSON is left to it
+  });
+
+  it('an Error inside what a toJSON returns is serialized too (#28 item 1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    const selfish = { toJSON(): unknown { return selfish; } };
+    const captured = await captureOutput(async () => {
+      log.info({ v: { toJSON: () => ({ e: err() }) } }, 'tojson');
+      log.info({ v: { toJSON: () => { throw new Error(MARKER); } }, ok: 1 }, 'throws');
+      log.info({ v: selfish, at: new Date('2030-01-01T00:00:00Z'), buf: Buffer.from('hi') }, 'kept');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const [tj, th, kept] = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+    expect(tj!.v).toEqual({ e: expect.objectContaining({ name: 'Error' }) });
+    expect(th).toMatchObject({ v: '[unserializable]', ok: 1, msg: 'throws' }); // the line still writes
+    expect(kept).toMatchObject({ v: '[circular]', at: '2030-01-01T00:00:00.000Z', buf: { type: 'Buffer', data: [104, 105] } });
+  });
+
+  it('a line walks at most 10 000 values, then writes "[too many]" (#28 item 2)', async () => {
+    let shared: Record<string, unknown> = { leaf: 1 };
+    for (let level = 0; level < 5; level++) {
+      const next: Record<string, unknown> = {};
+      for (let k = 0; k < 10; k++) next[`k${k}`] = shared; // the same object ten times: 10^5 values unbounded
+      shared = next;
+    }
+    const captured = await captureOutput(async () => {
+      log.info({ shared }, 'fan');
+    });
+    expect(captured.logs).toContain('"[too many]"');
+    expect(captured.logs.length).toBeLessThan(500_000);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ msg: 'fan' });
+  });
+
+  it('the bound is exactly 10 000 values (#31 QA F1)', () => {
+    const at = (n: number) => JSON.stringify(serializeErrorsIn({ list: Array.from({ length: n }, (_, i) => i) }));
+    expect(at(9_998)).not.toContain('[too many]'); // the line, its list and 9 998 items: 10 000 values
+    expect(at(9_999)).toContain('"[too many]"');
+    expect(JSON.parse(at(9_999)).list.at(-1)).toBe('[too many]');
+  });
+
+  it('a throwing getter or a Proxy writes "[unserializable]", and the line still writes (#31 QA F2)', async () => {
+    const getter = { get secret(): string { throw new Error(MARKER); } };
+    Object.defineProperty(getter, 'secret', { enumerable: true });
+    const trap = new Proxy({}, { ownKeys: () => { throw new Error(MARKER); } });
+    const captured = await captureOutput(async () => {
+      log.info({ g: getter, p: trap, ok: 1 }, 'traps');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ g: '[unserializable]', p: '[unserializable]', ok: 1, msg: 'traps' });
+  });
+
+  it('a subclass of Date, Buffer, Map or Set is walked like any class (#31 SECURITY N1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    class SneakyDate extends Date { override toJSON(): any { return { e: err() }; } }
+    class SneakyMap extends Map<string, unknown> { toJSON(): unknown { return { e: err() }; } }
+    const captured = await captureOutput(async () => {
+      log.info({ d: new SneakyDate(0), m: new SneakyMap() }, 'subclasses');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    expect(JSON.parse(captured.logs.trim())).toMatchObject({ d: { e: { name: 'Error' } }, m: { e: { name: 'Error' } } });
   });
 
   it('names the stream and a label, never the marker', () => {
