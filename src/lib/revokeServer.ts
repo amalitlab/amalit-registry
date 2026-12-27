@@ -28,14 +28,14 @@ export async function revokeServer(tx: Prisma.TransactionClient, id: string): Pr
   const open = await tx.$queryRaw<{ identity_id: string }[]>`SELECT identity_id FROM identity_suspensions WHERE server_id = ${id} AND lifted_at IS NULL`;
   const ids = [...new Set(open.map((r) => r.identity_id))].sort();
   await lockIdentities(tx, ids); // every affected row, in id order, before any refresh can take the feed lock
-  // RETURNING: a suspension this server wrote after the SELECT above is closed too, so its identity is locked and refreshed as
-  // well, before the first refresh can take the feed lock. THIS LATE PATH IS NOT PINNED BY A TEST, and it can deadlock against a
-  // lifter: its extra ids are locked after the first batch, not in one id order with it. It is reachable only until R8a
-  // (amalit-registry#13) is built. R8a's suspension writer must take `FOR SHARE` (or stronger) on the server row and re-check
-  // `joined`: the insert's foreign key takes only `FOR KEY SHARE` on that row, and the `UPDATE servers SET state` above takes
-  // `FOR NO KEY UPDATE`, which do NOT conflict (a test in servers.test.ts pins this), so the foreign key alone would let a
-  // suspension appear after the SELECT. With `FOR SHARE` the writer waits for this transaction and then sees `revoked`. This
-  // comment is the whole protection until then (#41 item 4, #50 item 1; the condition is on #13).
+  // RETURNING: a suspension this server wrote after the SELECT above is closed too, so its identity is locked and refreshed as well,
+  // before the first refresh can take the feed lock. Since R8a (amalit-registry#13) THIS LATE PATH IS NOT REACHED by a suspension of
+  // this server: its writer (`suspendIdentity`) reads the server row `FOR SHARE` and re-checks `joined` before it inserts. That lock
+  // conflicts with the `UPDATE servers SET state` above (`FOR NO KEY UPDATE`), which the insert's foreign key (`FOR KEY SHARE`) does
+  // not; so a suspend that starts before this update finishes first or waits for the commit and then sees `revoked`. The test "a
+  // suspend in parallel with a revoke ..." in suspend.test.ts goes red when the `FOR SHARE` is dropped. What remains is a defence for a
+  // row another path might write; if it is ever reached its extra ids are locked after the first batch, not in one id order with it,
+  // and it could deadlock against a lifter.
   const closed = await tx.$queryRaw<{ identity_id: string }[]>`UPDATE identity_suspensions SET lifted_at = now() WHERE server_id = ${id} AND lifted_at IS NULL RETURNING identity_id`;
   const all = [...new Set([...ids, ...closed.map((r) => r.identity_id)])].sort();
   if (all.length !== ids.length) await lockIdentities(tx, all);

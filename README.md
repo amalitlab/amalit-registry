@@ -128,6 +128,31 @@ pnpm admin:server-unsuspend --id <server>
 
 `pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
 
+### Suspensions, blocks and the feed (R8a)
+
+A server with `can_suspend` suspends an identity (`POST /v1/identities/suspend`, 60 an hour per server); any joined server lifts
+its own suspension (`POST /v1/identities/unsuspend`), also one that lost `can_suspend`, and a lift deletes the row. A server
+reaches only its own suspensions. Every joined server reads the same numbered feed (`GET /v1/identities/changes?since=<n>`: the
+changes after `n`, 1,000 at most, and `last`; with `since` the caller's place in the feed, `push_acked_seq`, moves up to it, never
+down) and checks older suspensions with `POST /v1/identities/suspended` `{ prefix }` (0 to `prefixLength` hex characters, from
+`GET /v1/info`; a longer one is `PREFIX_TOO_LONG`). `prefixLength` is sized by the daily job `prefix-length` and never shrinks.
+`since` is the only query parameter in the API; ids and prefixes travel in bodies and are never logged.
+
+The operator blocks and unblocks an identity:
+
+```sh
+OPERATOR=me pnpm admin:identity-block --id <identity id> --as suspended   # or: --as deleted
+OPERATOR=me pnpm admin:identity-unblock --id <identity id>
+```
+
+Neither touches a server's suspensions. **What the scripts do with a block that exists:** `identity-block --as suspended` on an id
+already blocked as `deleted` turns the block into `suspended` (and the id stays blocked, no change is written); the other way
+round likewise. `identity-unblock` removes whichever block there is: the id becomes `active` and a `lifted` change is written,
+unless a server's suspension is still open, in which case it stays `suspended` and nothing is written. The feed carries
+`suspended` and `lifted` only, so a `deleted` block goes out as `suspended`. `--as deleted` is **Proposed**: that only the
+operator sets it still needs Holger's word; it is not shipped as decided. `identity-unblock` on an id with no block prints
+`failed: block-not-found`.
+
 `pnpm build` compiles to `dist/` and `pnpm start` runs it. The Docker image (`docker build -t amalit-registry .`)
 generates the client and applies the migrations when it starts (`scripts/docker-start.sh`), using `MIGRATE_DATABASE_URL`
 for the migrations when it is set.

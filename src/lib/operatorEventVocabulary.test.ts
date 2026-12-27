@@ -10,6 +10,8 @@ const KID = 'NzbLsXh8uDCcd-6MNwXF4W_7noWpkC5uhUXmDp3f1Kk';
 describe('the vocabulary of operator events', () => {
   it('holds exactly the actions the scripts write, in ONE style: the action is the script name', () => {
     expect(Object.keys(EVENT_VOCABULARY).sort()).toEqual([
+      'identity-block',
+      'identity-unblock',
       'name-reserve',
       'name-unreserve',
       'registry-key-add',

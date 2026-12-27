@@ -25,6 +25,9 @@ export const UNREADABLE_LOG_CAP = 1000;
 const noteUnreadable = createDamagedRowLog({ cap: UNREADABLE_LOG_CAP, intervalMs: UNREADABLE_LOG_INTERVAL_MS, emit: (line) => log.warn(line) });
 
 /** @param deps.hostNow the host clock of the damaged-row log, injected by tests so they cover the interval that is really wired; `Date.now` by default. */
+/** How long this process keeps the `prefix_length` it read for `GET /v1/info`. */
+const PREFIX_LENGTH_CACHE_MS = 60_000;
+
 export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits; hostNow?: () => number }): Router {
   const router = Router();
   const now = deps.hostNow ?? Date.now;
@@ -41,16 +44,23 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: R
     res.json({ status: 'ok' });
   }));
 
-  router.get('/v1/info', limited, (_req, res) => {
+  // `prefix_length` (R8a): read from `feed_state`, kept in the process for up to 60 seconds. It only grows (the daily job), and a server
+  // that holds an older value still asks a valid, shorter prefix.
+  let prefixLength: { value: number; at: number } | null = null;
+  router.get('/v1/info', limited, asyncRoute(async (_req, res) => {
+    const at = now();
+    if (prefixLength === null || at - prefixLength.at >= PREFIX_LENGTH_CACHE_MS || at < prefixLength.at) {
+      const [row] = await deps.db.$queryRaw<{ prefix_length: number }[]>`SELECT prefix_length FROM feed_state WHERE id = 1`;
+      prefixLength = { value: row?.prefix_length ?? 0, at };
+    }
     res.json({
       name: 'amalit-registry',
       version: VERSION,
       apiVersions: ['v1'],
-      // R8a reads it from the database.
-      prefixLength: 0,
+      prefixLength: prefixLength.value,
       promise: deps.config.promiseUrl,
     });
-  });
+  }));
 
   // The registry's public keys (#4), WITHOUT their states: servers take keys and states from the directory (R7).
   // Only `current` and `verify_only` keys (settled at the gate of #4): a `reissue_only` key is treated as exposed, and

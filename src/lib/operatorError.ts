@@ -30,6 +30,7 @@ export const OPERATOR_REASONS = [
   'key-limit',
   'last-active-key',
   'suspension-not-open',
+  'block-not-found',
   // R5a (amalit-registry#8): the reserved words
   'name-invalid',
   'name-claimed',

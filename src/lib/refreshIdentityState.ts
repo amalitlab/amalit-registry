@@ -27,6 +27,12 @@ export async function lockIdentities(tx: Prisma.TransactionClient, ids: readonly
   await tx.$queryRaw`SELECT id FROM identities WHERE id = ANY(${sorted}::text[]) ORDER BY id FOR UPDATE`;
 }
 
+/** Locks one identity row and says it exists: `IDENTITY_UNKNOWN` before any insert, so no foreign-key error (which PostgreSQL logs with the id) can happen (U4). */
+export async function lockIdentityOrThrow(tx: Prisma.TransactionClient, id: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM identities WHERE id = ${id} FOR UPDATE`;
+  if (rows.length === 0) throw new RegistryError('IDENTITY_UNKNOWN');
+}
+
 export async function refreshIdentityState(tx: Prisma.TransactionClient, identityId: string): Promise<IdentityStateName> {
   const rows = await tx.$queryRaw<{ state: IdentityStateName }[]>`SELECT state::text AS state FROM identities WHERE id = ${identityId} FOR UPDATE`;
   const current = rows[0]?.state;
