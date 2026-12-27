@@ -30,6 +30,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `SOFTWARE_SIGNER_JWK` | required when `SIGNER=software` | A P-256 private JWK (`kty`, `crv`, `x`, `y`, `d`) |
 | `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
 | `TRUST_PROXY_HOPS` | `0` | How many proxies in front of the registry add `X-Forwarded-For` (Express's `trust proxy`). At `0` the client address is the connection's: behind a proxy every caller would then be one address, so set it there (R12) |
+| `RESERVATION_TTL_SECONDS` | `3600` | How long a name reservation holds the name (R5a), from 1 to `3600`: the promise says "up to about an hour", so a larger value stops the boot |
 | `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
 | `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
 | `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
@@ -125,6 +126,15 @@ pnpm admin:server-unsuspend --id <server>
 
 `pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
 
+### The reserved words
+
+`pnpm admin:name-reserve --word <w>` adds a word for good: the name then answers `NAME_TAKEN` to everyone. It refuses a name
+outside the root rule (`name-invalid`) and a name that is claimed, which is any existing row except a reservation whose
+window has passed (`name-claimed`). `pnpm admin:name-unreserve --word <w>` frees it; it refuses anything that is not a
+reserved word (`not-a-reserved-word`) and the five words the spec fixes, `ama`, `hrn`, `urn`, `platform` and `server`
+(`fixed-reserved-word`): the operator's list only adds to those. `pnpm admin:names-reserved` prints the words and writes
+no event. The first two write one `operator_events` row each (target kind `name`, no detail).
+
 `pnpm build` compiles to `dist/` and `pnpm start` runs it. The Docker image (`docker build -t amalit-registry .`)
 generates the client and applies the migrations when it starts (`scripts/docker-start.sh`), using `MIGRATE_DATABASE_URL`
 for the migrations when it is set.
@@ -139,8 +149,8 @@ A joined server signs each call with one of its `active` Ed25519 keys (`signRequ
 checks it. The token's `bh` covers the body's bytes as the registry reads them, after any `Content-Encoding` is undone,
 so sign the body before compressing it. A body the JSON parser does not read (another content type) is `BAD_REQUEST`.
 
-The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`: every minute the sweep of spent request ids
-(under the advisory lock `sweep`) and each host's flush of its claim counts (no lock), and daily the deletion of
+The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`: every minute the sweep (under the advisory
+lock `sweep`) of spent request ids, of expired name reservations and of the spent windows of committed names and each host's flush of its claim counts (no lock), and daily the deletion of
 `server_counters` rows more than 90 days old (under the lock `counter-cleanup`).
 
 ## Rules every change keeps

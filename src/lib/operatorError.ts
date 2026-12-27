@@ -30,6 +30,11 @@ export const OPERATOR_REASONS = [
   'key-limit',
   'last-active-key',
   'suspension-not-open',
+  // R5a (amalit-registry#8): the reserved words
+  'name-invalid',
+  'name-claimed',
+  'not-a-reserved-word',
+  'fixed-reserved-word',
   // #43: server-key-replace leaves no active key unnamed unless --keep names it
   'key-unnamed',
   // #74: --keep-retired-before takes a date that is not a date, or is in the future

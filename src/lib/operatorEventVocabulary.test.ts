@@ -10,6 +10,8 @@ const KID = 'NzbLsXh8uDCcd-6MNwXF4W_7noWpkC5uhUXmDp3f1Kk';
 describe('the vocabulary of operator events', () => {
   it('holds exactly the actions the scripts write, in ONE style: the action is the script name', () => {
     expect(Object.keys(EVENT_VOCABULARY).sort()).toEqual([
+      'name-reserve',
+      'name-unreserve',
       'registry-key-add',
       'registry-key-rotate',
       'server-add',
@@ -30,6 +32,7 @@ describe('the vocabulary of operator events', () => {
       'server-add': 'server', 'server-approve': 'server', 'server-suspend': 'server', 'server-unsuspend': 'server', 'server-revoke': 'server', 'server-set': 'server',
       'registry-key-add': 'registry_key', 'registry-key-rotate': 'registry_key',
       'server-key-replace': 'server', 'server-key-revoke': 'server_key', 'suspension-lift': 'suspension',
+      'name-reserve': 'name', 'name-unreserve': 'name',
     })) {
       expect(EVENT_VOCABULARY[action]!.targetKind, action).toBe(kind);
       expect(eventShapeError({ action, targetKind: kind as never })).toBeNull();
@@ -144,5 +147,13 @@ describe('the types of a detail value', () => {
     expect(ok(spec, 'x')).toBe(true);
     expect(ok(spec, 'y,x')).toBe(true);
     for (const bad of ['', ',', 'x,', 'x,,y', 'x,x', 'z', 'x, y', 'X', 1, null]) expect(ok(spec, bad), String(bad)).toBe(false);
+  });
+  // R5a (amalit-registry#8): the target is the reserved word; there is no detail.
+  it.each(['name-reserve', 'name-unreserve'])('%s: target kind name, no detail key, no other target kind', (action) => {
+    expect(EVENT_VOCABULARY[action]).toEqual({ targetKind: 'name', detail: {} });
+    expect(eventShapeError({ action, targetKind: 'name' })).toBeNull();
+    expect(eventShapeError({ action, targetKind: 'name', detail: {} })).toBeNull();
+    expect(eventShapeError({ action, targetKind: 'server' })).toBe('target-kind');
+    expect(eventShapeError({ action, targetKind: 'name', detail: { why: 'x' } })).toBe('detail-key');
   });
 });

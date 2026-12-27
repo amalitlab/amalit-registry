@@ -24,6 +24,7 @@ export interface ActionSpec {
 }
 
 const SERVER: ActionSpec = { targetKind: 'server', detail: {} };
+const NAME: ActionSpec = { targetKind: 'name', detail: {} };
 
 export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'server-add': SERVER,
@@ -41,6 +42,9 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'suspension-lift': { targetKind: 'suspension', detail: {} },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
+  // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
+  'name-reserve': NAME,
+  'name-unreserve': NAME,
 };
 
 const KID = /^[A-Za-z0-9_-]{43}$/;
