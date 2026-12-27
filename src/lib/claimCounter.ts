@@ -29,6 +29,10 @@ export class ClaimCounter {
    * Takes a slot of the day's limit BEFORE the reserve's awaits (R5b): the check and the hold run in one step, so a burst of reserves cannot all
    * pass the check and overshoot the limit. `count()` turns the hold into a claim; `release()` gives it back (the reserve was refused: a name
    * taken, a word reserved, a database error). Each is called once.
+   *
+   * A held slot counts toward the limit while its reserve is in flight, so a burst of reserves that will be refused (names taken) can briefly
+   * make a legitimate reserve answer `CLAIM_LIMIT_REACHED`: the order is the limit first, then the name, and the hold is given back the moment the
+   * refusal is known.
    */
   hold(serverId: string): { count(): void; release(): void } {
     this.held.set(serverId, (this.held.get(serverId) ?? 0) + 1);

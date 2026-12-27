@@ -149,11 +149,15 @@ A name is claimed in three signed calls: `POST /v1/names/reserve` (a reservation
 `{ reservation, kind }` (the name becomes `pending`; a `user` claim learns its identity `id`; no receipt yet), and
 `POST /v1/names/commit` `{ reservation }` (the name becomes `active` and the answer is the signed receipt). Each of the last two
 can be repeated for `COMMIT_WINDOW_SECONDS` if its answer is lost: a repeated confirm answers the same `id`, a repeated commit
-the same receipt, byte for byte, from any host. Neither call moves the window: a repeat of the commit on an `active` row is answered while the window the commit started is open. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
+the same receipt, byte for byte, from any host. The row has one window: the confirm sets it to `COMMIT_WINDOW_SECONDS` from then, the commit sets it again from the commit, and every repeat (of either call) is answered until that window ends and does not move it. So a repeated confirm after the commit is bounded by the commit's window. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
 `handles` row sealed with a key derived from the reservation token (`src/lib/seal.ts`), so a copy of the table cannot read it.
 
 The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
 reservation that is released or lapses stays counted for the day, because the registry keeps no server beside a reservation.
+
+On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
+mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
+writes nothing to `identities`.
 
 ### Renaming a name (R6)
 
@@ -166,10 +170,6 @@ another registry's), `REISSUE_OPEN` (its key is awaiting a reissue), `RECEIPT_ST
 `NOT_HOLDER`, and `BAD_REQUEST` (another kind, or the same name). A repeated confirm is answered from the seal before the previous
 receipt is looked at, so it answers the same `id` even after the commit has retired the old name. A rename counts as a claim toward
 the daily limit, at its reserve like any other. The old name travels to the commit only inside the seal, and is cleared with it.
-
-On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
-mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
-writes nothing to `identities`.
 
 ### Signed requests and jobs
 
