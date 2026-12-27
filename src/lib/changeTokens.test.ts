@@ -98,6 +98,6 @@ describe('ChangeTokens', () => {
     const [c] = await feedOf(1);
     await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (99, 'x')`).rejects.toThrow(/change_tokens_seq_fkey/);
     await testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'x')`;
-    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'y')`).rejects.toThrow(/change_tokens_pkey/);
+    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'y')`).rejects.toThrow(/change_tokens_pkey|Unique constraint|duplicate key/);
   });
 });

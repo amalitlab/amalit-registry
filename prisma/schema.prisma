@@ -110,8 +110,20 @@ model IdentityChange {
   change     IdentityChangeKind
 
   identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+  token    ChangeToken?
 
   @@map("identity_changes")
+}
+
+/// The change token the registry signed for a change (R8b, #14), stored once so the KMS signs each change once for the cluster.
+/// Written by the push job only; `refreshIdentityState` stays the only writer of `identity_changes`.
+model ChangeToken {
+  seq   BigInt @id
+  token String
+
+  change IdentityChange @relation(fields: [seq], references: [seq], onDelete: Restrict)
+
+  @@map("change_tokens")
 }
 
 /// Exactly one row, id = 1 (chk_feed_state_single).
