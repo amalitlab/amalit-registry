@@ -26,7 +26,7 @@ function fakeKms(opts: { keySpec?: string; keyUsage?: string; algorithms?: strin
   const calls: Call[] = [];
   const client: KmsClientLike = {
     async send(command) {
-      calls.push({ command: command.constructor.name, input: { ...(command.input as Record<string, unknown>) } });
+      calls.push({ command: command.constructor.name, input: { ...(command.input as unknown as Record<string, unknown>) } });
       if (command instanceof GetPublicKeyCommand) {
         return {
           KeyId: 'arn:aws:kms:eu-central-1:000000000000:key/test',

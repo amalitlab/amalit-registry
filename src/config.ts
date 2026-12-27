@@ -5,6 +5,7 @@
  * a value can be a database password, and `src/index.ts` prints the message before it exits.
  */
 import { z } from 'zod';
+import { privateP256Of, type PrivateP256 } from './lib/p256Jwk.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -20,7 +21,15 @@ export interface Config {
   logLevel: LogLevel;
   /** `production` turns on the production-only refusals of later slices. */
   nodeEnv: string | undefined;
+  /** Which signer signs the registry's tokens (#4): the KMS, or for development and tests a key in the process. */
+  signer: SignerConfig;
 }
+
+/**
+ * `kms` (the default, and the only one production accepts) names the KMS key. `software` holds a P-256 private JWK; it
+ * is a non-enumerable member, so a log line, `JSON.stringify` or a spread of the config does not carry it.
+ */
+export type SignerConfig = { kind: 'kms'; kmsKeyId: string } | { kind: 'software'; readonly privateJwk: PrivateP256['jwk'] };
 
 export class ConfigError extends Error {
   constructor(readonly variables: readonly string[]) {
@@ -57,7 +66,43 @@ const schema = z.object({
   PORT: z.string().regex(/^[0-9]{1,5}$/).transform(Number).refine((n) => n <= 65535).default(4100),
   LOG_LEVEL: z.string().transform((v) => v.toLowerCase()).pipe(z.enum(LOG_LEVELS)).optional(),
   NODE_ENV: z.string().optional(),
+  SIGNER: z.enum(['kms', 'software']).default('kms'),
+  // A key id, a key ARN, an alias name or an alias ARN.
+  KMS_KEY_ID: z.string().regex(/^[A-Za-z0-9:/_.-]{1,2048}$/).optional(),
+  // Judged below with the signer; never parsed by zod, whose message could quote it.
+  SOFTWARE_SIGNER_JWK: z.string().optional(),
 });
+
+function parseJwk(text: string | undefined): PrivateP256 | null {
+  if (text === undefined) return null;
+  try {
+    return privateP256Of(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The variables the signer needs that are missing or wrong, judged whatever else is wrong: `KMS_KEY_ID` for `kms`; for
+ * `software` a valid P-256 private JWK, and never with `NODE_ENV=production` (A7: production refuses the software
+ * signer).
+ */
+function signerProblems(present: Record<string, string>): string[] {
+  const kind = present.SIGNER ?? 'kms';
+  if (kind === 'kms') return present.KMS_KEY_ID === undefined ? ['KMS_KEY_ID'] : [];
+  if (kind !== 'software') return [];
+  const problems: string[] = [];
+  if (!parseJwk(present.SOFTWARE_SIGNER_JWK)) problems.push('SOFTWARE_SIGNER_JWK');
+  if (present.NODE_ENV === 'production') problems.push('SIGNER');
+  return problems;
+}
+
+function signerOf(kind: 'kms' | 'software', present: Record<string, string>): SignerConfig {
+  if (kind === 'kms') return { kind: 'kms', kmsKeyId: present.KMS_KEY_ID! };
+  const signer = { kind: 'software' } as SignerConfig;
+  Object.defineProperty(signer, 'privateJwk', { value: parseJwk(present.SOFTWARE_SIGNER_JWK)!.jwk, enumerable: false });
+  return signer;
+}
 
 const VARIABLES = Object.keys(schema.shape) as (keyof typeof schema.shape)[];
 
@@ -69,10 +114,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     if (value !== undefined && value.trim() !== '') present[name] = value.trim();
   }
   const parsed = schema.safeParse(present);
-  if (!parsed.success) {
-    const names = new Set(parsed.error.issues.map((issue) => String(issue.path[0])));
-    throw new ConfigError([...names].sort());
-  }
+  const names = new Set(signerProblems(present));
+  if (!parsed.success) for (const issue of parsed.error.issues) names.add(String(issue.path[0]));
+  if (!parsed.success || names.size > 0) throw new ConfigError([...names].sort());
   const v = parsed.data;
   return {
     databaseUrl: v.DATABASE_URL,
@@ -81,6 +125,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: v.PORT,
     logLevel: v.LOG_LEVEL ?? (env.VITEST ? 'silent' : 'info'),
     nodeEnv: v.NODE_ENV,
+    signer: signerOf(v.SIGNER, present),
   };
 }
 

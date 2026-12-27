@@ -1,13 +1,9 @@
 /**
  * `@amalit/registry-client`: what the registry and its clients share. R0 holds only the `typ` header of each token
- * the plan names; the schemas and the verifiers arrive with the slices that use them.
+ * the plan names, and from R2 (#4) the receipt: `verifyReceipt`, `receiptHash` and `RegistryClientError`. The other
+ * formats' schemas and verifiers arrive with the slices that use them.
  */
-export const TYP = {
-  receipt: 'amalit-receipt+jwt',
-  change: 'amalit-change+jwt',
-  request: 'amalit-request+jwt',
-  hop: 'amalit-hop+jwt',
-  link: 'amalit-link+jwt',
-} as const;
+export { TYP, type TokenType } from './typ.js';
 
-export type TokenType = (typeof TYP)[keyof typeof TYP];
+export { RegistryClientError } from './errors.js';
+export { receiptHash, verifyReceipt, type ReceiptClaims, type RegistryKeyView } from './receipt.js';

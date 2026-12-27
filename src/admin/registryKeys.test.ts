@@ -123,6 +123,36 @@ describe('the two scripts', () => {
     ]);
   });
 
+  it('add --software adds the public half of the software signer, and takes no --kms-key-id beside it', async () => {
+    const soft = await newSigner();
+    let kmsAsked = 0;
+    const add = registryKeyAddMain(async () => { kmsAsked++; return soft; }, async () => soft);
+    expect(await executeAdmin(add, ['--software', '--kms-key-id', 'alias/a', '--actor', ACTOR], env)).toEqual({ code: 1, line: 'failed: BAD_REQUEST' });
+    expect(await executeAdmin(add, ['--software', 'yes', '--actor', ACTOR], env)).toEqual({ code: 1, line: 'failed: BAD_REQUEST' });
+    expect(await testDb.registryKey.count()).toBe(0);
+    expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 0, line: 'ok' });
+    expect(await states()).toEqual({ [soft.kid]: 'current' });
+    expect(kmsAsked).toBe(0);
+  });
+
+  it('add --software reads SOFTWARE_SIGNER_JWK, and production refuses it', async () => {
+    const jwk = newP256Jwk();
+    const soft = await createSoftwareSigner(jwk);
+    const saved = { ...process.env };
+    const add = registryKeyAddMain(async () => { throw new Error('the KMS is not asked'); });
+    try {
+      Object.assign(process.env, { REGISTRY_PUBLIC_URL: 'https://registry.example', SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk), NODE_ENV: 'production' });
+      expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 1, line: 'failed: INTERNAL' });
+      expect(await testDb.registryKey.count()).toBe(0);
+      process.env.NODE_ENV = 'test';
+      expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 0, line: 'ok' });
+      expect(await states()).toEqual({ [soft.kid]: 'current' });
+    } finally {
+      for (const k of ['REGISTRY_PUBLIC_URL', 'SIGNER', 'SOFTWARE_SIGNER_JWK']) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  });
+
   it('a script without its argument refuses and writes nothing', async () => {
     let asked = 0;
     const add = registryKeyAddMain(async () => { asked++; return newSigner(); });

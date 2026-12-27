@@ -61,7 +61,7 @@ describe('signReceipt', () => {
 
   it('a refusal names no claim', async () => {
     const signer = await createSoftwareSigner(newP256Jwk());
-    const err = await signReceipt(signer, ISS, { name: 'Canary-Name-2', kind: 'org', holder: HOLDER }).catch((e: unknown) => e as Error);
+    const err = (await signReceipt(signer, ISS, { name: 'Canary-Name-2', kind: 'org', holder: HOLDER }).catch((e: unknown) => e)) as Error;
     expect(err).toBeInstanceOf(RegistryError);
     expect(`${err.message}\n${err.stack ?? ''}`).not.toMatch(/canary-name-2/i);
   });

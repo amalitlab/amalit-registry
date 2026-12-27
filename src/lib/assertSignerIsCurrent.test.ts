@@ -53,7 +53,7 @@ describe('assertSignerIsCurrent', () => {
 
   it('the refusal names no key', async () => {
     const signer = await createSoftwareSigner(newP256Jwk());
-    const err = await assertSignerIsCurrent(testDb, signer).catch((e: unknown) => e as Error);
+    const err = (await assertSignerIsCurrent(testDb, signer).catch((e: unknown) => e)) as Error;
     expect(err.message).toBe('signer.not_current');
     expect(err.stack ?? '').not.toContain(signer.kid);
   });

@@ -16,7 +16,9 @@
     "db:migrate": "prisma migrate dev",
     "test": "vitest run",
     "test:watch": "vitest",
-    "admin:events": "tsx src/admin/events.ts"
+    "admin:events": "tsx src/admin/events.ts",
+    "admin:registry-key-add": "tsx src/admin/registry-key-add.ts",
+    "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts"
   },
   "dependencies": {
     "@amalit/registry-client": "workspace:*",
