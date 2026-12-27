@@ -58,9 +58,10 @@ describe('the vocabulary of operator events', () => {
 
   it('accepts the R3b actions with the details they write', () => {
     expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', target: 'eu', detail: { added: KID, revoked: 0, retired: 2, kept: 1 } } as never)).toBeNull();
+    expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', target: 'eu', detail: { added: KID, revoked: 0, retired: 0, kept: 1, keptBefore: 3 } } as never)).toBeNull();
     expect(eventShapeError({ action: 'server-key-revoke', targetKind: 'server_key' })).toBeNull();
     expect(eventShapeError({ action: 'suspension-lift', targetKind: 'suspension' })).toBeNull();
-    for (const detail of [{ added: ID, revoked: 0, retired: 0 }, { added: KID, revoked: -1, retired: 0 }, { added: KID, revoked: '1', retired: 0 }, { added: KID, kept: -1 }, { added: KID, kept: '1' }, { added: KID, reason: 'x' }]) {
+    for (const detail of [{ added: ID, revoked: 0, retired: 0 }, { added: KID, revoked: -1, retired: 0 }, { added: KID, revoked: '1', retired: 0 }, { added: KID, kept: -1 }, { added: KID, kept: '1' }, { added: KID, keptBefore: -1 }, { added: KID, keptBefore: '1' }, { added: KID, reason: 'x' }]) {
       expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', detail: detail as never }), JSON.stringify(detail)).not.toBeNull();
     }
     expect(eventShapeError({ action: 'suspension-lift', targetKind: 'suspension', detail: { identity: ID } })).toBe('detail-key');

@@ -9,6 +9,7 @@
  */
 import { ConfigError } from '../config.js';
 import { RegistryError } from '../lib/errors.js';
+import { keyLine } from '../lib/keyLine.js';
 import { OperatorError } from '../lib/operatorError.js';
 import { getDb } from '../lib/db.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
@@ -62,7 +63,7 @@ export async function executeAdmin(
     if (err instanceof ConfigError) return { code: 1, line: `failed: config.invalid: ${err.variables.join(' ')}` };
     const code = err instanceof OperatorError ? err.reason : err instanceof RegistryError ? err.code : 'INTERNAL';
     const kids = err instanceof OperatorError ? err.kids : [];
-    return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map((k) => `${k.state} ${k.kid}`) } : {}) };
+    return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map(keyLine) } : {}) };
   }
 }
 
