@@ -20,6 +20,13 @@ export const OPERATOR_REASONS = [
   'setting-invalid',
   'nothing-to-set',
   'confirm-mismatch',
+  // R3b (amalit-registry#6): server keys and the operator's lift
+  'server-revoked',
+  'key-unknown',
+  'key-not-active',
+  'key-limit',
+  'last-active-key',
+  'suspension-not-open',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];

@@ -5,7 +5,7 @@
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
-import { checkUrl, stateOfServer } from './serverInput.js';
+import { normalisePushUrl, stateOfServer } from './serverInput.js';
 
 export interface ServerSettings {
   listed?: boolean;
@@ -32,7 +32,7 @@ export async function setServer(tx: Prisma.TransactionClient, id: string, change
     if (typeof c.claimLimitPerDay !== 'number' || !Number.isInteger(c.claimLimitPerDay) || c.claimLimitPerDay < 0) throw new OperatorError('setting-invalid');
     data.claimLimitPerDay = c.claimLimitPerDay;
   }
-  if ('pushUrl' in c) { const u = text(c.pushUrl); checkUrl(u); data.pushUrl = u; }
+  if ('pushUrl' in c) { data.pushUrl = normalisePushUrl(text(c.pushUrl)); }
   if ('displayName' in c) data.displayName = text(c.displayName);
   if ('region' in c) data.region = text(c.region);
   const changed = await tx.server.updateMany({ where: { id }, data });

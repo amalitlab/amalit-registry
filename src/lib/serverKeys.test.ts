@@ -1,0 +1,434 @@
+/** R3b (amalit-registry#6): the four key operations. Each test was written first and seen to fail. */
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { calculateJwkThumbprint } from 'jose';
+import type { PrismaClient } from '../generated/prisma/index.js';
+import { resetDb, testDb } from '../test/db.js';
+import { newClient, newPublicJwk, seedIdentity, seedServer, seedSuspension } from '../test/serverFixtures.js';
+import { OperatorError } from './operatorError.js';
+import { RegistryError } from './errors.js';
+import { addServerKey } from './addServerKey.js';
+import { retireServerKey } from './retireServerKey.js';
+import { replaceServerKeys } from './replaceServerKeys.js';
+import { revokeServerKey } from './revokeServerKey.js';
+import { revokeServer } from './revokeServer.js';
+
+beforeEach(() => resetDb());
+afterAll(() => testDb.$disconnect());
+
+const kidOf = (jwk: { x: string }) => calculateJwkThumbprint({ kty: 'OKP', crv: 'Ed25519', x: jwk.x });
+const inTx = <T>(db: PrismaClient, fn: (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<T>) => db.$transaction(fn, { timeout: 30_000, maxWait: 30_000 });
+const codeOf = async (p: Promise<unknown>): Promise<string> => {
+  const err = await p.then(() => null, (e: unknown) => e);
+  if (err instanceof RegistryError) return err.code;
+  if (err instanceof OperatorError) return err.reason;
+  throw err ?? new Error('expected a refusal');
+};
+/** 'ok' when the call succeeded, the refusal's code when it was refused; anything else (a deadlock, a database error) is rethrown. */
+const resultOf = (p: Promise<unknown>): Promise<string> =>
+  p.then(() => 'ok', (e: unknown) => {
+    if (e instanceof RegistryError) return e.code;
+    if (e instanceof OperatorError) return e.reason;
+    throw e;
+  });
+const keys = async (serverId = 'eu') => Object.fromEntries((await testDb.serverKey.findMany({ where: { serverId } })).map((k) => [k.kid, k]));
+/** Sorted here, in JavaScript: the database orders by its collation (en_US), and a test that compares with `.sort()` must not depend on it. */
+const activeKids = async (serverId = 'eu') => (await testDb.serverKey.findMany({ where: { serverId, state: 'active' } })).map((k) => k.kid).sort();
+
+/** A joined server whose one active key is a REAL key; returns that key's kid. */
+async function realServer(id = 'eu'): Promise<string> {
+  await seedServer(testDb, id, 'joined');
+  await testDb.serverKey.deleteMany({ where: { serverId: id } });
+  const jwk = newPublicJwk();
+  const kid = await kidOf(jwk);
+  await testDb.serverKey.create({ data: { kid, serverId: id, publicJwk: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, state: 'active' } });
+  return kid;
+}
+const add = async (jwk = newPublicJwk(), serverId = 'eu', callerKid?: string) => (await inTx(testDb, (t) => addServerKey(t, { serverId, publicJwk: jwk, ...(callerKid ? { callerKid } : {}) }))).kid;
+
+describe('addServerKey', () => {
+  it('a second key is added, a third is refused with KEY_LIMIT_REACHED', async () => {
+    const k1 = await realServer();
+    const jwk = newPublicJwk();
+    expect(await add(jwk)).toBe(await kidOf(jwk));
+    expect(await codeOf(add())).toBe('KEY_LIMIT_REACHED');
+    expect((await activeKids()).length).toBe(2);
+    expect((await keys())[k1]!.state).toBe('active');
+  });
+
+  it('two adds race: exactly one more key is active and the other call gets KEY_LIMIT_REACHED (20 rounds)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        await realServer();
+        const results = await Promise.all([resultOf(inTx(a, (t) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() }))), resultOf(inTx(b, (t) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() })))]);
+        expect(results.sort(), `round ${i}`).toEqual(['KEY_LIMIT_REACHED', 'ok']);
+        expect((await activeKids()).length, `round ${i}`).toBe(2);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+
+  it('a kid that exists already, in any state and on any server, is refused with BAD_REQUEST', async () => {
+    const k1 = await realServer();
+    await realServer('us');
+    const jwk = newPublicJwk();
+    await add(jwk);
+    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'retired', retiredAt: new Date() } }); // one active left, so the limit does not answer first
+    expect(await codeOf(add(jwk))).toBe('BAD_REQUEST'); // same server, active
+    await testDb.serverKey.update({ where: { kid: await kidOf(jwk) }, data: { state: 'retired', retiredAt: new Date() } });
+    expect(await codeOf(add(jwk))).toBe('BAD_REQUEST'); // retired
+    expect(await codeOf(add(jwk, 'us'))).toBe('BAD_REQUEST'); // another server
+    const k1jwk = (await keys())[k1]!.publicJwk as { x: string };
+    expect(await codeOf(add({ ...k1jwk, kty: 'OKP', crv: 'Ed25519' } as never, 'us'))).toBe('BAD_REQUEST');
+  });
+
+  it('checks the key as addServer does: Ed25519 only, no d, canonical x; a second spelling of one key is refused', async () => {
+    await realServer();
+    const good = newPublicJwk();
+    const bad: Array<Record<string, unknown>> = [{ ...good, kty: 'EC' }, { ...good, crv: 'P-256' }, { ...good, d: 'AAAA' }, { kty: 'OKP', crv: 'Ed25519' }, { ...good, x: 'AAAA' }, null as never];
+    for (const jwk of bad) expect(await codeOf(add(jwk as never)), JSON.stringify(jwk)).toBe('BAD_REQUEST');
+    // a second spelling: flip an unused bit of the last base64url character of a 32-byte x
+    const last = good.x.at(-1)!;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const other = alphabet[alphabet.indexOf(last) ^ 1]!;
+    expect(await codeOf(add({ ...good, x: good.x.slice(0, -1) + other }))).toBe('BAD_REQUEST');
+    expect((await activeKids()).length).toBe(1);
+  });
+
+  it('callerKid must still be active and belong to the server: KEY_NOT_ACTIVE', async () => {
+    const k1 = await realServer();
+    await realServer('us');
+    const usKey = (await activeKids('us'))[0]!;
+    expect(await codeOf(add(newPublicJwk(), 'eu', usKey))).toBe('KEY_NOT_ACTIVE');
+    expect(await codeOf(add(newPublicJwk(), 'eu', 'no-such-kid'))).toBe('KEY_NOT_ACTIVE');
+    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'retired', retiredAt: new Date() } });
+    expect(await codeOf(add(newPublicJwk(), 'eu', k1))).toBe('KEY_NOT_ACTIVE');
+  });
+
+  it('a revoked server gets no key (SERVER_REVOKED) and an unknown server none (BAD_REQUEST), with and without callerKid', async () => {
+    const k1 = await realServer();
+    expect(await codeOf(add(newPublicJwk(), 'nope'))).toBe('BAD_REQUEST');
+    await inTx(testDb, (t) => revokeServer(t, 'eu'));
+    expect(await codeOf(add())).toBe('SERVER_REVOKED');
+    expect(await codeOf(add(newPublicJwk(), 'eu', k1))).toBe('SERVER_REVOKED');
+    expect(await activeKids()).toEqual([]);
+  });
+
+  it('only a joined server adds a key: a suspended one gets SERVER_SUSPENDED, a pending one SERVER_NOT_JOINED, and no key is written', async () => {
+    await realServer();
+    for (const [state, code] of [['suspended', 'SERVER_SUSPENDED'], ['pending', 'SERVER_NOT_JOINED']] as const) {
+      await testDb.server.update({ where: { id: 'eu' }, data: { state } });
+      const before = await keys();
+      expect(await codeOf(add()), state).toBe(code);
+      expect(await keys(), state).toEqual(before);
+    }
+    await testDb.server.update({ where: { id: 'eu' }, data: { state: 'joined' } });
+    await add();
+    expect((await activeKids()).length).toBe(2);
+  });
+
+  it('the same key added to two servers at once: one gets it, the other BAD_REQUEST, never an internal error (20 rounds)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        await realServer('eu');
+        await realServer('us');
+        const jwk = newPublicJwk();
+        const results = await Promise.all([
+          resultOf(inTx(a, (t) => addServerKey(t, { serverId: 'eu', publicJwk: jwk }))),
+          resultOf(inTx(b, (t) => addServerKey(t, { serverId: 'us', publicJwk: jwk }))),
+        ]);
+        expect(results.sort(), `round ${i}`).toEqual(['BAD_REQUEST', 'ok']);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+
+  it('a revoke and an add in parallel leave no active key (20 rounds, both orders)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        await realServer();
+        const rev = inTx(a, (t) => revokeServer(t, 'eu'));
+        const addP = resultOf(inTx(b, (t) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() })));
+        const [, added] = await Promise.all([rev, addP]);
+        expect(['ok', 'SERVER_REVOKED'], `round ${i}: the add answered ${added}`).toContain(added);
+        expect(await activeKids(), `round ${i}`).toEqual([]);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+});
+
+describe('retireServerKey', () => {
+  it('retiring the last active key is refused with LAST_ACTIVE_KEY', async () => {
+    const k1 = await realServer();
+    expect(await codeOf(inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1 })))).toBe('LAST_ACTIVE_KEY');
+    expect((await keys())[k1]!.state).toBe('active');
+  });
+
+  it('a retired key keeps its row and gets retired_at', async () => {
+    const k1 = await realServer();
+    await add();
+    await inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1 }));
+    const row = (await keys())[k1]!;
+    expect(row.state).toBe('retired');
+    expect(row.retiredAt).toBeInstanceOf(Date);
+    expect(row.revokedAt).toBeNull();
+  });
+
+  it('a key of another server, an unknown key and a key that is not active are refused with BAD_REQUEST', async () => {
+    const k1 = await realServer();
+    await realServer('us');
+    await add();
+    const usKey = (await activeKids('us'))[0]!;
+    expect(await codeOf(inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: usKey })))).toBe('BAD_REQUEST');
+    expect(await codeOf(inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: 'nope' })))).toBe('BAD_REQUEST');
+    await inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1 }));
+    expect(await codeOf(inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1 })))).toBe('BAD_REQUEST');
+    expect((await keys('us'))[usKey]!.state).toBe('active');
+  });
+
+  it('callerKid must still be active: KEY_NOT_ACTIVE', async () => {
+    const k1 = await realServer();
+    const k2 = await add();
+    await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'revoked', revokedAt: new Date() } });
+    expect(await codeOf(inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1, callerKid: k2 })))).toBe('KEY_NOT_ACTIVE');
+  });
+});
+
+describe('replaceServerKeys (the operator)', () => {
+  const replace = (over: Partial<{ newPublicJwk: unknown; revoke: string[]; retire: string[]; serverId: string }> = {}, db: PrismaClient = testDb) =>
+    inTx(db, (t) => replaceServerKeys(t, { serverId: 'eu', newPublicJwk: newPublicJwk(), revoke: [], retire: [], ...over } as never));
+
+  /** K1 is the real key, the thief added T and retired K1. */
+  async function stolen(): Promise<{ k1: string; t: string }> {
+    const k1 = await realServer();
+    const t = await add();
+    await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: k1, callerKid: t }));
+    return { k1, t };
+  }
+
+  it('stolen key: K2 is active, T and K1 are revoked, the server stays joined', async () => {
+    const { k1, t } = await stolen();
+    const k2 = newPublicJwk();
+    const out = await replace({ newPublicJwk: k2, revoke: [t, k1] });
+    expect(out.kid).toBe(await kidOf(k2));
+    const all = await keys();
+    expect([all[out.kid]!.state, all[t]!.state, all[k1]!.state]).toEqual(['active', 'revoked', 'revoked']);
+    expect(all[t]!.revokedAt).toBeInstanceOf(Date);
+    expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).state).toBe('joined');
+  });
+
+  it('a plain lockout: the same with retire: [T] leaves T retired', async () => {
+    const { k1, t } = await stolen();
+    const out = await replace({ revoke: [k1], retire: [t] });
+    const all = await keys();
+    expect(all[t]!.state).toBe('retired');
+    expect(all[k1]!.state).toBe('revoked');
+    expect(all[out.kid]!.state).toBe('active');
+  });
+
+  it('returns every kid still active after it ran, so a thief second key shows', async () => {
+    const k1 = await realServer();
+    const t = await add(); // thief's first key, two active
+    await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: k1, callerKid: t }));
+    const t2 = await add(newPublicJwk(), 'eu', t); // thief's second key
+    const out = await replace({ revoke: [t, k1] });
+    expect(out.active.slice().sort()).toEqual([out.kid, t2].sort());
+    expect((await activeKids()).sort()).toEqual([out.kid, t2].sort());
+  });
+
+  it('is one transaction: a refusal after the revoke and the insert has run puts every earlier change back', async () => {
+    // K1 and T are active, K3 is retired. Revoking K3 and adding a key makes three active keys, which `key-limit` refuses LAST,
+    // after the revoke update and the insert ran: the rollback must undo both.
+    const k1 = await realServer();
+    const t = await add();
+    const k3 = newPublicJwk();
+    const k3kid = await kidOf(k3);
+    await testDb.serverKey.create({ data: { kid: k3kid, serverId: 'eu', publicJwk: { kty: 'OKP', crv: 'Ed25519', x: k3.x }, state: 'retired', retiredAt: new Date() } });
+    const before = await keys();
+    expect(Object.keys(before).sort()).toEqual([k1, t, k3kid].sort());
+    expect(await codeOf(replace({ revoke: [k3kid] }))).toBe('key-limit');
+    expect(await keys()).toEqual(before);
+    expect((await keys())[k3kid]!.state).toBe('retired');
+    expect(await activeKids()).toEqual([k1, t].sort());
+  });
+
+  it('a kid that does not belong to the server is refused with key-unknown and nothing changes', async () => {
+    const { t } = await stolen();
+    await realServer('us');
+    const usKey = (await activeKids('us'))[0]!;
+    const before = await keys();
+    expect(await codeOf(replace({ revoke: [t, usKey] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ retire: ['nope'] }))).toBe('key-unknown');
+    expect(await keys()).toEqual(before);
+    expect((await keys('us'))[usKey]!.state).toBe('active');
+  });
+
+  it('a kid in both revoke and retire is refused with key-unknown; a retire key that is not active with key-not-active', async () => {
+    const { k1, t } = await stolen();
+    expect(await codeOf(replace({ revoke: [t], retire: [t] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ revoke: [t], retire: [k1] }))).toBe('key-not-active'); // K1 is retired already
+    expect((await activeKids()).length).toBe(1);
+  });
+
+  it('keeps the first revoked_at when a revoked key is named again', async () => {
+    const { k1, t } = await stolen();
+    const first = new Date('2026-01-01T00:00:00Z');
+    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'revoked', revokedAt: first } });
+    await replace({ revoke: [k1, t] });
+    expect((await keys())[k1]!.revokedAt).toEqual(first);
+  });
+
+  it('refuses a result of more than two active keys: key-limit', async () => {
+    const k1 = await realServer();
+    await add();
+    expect(await codeOf(replace({ revoke: [], retire: [] }))).toBe('key-limit');
+    expect((await activeKids()).length).toBe(2);
+    expect((await keys())[k1]!.state).toBe('active');
+  });
+
+  it('checks the new key as addServer does: key-invalid, key-known', async () => {
+    const k1 = await realServer();
+    expect(await codeOf(replace({ newPublicJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AAAA' } }))).toBe('key-invalid');
+    expect(await codeOf(replace({ newPublicJwk: { ...newPublicJwk(), d: 'AAAA' } }))).toBe('key-invalid');
+    const own = (await keys())[k1]!.publicJwk as { x: string };
+    expect(await codeOf(replace({ newPublicJwk: { kty: 'OKP', crv: 'Ed25519', x: own.x } }))).toBe('key-known');
+  });
+
+  it('a revoked server gets no key: server-revoked; an unknown one server-unknown', async () => {
+    await realServer();
+    expect(await codeOf(replace({ serverId: 'nope' }))).toBe('server-unknown');
+    await inTx(testDb, (t) => revokeServer(t, 'eu'));
+    expect(await codeOf(replace())).toBe('server-revoked');
+    expect(await activeKids()).toEqual([]);
+  });
+
+  it('the same new key replaced into two servers at once: one gets it, the other key-known, never an internal error (20 rounds)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        await realServer('eu');
+        await realServer('us');
+        const jwk = newPublicJwk();
+        const results = await Promise.all([resultOf(replace({ newPublicJwk: jwk, serverId: 'eu' }, a)), resultOf(replace({ newPublicJwk: jwk, serverId: 'us' }, b))]);
+        expect(results.sort(), `round ${i}`).toEqual(['key-known', 'ok']);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+
+  it('a replace after a revoke, and the two in parallel, leave no active key (20 rounds, both orders)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        await realServer();
+        const rev = inTx(a, (t) => revokeServer(t, 'eu'));
+        const rep = resultOf(replace({}, b));
+        const [, replaced] = await Promise.all([rev, rep]);
+        expect(['ok', 'server-revoked'], `round ${i}: the replace answered ${replaced}`).toContain(replaced);
+        expect(await activeKids(), `round ${i}`).toEqual([]);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+
+  it('a retire signed with the stolen key at the same moment cannot remove the new key (20 rounds, both orders)', async () => {
+    const a = newClient();
+    const b = newClient();
+    try {
+      for (let i = 0; i < 20; i++) {
+        await resetDb();
+        const k1 = await realServer();
+        const t = await add();
+        await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: k1, callerKid: t }));
+        const k2 = newPublicJwk();
+        const k2kid = await kidOf(k2);
+        const startRep = () => replace({ newPublicJwk: k2, revoke: [t, k1] }, a);
+        const startRet = () => resultOf(inTx(b, (tx) => retireServerKey(tx, { serverId: 'eu', kid: k2kid, callerKid: t })));
+        let retCode = '';
+        if (i % 2) {
+          const rep = startRep();
+          const ret = startRet();
+          [, retCode] = (await Promise.all([rep, ret])) as [unknown, string];
+        } else {
+          const ret = startRet();
+          const rep = startRep();
+          [retCode] = (await Promise.all([ret, rep])) as [string, unknown];
+        }
+        expect((await keys())[k2kid]!.state, `round ${i}`).toBe('active');
+        expect(['BAD_REQUEST', 'KEY_NOT_ACTIVE'], `round ${i}: ${retCode}`).toContain(retCode);
+      }
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+});
+
+describe('revokeServerKey (the operator)', () => {
+  const revokeKey = (kid: string, serverId = 'eu') => inTx(testDb, (t) => revokeServerKey(t, { serverId, kid }));
+
+  it('revokes one key and leaves the other active', async () => {
+    const k1 = await realServer();
+    const k2 = await add();
+    await revokeKey(k2);
+    const all = await keys();
+    expect([all[k1]!.state, all[k2]!.state]).toEqual(['active', 'revoked']);
+    expect(all[k2]!.revokedAt).toBeInstanceOf(Date);
+  });
+
+  it('the last active key cannot be revoked: last-active-key', async () => {
+    const k1 = await realServer();
+    expect(await codeOf(revokeKey(k1))).toBe('last-active-key');
+    expect((await keys())[k1]!.state).toBe('active');
+  });
+
+  it('a retired key can be revoked, even when it is the only other key', async () => {
+    const k1 = await realServer();
+    await add();
+    await inTx(testDb, (t) => retireServerKey(t, { serverId: 'eu', kid: k1 }));
+    await revokeKey(k1);
+    expect((await keys())[k1]!.state).toBe('revoked');
+  });
+
+  it('an already revoked key keeps its first revoked_at', async () => {
+    await realServer();
+    const k2 = await add();
+    const first = new Date('2026-01-01T00:00:00Z');
+    await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'revoked', revokedAt: first } });
+    await revokeKey(k2);
+    expect((await keys())[k2]!.revokedAt).toEqual(first);
+  });
+
+  it('a key of another server or an unknown key is refused with key-unknown; an unknown server with server-unknown', async () => {
+    await realServer();
+    await realServer('us');
+    const usKey = (await activeKids('us'))[0]!;
+    expect(await codeOf(revokeKey(usKey))).toBe('key-unknown');
+    expect(await codeOf(revokeKey('nope'))).toBe('key-unknown');
+    expect(await codeOf(revokeKey('nope', 'zz'))).toBe('server-unknown');
+    expect((await keys('us'))[usKey]!.state).toBe('active');
+  });
+});

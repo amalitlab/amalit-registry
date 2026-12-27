@@ -29,6 +29,16 @@ async function refusedWith(p: Promise<unknown>, code: string): Promise<void> {
 }
 
 describe('addRegistryKey', () => {
+  it('two first keys added at once give one current and one verify_only, never an error (#36 item 2c)', async () => {
+    for (let round = 0; round < 8; round++) {
+      await resetDb();
+      const [a, b] = [await newSigner(), await newSigner()];
+      const results = await Promise.all([a, b].map((k) => addRegistryKey(testDb, { publicJwk: k.publicJwk, actor: ACTOR })));
+      expect(results.map((r) => r.state).sort(), `round ${round}`).toEqual(['current', 'verify_only']);
+      expect(Object.values(await states()).sort()).toEqual(['current', 'verify_only']);
+    }
+  });
+
   it('the first key added is current', async () => {
     const a = await newSigner();
     expect(await addRegistryKey(testDb, { publicJwk: a.publicJwk, actor: ACTOR })).toEqual({ kid: a.kid, state: 'current' });

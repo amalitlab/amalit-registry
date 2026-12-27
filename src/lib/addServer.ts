@@ -6,7 +6,7 @@
 import { calculateJwkThumbprint } from 'jose';
 import { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
-import { checkUrl } from './serverInput.js';
+import { normaliseBaseUrl, normalisePushUrl } from './serverInput.js';
 
 export interface AddServerInput {
   id: string;
@@ -27,7 +27,7 @@ const CODE = /^[a-z0-9]{2,8}$/;
  * bytes: decode, check the length, re-encode and compare. Another spelling of the same bytes (an unused bit set) would give
  * another thumbprint and so slip past `key-known`. Returns the member set the thumbprint covers.
  */
-function publicKeyOf(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } {
+export function publicKeyOf(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } {
   if (typeof jwk !== 'object' || jwk === null || Array.isArray(jwk)) throw new OperatorError('key-invalid');
   const k = jwk as Record<string, unknown>;
   if (k.kty !== 'OKP' || k.crv !== 'Ed25519' || typeof k.x !== 'string' || 'd' in k) throw new OperatorError('key-invalid');
@@ -40,12 +40,12 @@ export async function addServer(tx: Prisma.TransactionClient, input: AddServerIn
   if (!ID.test(input.id)) throw new OperatorError('id-invalid');
   if (!CODE.test(input.prefixCode)) throw new OperatorError('prefix-invalid');
   const key = publicKeyOf(input.publicJwk);
-  checkUrl(input.baseUrl);
-  if (input.pushUrl) checkUrl(input.pushUrl);
+  const baseUrl = normaliseBaseUrl(input.baseUrl);
+  const pushUrl = input.pushUrl ? normalisePushUrl(input.pushUrl) : null;
   const kid = await calculateJwkThumbprint(key);
   const handlePrefix = `tmp-${input.prefixCode}-`;
 
-  if ((await tx.server.count({ where: { OR: [{ id: input.id }, { baseUrl: input.baseUrl }] } })) > 0) throw new OperatorError('server-exists');
+  if ((await tx.server.count({ where: { OR: [{ id: input.id }, { baseUrl }] } })) > 0) throw new OperatorError('server-exists');
   if ((await tx.server.count({ where: { handlePrefix } })) > 0) throw new OperatorError('prefix-taken');
   if ((await tx.serverKey.count({ where: { kid } })) > 0) throw new OperatorError('key-known');
 
@@ -54,10 +54,10 @@ export async function addServer(tx: Prisma.TransactionClient, input: AddServerIn
       data: {
         id: input.id,
         displayName: input.displayName,
-        baseUrl: input.baseUrl,
+        baseUrl,
         region: input.region,
         handlePrefix,
-        pushUrl: input.pushUrl ?? null,
+        pushUrl,
         note: input.note ?? null,
       },
     });
