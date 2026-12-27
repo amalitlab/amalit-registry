@@ -10,6 +10,7 @@ const ed = { kty: 'OKP', crv: 'Ed25519', x: X };
 const rk = publicOf(newP256Jwk()) as object;
 
 interface Row { server_id: string; base_url: string; server_state: string; handle_prefix: string; kid: string | null; public_jwk: unknown; key_state: string | null }
+let n = 0; // the damaged-row log keeps one line a day per id, across tests of this file: every test uses ids of its own
 const row = (over: Partial<Row>): Row => ({ server_id: 'a', base_url: 'https://a.example.test', server_state: 'joined', handle_prefix: 'tmp-aa-', kid: 'ka', public_jwk: ed, key_state: 'active', ...over });
 
 /** A client whose two queries (servers with keys, then registry keys) answer these rows. */
@@ -36,7 +37,8 @@ describe('readDirectory: states the registry does not know', () => {
   });
 
   it.each(['pending', 'frozen', ''])('a server of state %j is left out, with its keys, and noted', async (state) => {
-    const { d, lines } = await read(stub([row({ server_state: state }), row({ server_id: 'b', kid: 'kb' })], []));
+    const id = `bad-${n++}`;
+    const { d, lines } = await read(stub([row({ server_id: id, server_state: state, kid: `${id}-k1` }), row({ server_id: id, server_state: state, kid: `${id}-k2` }), row({ server_id: 'b', kid: 'kb' })], []));
     expect(d.servers.map((s) => s.id)).toEqual(['b']);
     expect(lines).toBe(1);
   });
