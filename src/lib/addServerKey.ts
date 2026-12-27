@@ -5,7 +5,10 @@
  * operations stay open to a suspended or pending server on purpose: `replaceServerKeys` and `revokeServerKey` are the operator's
  * remedies, and `retireServerKey` only takes a key out of use. `callerKid`, if given, must still be an
  * `active` key of this server (`KEY_NOT_ACTIVE`); the JWK is checked as `addServer` checks it (`BAD_REQUEST`); two `active` keys
- * already: `KEY_LIMIT_REACHED`; a `kid` that exists in any state, for any server: `BAD_REQUEST`.
+ * already: `KEY_LIMIT_REACHED`; a `kid` that exists in any state, for any server: `BAD_REQUEST`. `maxPerDay`, if given, bounds how many keys
+ * the server may have created in the last 24 hours (by `created_at`, the database's clock, whoever added them): at the ceiling,
+ * `RATE_LIMITED`. It is counted under the server's lock from the stored rows, so a restart or another host changes nothing, and a
+ * refused call creates no row and so uses no place. A retired key stays in the directory for good, which is why adding is bounded.
  */
 import { calculateJwkThumbprint } from 'jose';
 import { Prisma } from '../generated/prisma/index.js';
@@ -18,6 +21,7 @@ export interface AddServerKeyInput {
   serverId: string;
   publicJwk: unknown;
   callerKid?: string;
+  maxPerDay?: number;
 }
 
 /** `addServer`'s check, with a registry code instead of an operator word. */
@@ -42,6 +46,10 @@ export async function addServerKey(tx: Prisma.TransactionClient, input: AddServe
   if (active.length >= 2) throw new RegistryError('KEY_LIMIT_REACHED');
   const kid = await calculateJwkThumbprint(key);
   if ((await tx.serverKey.count({ where: { kid } })) > 0) throw new RegistryError('BAD_REQUEST');
+  if (input.maxPerDay !== undefined) {
+    const [{ n }] = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM server_keys WHERE server_id = ${input.serverId} AND created_at > now() - interval '24 hours'`;
+    if (Number(n) >= input.maxPerDay) throw new RegistryError('RATE_LIMITED');
+  }
   // The server row's lock serialises one server only: the same key added to two servers at once passes both checks above and the
   // second insert meets the unique index on `kid`. That is the answer `key-known` gives, not an internal error.
   try {

@@ -265,7 +265,11 @@ describe('POST /v1/server/keys and /v1/server/keys/retire (R13)', () => {
     expectNoMarkers(captured, [String(k2.publicJwk.x), 'CANARY-NOT-A-KEY-9f3a', k2.server.kid, k1.kid]);
   });
 
-  it('a daily limit on added keys: a call over it answers RATE_LIMITED with Retry-After 86400', async () => {
+  const olderThanADay = (...kids: string[]) =>
+    testDb.$executeRaw`UPDATE server_keys SET created_at = now() - interval '25 hours' WHERE kid = ANY(${kids})`;
+
+  it('a daily limit on the keys created for a server: a call over it answers RATE_LIMITED with Retry-After 86400', async () => {
+    await olderThanADay(k1.kid); // the seeded key is not today's
     const limited = testApp({ env: { LIMIT_KEYS_PER_DAY: '2' }, routes: sampleRoutes });
     const k2 = await newKey();
     expect((await add(k2.publicJwk, k1, limited)).status).toBe(200);
@@ -273,23 +277,53 @@ describe('POST /v1/server/keys and /v1/server/keys/retire (R13)', () => {
     const k3 = await newKey();
     expect((await add(k3.publicJwk, k2.server, limited)).status).toBe(200);
     expect((await retire(k2.server.kid, k3.server, limited)).status).toBe(204);
-    const over = await add((await newKey()).publicJwk, k3.server, limited);
+    const k4 = await newKey();
+    const over = await add(k4.publicJwk, k3.server, limited);
     expect(codeOf(over)).toBe('RATE_LIMITED');
     expect(over.headers.get('retry-after')).toBe('86400');
-    // The limit is on adding: a retire is still allowed, and so is any other signed call.
-    expect(await echo(k3.server)).toBeNull();
-    const k4 = await newKey();
-    expect(codeOf(await add(k4.publicJwk, k3.server, limited))).toBe('RATE_LIMITED');
     expect((await statesOf())[k4.server.kid]).toBeUndefined();
+    // The limit is on adding: a retire and any other signed call still work.
+    expect(await echo(k3.server)).toBeNull();
+    // A restart (a new app, a new host) does not clear it: it is counted from the stored keys.
+    const restarted = testApp({ env: { LIMIT_KEYS_PER_DAY: '2' }, routes: sampleRoutes });
+    expect(codeOf(await add(k4.publicJwk, k3.server, restarted))).toBe('RATE_LIMITED');
+    // 23 hours old still counts; the day moves on only once they are older than 24 hours.
+    await testDb.$executeRaw`UPDATE server_keys SET created_at = now() - interval '23 hours' WHERE kid = ANY(${[k2.server.kid, k3.server.kid]})`;
+    expect(codeOf(await add(k4.publicJwk, k3.server, restarted))).toBe('RATE_LIMITED');
+    // The day moves on: once those keys are older than 24 hours the server may add again.
+    await olderThanADay(k2.server.kid, k3.server.kid);
+    expect((await add(k4.publicJwk, k3.server, restarted)).status).toBe(200);
   });
 
-  it('only a key that was added counts against the day: a refused call gives its place back', async () => {
+  it('the limit is per server: one server over it does not stop another', async () => {
+    await olderThanADay(k1.kid);
+    const us = await seedSigningServer('us');
+    await olderThanADay(us.kid);
     const limited = testApp({ env: { LIMIT_KEYS_PER_DAY: '1' }, routes: sampleRoutes });
+    const ka = await newKey();
+    expect((await add(ka.publicJwk, k1, limited)).status).toBe(200);
+    expect((await retire(k1.kid, ka.server, limited)).status).toBe(204);
+    expect(codeOf(await add((await newKey()).publicJwk, ka.server, limited))).toBe('RATE_LIMITED');
+    expect((await add((await newKey('us')).publicJwk, us, limited)).status).toBe(200);
+  });
+
+  it('a refused call uses no place: a bad body and KEY_LIMIT_REACHED leave the day as it was', async () => {
+    await olderThanADay(k1.kid);
+    const limited = testApp({ env: { LIMIT_KEYS_PER_DAY: '2' }, routes: sampleRoutes });
     expect(codeOf(await add({ kty: 'EC' }, k1, limited))).toBe('BAD_REQUEST');
-    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'bad' }, k1, limited))).toBe('BAD_REQUEST');
     const k2 = await newKey();
     expect((await add(k2.publicJwk, k1, limited)).status).toBe(200);
-    // At the key limit now (two active): refused with KEY_LIMIT_REACHED, not RATE_LIMITED, and it is not counted.
-    expect(codeOf(await add((await newKey()).publicJwk, k1, limited))).toBe('RATE_LIMITED');
+    // Two keys are active: the key limit answers, not the day's.
+    expect(codeOf(await add((await newKey()).publicJwk, k1, limited))).toBe('KEY_LIMIT_REACHED');
+    expect((await retire(k1.kid, k2.server, limited)).status).toBe(204);
+    const k3 = await newKey();
+    expect((await add(k3.publicJwk, k2.server, limited)).status).toBe(200);
+    expect(await retire(k2.server.kid, k3.server, limited).then((a) => a.status)).toBe(204);
+    expect(codeOf(await add((await newKey()).publicJwk, k3.server, limited))).toBe('RATE_LIMITED');
+  });
+
+  it('an x of another length is BAD_REQUEST before anything is looked up', async () => {
+    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(44) }))).toBe('BAD_REQUEST');
+    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(100_000) }))).toBe('BAD_REQUEST');
   });
 });
