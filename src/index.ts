@@ -12,7 +12,7 @@ import { loadConfigOrExit } from './config.js';
 import { counterCleanupJob } from './jobs/counterCleanup.js';
 import { counterFlushJob } from './jobs/counterFlush.js';
 import { prefixLengthJob } from './jobs/prefixLength.js';
-import { startPush } from './jobs/push.js';
+import { startPushIfAllowed } from './jobs/push.js';
 import { startRestoreHold } from './lib/restoreHost.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
@@ -101,11 +101,11 @@ async function boot(): Promise<void> {
     nodeEnv: config.nodeEnv,
     databaseUrl: config.databaseUrl,
   });
-  // The push (R8b): on one host at a time, by its own session lock. Not in tests: they start it themselves.
+  // The push (R8b): on one host at a time, by its own session lock. Not in tests (they start it themselves), and not in the restore state (R12a).
   const push =
     config.nodeEnv === 'test'
       ? null
-      : startPush({
+      : startPushIfAllowed(config, {
           db,
           tokens: new ChangeTokens({ db, signer, issuer: config.publicUrl }),
           databaseUrl: config.databaseUrl,
