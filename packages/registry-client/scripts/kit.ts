@@ -74,3 +74,11 @@ export async function testReceipt(keys: KeysFile, over: Record<string, unknown> 
   return sign(keys.registry.current, 'ES256', { typ: 'amalit-receipt+jwt' }, { v: 1, iss: TEST_REGISTRY, name: 'holger', kind: 'user', sub: TEST_SUB, holder: { server: 'a', kid: keys.servers.a!.active!.kid }, ...over });
 }
 export const privateKeyOf = async (key: KeyEntry): Promise<import('node:crypto').webcrypto.CryptoKey> => (await importJWK(key.privateJwk, 'EdDSA')) as import('node:crypto').webcrypto.CryptoKey;
+
+/** What a verifying server in the tests accepts: Google, GitHub and email, and Apple for one developer team. */
+export const TEST_ACCEPTS = { google: true, github: true, email: true, appleTeam: 'TEAM123456' } as const;
+/** The proof the person picked at the issuing server, in the tests: an email address that must never appear in a token. */
+export const TEST_PROOF = { m: 'email', value: 'canary-person@example.test' } as const;
+
+/** A `bind` claim of the right shape, for tests that build a link by hand and are not about check 8. */
+export const TEST_BIND_SHAPE = { m: 'google', d: 'x'.repeat(43) } as const;

@@ -1,7 +1,7 @@
 {
   "name": "change-bad-unknown-kid",
   "description": "A change whose `kid` is in no key at all: `unknownKid`, so a server fetches the directory once and tries again.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.RaFeEJmNfnNslvIqMXrqWkTTAjjyNrMsvwuplMaPLQ5aMCqGoSvzX742mOUkuzr6H7tYnmVrUJN5NWYDECEdtQ",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.PYudodt04XsQdcn2MXUjQ1_BHVXaUA5_WGsJWSvFOPEPtwcO_zSovj1rlVMv37zZksafKlohuPLJPWQILkocew",
   "expect": {
     "code": "CHANGE_INVALID",
     "unknownKid": true

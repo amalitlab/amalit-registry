@@ -26,7 +26,7 @@ const REQUIRED = [
   'bad-1-hop-as-link', 'bad-1-link-signed-es256', 'bad-3-receipt-signed-eddsa', 'bad-3-receipt-org',
   'good-directory-60-seconds-old', 'good-iat-59-seconds-ahead',
   'change-good-suspended', 'change-good-noop', 'change-bad-wrong-typ', 'change-bad-signed-eddsa', 'change-bad-revoked-key', 'change-bad-reissue-only-key', 'change-bad-unknown-kid',
-  'change-noop-at-cursor', 'change-bad-high-s', 'bad-5-middle-hop-other-sub', 'bad-5-middle-hop-other-receipt-hash', 'bad-5-middle-hop-bad-signature', 'bad-5-middle-hop-revoked-key', 'bad-5-last-hop-other-sub', 'bad-5-last-hop-other-receipt-hash', 'bad-5-last-hop-bad-signature', 'bad-5-last-hop-revoked-key', 'change-noop-plus-one-cursor', 'change-bad-non-canonical-signature', 'bad-1-non-canonical-signature', 'bad-4-last-hop-other-audience', 'bad-4-hop-non-canonical-signature', 'bad-5-all-hops-other-receipt-hash', 'good-chain-repeats-a-server',
+  'change-noop-at-cursor', 'change-bad-high-s', 'bad-5-middle-hop-other-sub', 'bad-5-middle-hop-other-receipt-hash', 'bad-5-middle-hop-bad-signature', 'bad-5-middle-hop-revoked-key', 'bad-5-last-hop-other-sub', 'good-bind-google', 'good-bind-github', 'good-bind-apple', 'bad-7-id-blocked-and-bad-bind', 'bad-8-missing-bind', 'bad-8-two-entries', 'bad-8-unknown-method', 'bad-8-digest-too-short', 'bad-8-extra-member', 'bad-8-team-on-google', 'bad-8-apple-no-team', 'bad-8-digest-too-long', 'bad-8-team-too-long', 'bad-8-apple-empty-team', 'bad-8-apple-other-team', 'bad-8-apple-not-accepted', 'bad-8-method-not-accepted', 'bad-5-last-hop-other-receipt-hash', 'bad-5-last-hop-bad-signature', 'bad-5-last-hop-revoked-key', 'change-noop-plus-one-cursor', 'change-bad-non-canonical-signature', 'bad-1-non-canonical-signature', 'bad-4-last-hop-other-audience', 'bad-4-hop-non-canonical-signature', 'bad-5-all-hops-other-receipt-hash', 'good-chain-repeats-a-server',
   'change-seq-below-cursor', 'change-seq-at-cursor', 'change-seq-plus-one-cursor', 'change-seq-above-cursor',
 ];
 
@@ -47,6 +47,7 @@ describe('every vector gives its expected result', () => {
       verifyLink(v.token, {
         self: v.self,
         registry: v.registry,
+        accepts: v.accepts,
         directory: v.directory,
         directoryFetchedAt: new Date(v.directoryFetchedAt),
         now: new Date(v.now),
@@ -77,7 +78,7 @@ describe('the vector list is complete', () => {
 
   it('each of checks 1 to 7 has a vector that fails at it, and the stale copy has its own', () => {
     const checks = new Set(LINKS.map((v) => (typeof v.expect === 'object' && v.expect.check) || 0));
-    for (const c of [1, 2, 3, 4, 5, 6, 7]) expect(checks.has(c), `check ${c}`).toBe(true);
+    for (const c of [1, 2, 3, 4, 5, 6, 7, 8]) expect(checks.has(c), `check ${c}`).toBe(true);
     expect(LINKS.some((v) => typeof v.expect === 'object' && v.expect.code === 'COPIES_STALE')).toBe(true);
   });
 });

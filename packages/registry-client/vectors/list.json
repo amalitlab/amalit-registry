@@ -431,6 +431,133 @@
     }
   },
   {
+    "name": "bad-7-id-blocked-and-bad-bind",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 7
+    }
+  },
+  {
+    "name": "good-bind-google",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-bind-github",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "good-bind-apple",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
+    "name": "bad-8-missing-bind",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-two-entries",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-unknown-method",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-digest-too-short",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-extra-member",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-team-on-google",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-digest-too-long",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-team-too-long",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-apple-empty-team",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-apple-no-team",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-apple-other-team",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-apple-not-accepted",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-method-not-accepted",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
     "name": "bad-7-id-blocked",
     "kind": "link",
     "expect": {

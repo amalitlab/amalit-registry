@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeClaimsSchema, hopClaimsSchema, linkClaimsSchema, receiptClaimsSchema } from './index.js';
+import { changeClaimsSchema, bindClaimSchema, hopClaimsSchema, linkClaimsSchema, receiptClaimsSchema } from './index.js';
 
 const ID = '0123456789abcdef0123456789abcdef';
 const KID = 'NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs';
@@ -24,7 +24,8 @@ describe('the claim schemas', () => {
       const { v: _v, ...without } = ok as Record<string, unknown>;
       expect(schema.safeParse(without).success, 'missing').toBe(false);
     }
-    expect(linkClaimsSchema.safeParse({ ...LINK, bind: { m: 'google', d: 'x' } }).success, 'the bind claim waits for QAIK').toBe(false);
+    // The bind claim is read at check 8, so a link with any `bind` (or none) parses here; its own schema is below.
+    expect(linkClaimsSchema.safeParse({ ...LINK, bind: { m: 'google', d: 'x' } }).success).toBe(true);
   });
 
   it('a hop is not a link, and the reverse', () => {
@@ -39,5 +40,15 @@ describe('the claim schemas', () => {
     for (const bad of [{ iss: 'A' }, { aud: '' }, { sub: 'x' }, { rcpt: 'short' }, { iat: -1 }, { iat: 1.5 }]) {
       expect(hopClaimsSchema.safeParse({ ...HOP, ...bad }).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+describe('bindClaimSchema', () => {
+  const D = 'x'.repeat(43);
+  it('one entry: m, a 43 character digest, and team for apple only', () => {
+    for (const ok of [{ m: 'google', d: D }, { m: 'github', d: D }, { m: 'email', d: D }, { m: 'apple', d: D, team: 'TEAM123456' }]) expect(bindClaimSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
+    expect(bindClaimSchema.safeParse({ m: 'apple', d: D, team: 'T'.repeat(64) }).success, 'team of 64').toBe(true);
+    for (const bad of [{ m: 'apple', d: D, team: 'T'.repeat(65) }, { m: 'apple', d: D, team: '' }, { m: 'google', d: `${D}x` }, { m: 'apple', d: D }, { m: 'google', d: D, team: 'T' }, { m: 'x', d: D }, { m: 'google', d: 'short' }, { m: 'google' }, { m: 'google', d: D, extra: 1 }, [{ m: 'google', d: D }], null, 'google'])
+      expect(bindClaimSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 });
