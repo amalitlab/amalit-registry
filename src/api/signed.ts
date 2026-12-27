@@ -12,6 +12,7 @@ import type { PrismaClient } from '../generated/prisma/index.js';
 import { authenticateServer } from '../lib/authenticateServer.js';
 import type { Clock } from '../lib/dbClock.js';
 import { RegistryError } from '../lib/errors.js';
+import { sendError } from './respond.js';
 import { refuseRateLimited, type RateLimits } from '../lib/rateLimits.js';
 
 declare module 'http' {
@@ -59,7 +60,18 @@ export function makeRequireServer(deps: { config: Config; db: PrismaClient; limi
     })().catch((err: unknown) => err);
     void outcome.then((err) => (err === undefined ? next() : next(err)));
   };
-  return (routeLimit) => chain([authenticate, deps.limits.signed, ...(routeLimit ? [routeLimit] : [])]);
+  // The restore state (R12a, amalit-registry#118): the registry is closed to servers while the operator puts names and identity numbers
+  // back. `POST /v1/names/check` still goes through the whole chain (a joined server may ask); every other signed route answers 503
+  // before anything is read, so no claim, suspension or key change can race the put-back. The gate is here because every signed
+  // route, the test routes too, is built by this function; a path that is no route never reaches it and stays 404.
+  return (routeLimit) => {
+    const open = chain([authenticate, deps.limits.signed, ...(routeLimit ? [routeLimit] : [])]);
+    if (!deps.config.restoreState) return open;
+    return (req, res, next) => {
+      if (req.method === 'POST' && req.path === '/v1/names/check') return open(req, res, next);
+      sendError(res, 'INTERNAL', 503);
+    };
+  };
 }
 
 /** Runs `handlers` in turn as one middleware: the first that answers, or passes an error, ends it. */

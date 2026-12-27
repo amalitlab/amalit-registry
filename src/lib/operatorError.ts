@@ -31,6 +31,10 @@ export const OPERATOR_REASONS = [
   'last-active-key',
   'suspension-not-open',
   'block-not-found',
+  // R12a (amalit-registry#118): the put-back scripts
+  'name-not-free',
+  'identity-exists',
+  'not-in-restore-state',
   // R5a (amalit-registry#8): the reserved words
   'name-invalid',
   'name-claimed',

@@ -12,7 +12,8 @@ import { loadConfigOrExit } from './config.js';
 import { counterCleanupJob } from './jobs/counterCleanup.js';
 import { counterFlushJob } from './jobs/counterFlush.js';
 import { prefixLengthJob } from './jobs/prefixLength.js';
-import { startPush } from './jobs/push.js';
+import { startPushIfAllowed } from './jobs/push.js';
+import { startRestoreHold } from './lib/restoreHost.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
@@ -88,6 +89,9 @@ async function boot(): Promise<void> {
   // The registry's 1,024 padding ids once (waiting for the other hosts' boots), then this host's pool and its first batch: both before the port opens.
   const identityPool = await startIdentities(db);
   if (stopping) return;
+  // The restore state (R12a): the put-back scripts check that a host holds this lock, so they cannot be fooled by the operator's shell.
+  const restoreHold = await startRestoreHold(config);
+  if (restoreHold) log.info('restore.state');
   const app = buildApp({ config, db, claimCounter, signer, identityPool });
   server = app.listen(config.port, () => {
     const address = server?.address();
@@ -97,11 +101,13 @@ async function boot(): Promise<void> {
     nodeEnv: config.nodeEnv,
     databaseUrl: config.databaseUrl,
   });
-  // The push (R8b): on one host at a time, by its own session lock. Not in tests: they start it themselves.
+  // The push (R8b): on one host at a time, by its own session lock. Not in tests (they start it themselves), and not in the restore state (R12a).
+  // What keeps running in the restore state cannot change or add a name: the sweep only deletes what has expired; the identity pool refills, the
+  // counter flush, the counter cleanup and the prefix length touch no `handles` row (they write identities, counters and the prefix setting).
   const push =
     config.nodeEnv === 'test'
       ? null
-      : startPush({
+      : startPushIfAllowed(config, {
           db,
           tokens: new ChangeTokens({ db, signer, issuer: config.publicUrl }),
           databaseUrl: config.databaseUrl,
@@ -111,7 +117,7 @@ async function boot(): Promise<void> {
           post: (url, tokens) => postChanges(url, tokens, { allowPrivate: config.push.allowPrivateAddresses }),
         });
   const others = jobs;
-  jobs = { stop: async () => void (await Promise.all([push?.stop(), others?.stop()])) };
+  jobs = { stop: async () => void (await Promise.all([push?.stop(), others?.stop(), restoreHold?.release()])) };
 }
 
 void boot();

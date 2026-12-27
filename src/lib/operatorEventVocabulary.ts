@@ -43,6 +43,10 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   // R8a (amalit-registry#13): the target is the identity id (the one kind of row that may hold one); `kind` is the block's, never a reason.
   'identity-block': { targetKind: 'identity', detail: { kind: { kind: 'enum', values: ['suspended', 'deleted'] } } },
   'identity-unblock': { targetKind: 'identity', detail: {} },
+  // R12a (amalit-registry#118): `name-restore` writes no name (the target is the word `active`, the detail counts the names restored and retired in the pass, one event for the whole pass);
+  // `identity-restore` targets the id it put back, as `identity-block` does.
+  'name-restore': { targetKind: 'names', detail: { restored: { kind: 'count' }, retired: { kind: 'count' } } },
+  'identity-restore': { targetKind: 'identity', detail: {} },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.

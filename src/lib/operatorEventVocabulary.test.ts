@@ -11,8 +11,10 @@ describe('the vocabulary of operator events', () => {
   it('holds exactly the actions the scripts write, in ONE style: the action is the script name', () => {
     expect(Object.keys(EVENT_VOCABULARY).sort()).toEqual([
       'identity-block',
+      'identity-restore',
       'identity-unblock',
       'name-reserve',
+      'name-restore',
       'name-unreserve',
       'names-import',
       'push-failing',

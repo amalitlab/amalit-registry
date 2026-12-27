@@ -63,6 +63,16 @@ class Semaphore {
   }
 }
 
+/**
+ * The push does not run in the restore state (R12a, amalit-registry#118, ruled with Victor's spec reading of `cor:urn:010:06`): it sends
+ * to servers, so the registry would not be closed to them, and it would send to a server the restored database calls `joined` whose
+ * revocation was lost. The sweep keeps running (it only deletes what has expired). Returns null in the restore state; a restart without
+ * the setting starts it and every change is delivered from each server's position.
+ */
+export function startPushIfAllowed(config: { restoreState: boolean }, deps: PushDeps): PushHandle | null {
+  return config.restoreState ? null : startPush(deps);
+}
+
 export function startPush(deps: PushDeps): PushHandle {
   const base = deps.backoff?.baseMs ?? BACKOFF_BASE_MS;
   const cap = deps.backoff?.capMs ?? BACKOFF_CAP_MS;
