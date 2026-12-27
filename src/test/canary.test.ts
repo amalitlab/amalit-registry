@@ -262,6 +262,34 @@ describe('the canary', () => {
     expect(JSON.parse(captured.logs.trim())).toMatchObject({ d: { e: { name: 'Error' } }, m: { e: { name: 'Error' } } });
   });
 
+  it('an unreadable top-level fields object writes { fields: "[unserializable]" } and keeps msg (#32 item 1)', async () => {
+    const trap = new Proxy({}, { ownKeys: () => { throw new Error(MARKER); } });
+    const getter = Object.defineProperty({}, 'x', { enumerable: true, get: () => { throw new Error(MARKER); } });
+    const captured = await captureOutput(async () => {
+      log.info(trap, 'top-proxy');
+      log.warn(getter, 'top-getter');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const lines = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines).toEqual([
+      expect.objectContaining({ fields: '[unserializable]', msg: 'top-proxy', level: 'info' }),
+      expect.objectContaining({ fields: '[unserializable]', msg: 'top-getter', level: 'warn' }),
+    ]);
+    for (const line of lines) expect(line).not.toHaveProperty('0');
+  });
+
+  it('a Date, Map, Set or Buffer with its own toJSON is walked (#32 item 2)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    const own = <T extends object>(v: T) => Object.assign(v, { toJSON: () => ({ e: err() }) });
+    const captured = await captureOutput(async () => {
+      log.info({ d: own(new Date(0)), m: own(new Map()), s: own(new Set()), b: own(Buffer.from('x')), plain: new Date(0) }, 'own');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const line = JSON.parse(captured.logs.trim()) as Record<string, unknown>;
+    for (const key of ['d', 'm', 's', 'b']) expect([key, line[key]]).toEqual([key, { e: expect.objectContaining({ name: 'Error' }) }]);
+    expect(line.plain).toBe('1970-01-01T00:00:00.000Z'); // a kept prototype without its own toJSON stays as it was
+  });
+
   it('names the stream and a label, never the marker', () => {
     let message = '';
     try {
