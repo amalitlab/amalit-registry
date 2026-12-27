@@ -17,7 +17,7 @@ export async function call(
   app: Express,
   method: string,
   path: string,
-  init: { headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: RequestCache } = {},
+  init: { headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: 'default' | 'no-cache' } = {},
 ): Promise<Answer> {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

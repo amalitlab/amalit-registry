@@ -16,14 +16,19 @@
  */
 import type { Directory, DirectoryRegistryKeyState, DirectoryServerKeyState, DirectoryServerState } from '@amalit/registry-client';
 import type { PrismaClient } from '../generated/prisma/index.js';
-import { publicKeyOf } from './ed25519Jwk.js';
+import { parsePublicEd25519 } from './ed25519Jwk.js';
 import { createDamagedRowLog } from './damagedRowLog.js';
 import { log } from './log.js';
 import { publicP256Of } from './p256Jwk.js';
 
-const SERVER_STATES: readonly string[] = ['joined', 'suspended', 'revoked'];
-const SERVER_KEY_STATES: readonly string[] = ['active', 'retired', 'revoked'];
-const REGISTRY_KEY_STATES: readonly string[] = ['current', 'verify_only', 'reissue_only', 'revoked'];
+// Each table lists every state of the client's type and no other (`satisfies Record<State, true>`): a state added to the type fails the
+// build here until it is listed, and a guard narrows a database string to the type, so no cast is needed (#82 F2).
+const SERVER_STATES = { joined: true, suspended: true, revoked: true } satisfies Record<DirectoryServerState, true>;
+const SERVER_KEY_STATES = { active: true, retired: true, revoked: true } satisfies Record<DirectoryServerKeyState, true>;
+const REGISTRY_KEY_STATES = { current: true, verify_only: true, reissue_only: true, revoked: true } satisfies Record<DirectoryRegistryKeyState, true>;
+const isServerState = (v: string): v is DirectoryServerState => Object.hasOwn(SERVER_STATES, v);
+const isServerKeyState = (v: string): v is DirectoryServerKeyState => Object.hasOwn(SERVER_KEY_STATES, v);
+const isRegistryKeyState = (v: string): v is DirectoryRegistryKeyState => Object.hasOwn(REGISTRY_KEY_STATES, v);
 
 const noteUnreadable = createDamagedRowLog({
   cap: 1000,
@@ -37,24 +42,21 @@ const noteUnreadable = createDamagedRowLog({
 function publicEd25519Of(value: unknown): { kty: string; crv: string; x: string } | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  try {
-    return publicKeyOf({ kty: v.kty, crv: v.crv, x: v.x });
-  } catch {
-    return null;
-  }
+  return parsePublicEd25519({ kty: v.kty, crv: v.crv, x: v.x });
 }
 
 interface ServerKeyRow {
   server_id: string;
   base_url: string;
-  server_state: DirectoryServerState;
+  server_state: string;
   handle_prefix: string;
   kid: string | null;
   public_jwk: unknown;
-  key_state: DirectoryServerKeyState | null;
+  key_state: string | null;
 }
 
-export async function readDirectory(db: PrismaClient): Promise<Directory> {
+/** The log a damaged row is noted in: server ids and key ids are in separate namespaces of it (`server:`, `key:`). A test passes its own (#82 F4). */
+export async function readDirectory(db: PrismaClient, note: (id: string, now: number) => void = noteUnreadable): Promise<Directory> {
   const [rows, registryRows] = await Promise.all([
     db.$queryRaw<ServerKeyRow[]>`
       SELECT s.id AS server_id, s.base_url, s.state::text AS server_state, s.handle_prefix,
@@ -62,15 +64,17 @@ export async function readDirectory(db: PrismaClient): Promise<Directory> {
       FROM servers s LEFT JOIN server_keys k ON k.server_id = s.id
       WHERE s.state <> 'pending'
       ORDER BY s.id COLLATE "C", k.kid COLLATE "C"`,
-    db.$queryRaw<{ kid: string; public_jwk: unknown; state: DirectoryRegistryKeyState }[]>`
+    db.$queryRaw<{ kid: string; public_jwk: unknown; state: string }[]>`
       SELECT kid, public_jwk, state::text AS state FROM registry_keys ORDER BY kid COLLATE "C"`,
   ]);
 
   const servers: Directory['servers'] = [];
+  let skipped: string | null = null; // the server last left out: its other key rows are not noted again
   for (const row of rows) {
-    // A server of a state this type does not know is left out with all its keys; the log keeps one line a day per id.
-    if (!SERVER_STATES.includes(row.server_state)) {
-      noteUnreadable(row.server_id, Date.now());
+    // A server of a state this type does not know is left out with all its keys, and noted once (the log also keeps one line a day per id).
+    if (!isServerState(row.server_state)) {
+      if (skipped !== row.server_id) note(`server:${row.server_id}`, Date.now());
+      skipped = row.server_id;
       continue;
     }
     let server = servers[servers.length - 1];
@@ -78,10 +82,10 @@ export async function readDirectory(db: PrismaClient): Promise<Directory> {
       server = { id: row.server_id, url: row.base_url, state: row.server_state, handlePrefix: row.handle_prefix, keys: [] };
       servers.push(server);
     }
-    if (row.kid === null || row.key_state === null) continue;
+    if (row.kid === null || row.key_state === null) continue; // a server with no key
     const publicJwk = publicEd25519Of(row.public_jwk);
-    if (!publicJwk || !SERVER_KEY_STATES.includes(row.key_state)) {
-      noteUnreadable(row.kid, Date.now());
+    if (!publicJwk || !isServerKeyState(row.key_state)) {
+      note(`key:${row.kid}`, Date.now());
       continue;
     }
     server.keys.push({ kid: row.kid, publicJwk, state: row.key_state });
@@ -90,8 +94,8 @@ export async function readDirectory(db: PrismaClient): Promise<Directory> {
   const registryKeys: Directory['registryKeys'] = [];
   for (const row of registryRows) {
     const publicJwk = publicP256Of(row.public_jwk);
-    if (!publicJwk || !REGISTRY_KEY_STATES.includes(row.state)) {
-      noteUnreadable(row.kid, Date.now());
+    if (!publicJwk || !isRegistryKeyState(row.state)) {
+      note(`key:${row.kid}`, Date.now());
       continue;
     }
     registryKeys.push({ kid: row.kid, publicJwk, state: row.state });

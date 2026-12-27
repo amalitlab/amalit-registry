@@ -159,7 +159,7 @@ describe('GET /v1/directory', () => {
   // and Express answers 200 to that; with cache: 'no-cache' (max-age=0) the same request gets the 304.
   it("a client with If-None-Match and cache: 'no-cache' gets a 304; with fetch's default cache mode it gets a 200 (the client doc)", async () => {
     const etag = (await fetchDirectory()).headers.get('etag')!;
-    const send = async (cache: RequestCache) => call(app, 'GET', PATH, { cache, headers: { authorization: `Amalit-Server ${await tokenFor(caller, PATH, '', { method: 'GET' })}`, 'if-none-match': etag } });
+    const send = async (cache: 'default' | 'no-cache') => call(app, 'GET', PATH, { cache, headers: { authorization: `Amalit-Server ${await tokenFor(caller, PATH, '', { method: 'GET' })}`, 'if-none-match': etag } });
     expect((await send('no-cache')).status).toBe(304);
     const plain = await send('default');
     expect(plain.status).toBe(200);
