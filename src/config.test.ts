@@ -65,6 +65,46 @@ describe('loadConfig', () => {
   });
 });
 
+describe('loadConfig: the rate limits and TRUST_PROXY_HOPS (R4)', () => {
+  it('takes the defaults of the table', () => {
+    const c = loadConfig({ ...VALID });
+    expect(c.trustProxyHops).toBe(0);
+    expect(c.limits).toEqual({
+      publicPerMinute: 60,
+      badSignaturePerMinute: 30,
+      signedPerMinute: 600,
+      reservePerMinute: 120,
+      checkPerMinute: 20,
+      suspendPerHour: 60,
+      suspendedPerMinute: 120,
+      changesPerMinute: 60,
+    });
+  });
+
+  it('reads every limit and the hops', () => {
+    const env = {
+      ...VALID,
+      TRUST_PROXY_HOPS: '2',
+      LIMIT_PUBLIC_PER_MINUTE: '1',
+      LIMIT_BAD_SIGNATURE_PER_MINUTE: '2',
+      LIMIT_SIGNED_PER_MINUTE: '3',
+      LIMIT_RESERVE_PER_MINUTE: '4',
+      LIMIT_CHECK_PER_MINUTE: '5',
+      LIMIT_SUSPEND_PER_HOUR: '6',
+      LIMIT_SUSPENDED_PER_MINUTE: '7',
+      LIMIT_CHANGES_PER_MINUTE: '8',
+    };
+    const c = loadConfig(env);
+    expect(c.trustProxyHops).toBe(2);
+    expect(Object.values(c.limits)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('names a limit that is zero, negative or not a whole number, and hops that are not a count', () => {
+    const e = refusal({ ...VALID, LIMIT_SIGNED_PER_MINUTE: '0', LIMIT_CHECK_PER_MINUTE: '-1', LIMIT_PUBLIC_PER_MINUTE: '1.5', TRUST_PROXY_HOPS: 'true' });
+    expect(e.variables).toEqual(['LIMIT_CHECK_PER_MINUTE', 'LIMIT_PUBLIC_PER_MINUTE', 'LIMIT_SIGNED_PER_MINUTE', 'TRUST_PROXY_HOPS']);
+  });
+});
+
 describe('loadConfig: the signer (#4)', () => {
   const BASE = { DATABASE_URL: VALID.DATABASE_URL, REGISTRY_PUBLIC_URL: VALID.REGISTRY_PUBLIC_URL };
 
