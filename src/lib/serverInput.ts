@@ -10,7 +10,11 @@ import { OperatorError } from './operatorError.js';
  *
  * REFUSED, in both addresses: not an absolute `http(s)://<host>` URL (http only with NODE_ENV development or test, see `isDevelopmentEnvironment`; anything else is https only); an empty authority
  * (`https:///x` would be read as host `x`: changes would be pushed to a server nobody named); a backslash, white space or a
- * control character anywhere (the parser turns `\` into `/` and strips tabs and newlines); credentials; a query or a fragment,
+ * control character anywhere (the parser turns `\` into `/` and strips tabs and newlines); any `@` in the authority, so
+ * credentials and an empty user part too (`https://@a.test/p` and `https://:@a.test/p` would be stored as `https://a.test/p`;
+ * #63); a port with a leading zero (`:0443` would be dropped as the default, `:08443` stored as `:8443`; #63); an IPv6 literal
+ * not already in the parser's form, ignoring case (`[0:0:0:0:0:0:0:1]` would be stored as `[::1]`, `[2001:0db8::1]` as
+ * `[2001:db8::1]`, `[::ffff:127.0.0.1]` as `[::ffff:7f00:1]`; #63); a query or a fragment,
  * a bare `?` or `#` included (the parser reports both as empty, so the raw text is checked); a dot segment (`.` or `..`, also
  * written `%2e`: the parser resolves it, so another path would be stored than the one typed); a host that ends in a dot
  * (`dot.example.test.`); a host that is not one; a host with a non-ASCII character (`é.test` would be stored as `xn--9ca.test`
@@ -23,7 +27,7 @@ import { OperatorError } from './operatorError.js';
  * parser (`é` becomes `%C3%A9` while a typed `%c3%a9` stays lower-case): two spellings of one route can be stored, which does
  * no harm.
  * NOT FOLDED, out of scope: an empty path segment is kept (`//a` and `/a` stay two spellings of one `base_url`).
- * FOLDED: the scheme and the host to lower case, a default port dropped (and an empty one), the trailing slash of a `base_url`
+ * FOLDED: the scheme and the host to lower case (an IPv6 literal's hex digits too), a default port dropped (and an empty one), the trailing slash of a `base_url`
  * dropped (a `push_url` keeps it: `/push/` and `/push` can be two routes), a `push_url` with no path given `/` (the same request).
  *
  * The result is built from the parts, never from `href`.
@@ -48,8 +52,19 @@ function normaliseUrl(value: string, keepTrailingSlash: boolean): string {
   ) {
     throw new OperatorError('url-invalid');
   }
-  // The host as typed: after any `@`, without the port. It is judged raw because the parser rewrites what it is given.
-  const typedHost = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(value)?.[1]?.replace(/^.*@/, '').replace(/(?<=[^\]]):\d*$/, '') ?? '';
+  // The authority as typed, judged raw because the parser rewrites what it is given. No `@` at all: the parser drops an empty
+  // user part without a trace (#63). Then the host (an IPv6 literal with its brackets) and the port, if a colon follows.
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(value)?.[1] ?? '';
+  const parts = /^(\[[^\]]*\]|[^:]*)(?::(.*))?$/.exec(authority);
+  const typedHost = parts?.[1] ?? '';
+  const typedPort = parts?.[2];
+  if (
+    authority.includes('@') ||
+    (typedPort !== undefined && /^0\d/.test(typedPort)) ||
+    (typedHost.startsWith('[') && typedHost.toLowerCase() !== url.hostname)
+  ) {
+    throw new OperatorError('url-invalid');
+  }
   if (
     /[^\u0000-\u007f]/.test(typedHost) ||
     typedHost.includes('%') ||
