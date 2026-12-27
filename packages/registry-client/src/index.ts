@@ -1,7 +1,9 @@
 /**
  * `@amalit/registry-client`: what the registry and its clients share. R0 holds only the `typ` header of each token
- * the plan names, from R2 (#4) the receipt: `verifyReceipt`, `receiptHash` and `RegistryClientError`, and from R4 (#7)
- * the signed request: `signRequest` and `generateServerKeyPair`. The other formats' schemas and verifiers arrive with the slices that use them.
+ * the plan names, from R2 (#4) the receipt: `verifyReceipt`, `receiptHash` and `RegistryClientError`, from R4 (#7)
+ * the signed request: `signRequest` and `generateServerKeyPair`, and from R9a (#12) the hop, the link and the change:
+ * `buildHop`, `buildLink`, `verifyChain`, `verifyLink`, `verifyChange` and `seqStep`, with their schemas. The `bind` claim of the link
+ * and its check wait for QAIK.
  */
 export { TYP, type TokenType } from './typ.js';
 
@@ -16,3 +18,9 @@ export type {
   DirectoryServerKeyState,
   DirectoryServerState,
 } from './directory.js';
+export { buildHop, type BuildHopInput } from './hop.js';
+export { buildLink, LINK_LIFETIME_SECONDS, MAX_HOPS, type BuildLinkInput } from './link.js';
+export { COPY_MAX_AGE_SECONDS, IAT_SKEW_SECONDS, verifyChain, verifyLink, type VerifiedLink, type VerifyLinkContext } from './verifyLink.js';
+export { seqStep, stepOf, verifyChange, type VerifiedChange } from './change.js';
+export { changeClaimsSchema, hopClaimsSchema, linkClaimsSchema, receiptClaimsSchema, type ChangeClaims, type HopClaims, type LinkClaims } from './schemas.js';
+export { type RegistryClientErrorExtra } from './errors.js';
