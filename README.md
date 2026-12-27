@@ -28,6 +28,15 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `KMS_KEY_ID` | required when `SIGNER=kms` | The KMS key that signs: a key id, key ARN, alias name or alias ARN. It must be the `current` row of `registry_keys` |
 | `SOFTWARE_SIGNER_JWK` | required when `SIGNER=software` | A P-256 private JWK (`kty`, `crv`, `x`, `y`, `d`) |
 | `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
+| `TRUST_PROXY_HOPS` | `0` | How many proxies in front of the registry add `X-Forwarded-For` (Express's `trust proxy`). At `0` the client address is the connection's: behind a proxy every caller would then be one address, so set it there (R12) |
+| `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
+| `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
+| `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
+| `LIMIT_RESERVE_PER_MINUTE` | `120` | `names/reserve` calls a minute, by server (R5a) |
+| `LIMIT_CHECK_PER_MINUTE` | `20` | `names/check` calls a minute, by server (R5a) |
+| `LIMIT_SUSPEND_PER_HOUR` | `60` | `identities/suspend` calls an hour, by server (R8a) |
+| `LIMIT_SUSPENDED_PER_MINUTE` | `120` | `identities/suspended` calls a minute, by server (R8a) |
+| `LIMIT_CHANGES_PER_MINUTE` | `60` | `identities/changes` calls a minute, by server (R8a) |
 
 A missing or malformed variable stops the boot with `config.invalid: <names>` on stderr and exit code 1. It names the
 variables, never a value.
@@ -69,9 +78,48 @@ any later one `verify_only` (published, signing nothing yet). `pnpm admin:regist
 each host with `KMS_KEY_ID` set to the new key: until then it signs with the old key, whose receipts still verify. Each
 script writes one `operator_events` row and needs `--actor` or `OPERATOR`.
 
+### A server's keys: a stolen key
+
+`pnpm admin:server-key-replace --id <server> --public-jwk <file> [--revoke <kid,kid>] [--retire <kid,kid>] [--keep <kid>]`
+adds the server's new key and, in one transaction, revokes or retires the keys named. **Every key that is not `revoked` must be
+named**, in `--revoke`, `--retire` or `--keep`: an `active` one and a `retired` one alike, since a retired key still verifies what
+it signed (`--keep` leaves a key as it is: an active key stays active, a retired key stays retired; a server holds two `active`
+keys at most, so one active `--keep` fits beside the new key). A replace that leaves one unnamed is refused with `failed:
+key-unnamed` and one line `active <kid>` or `retired <kid>` per unnamed key, so the operator sees what a thief added, and a key
+it added and then retired; nothing changes. After a success the script prints `ok`, one `active <kid>` line per key still active
+and one `retired <kid>` line per key left retired. A `--keep` with no value is refused (`failed: BAD_REQUEST`). A kid is a
+public thumbprint, never a key.
+`pnpm admin:server-key-revoke --id <server> --kid <kid>` revokes one key (never the last active one).
+
+A thief who still holds a working key can add and retire keys between two attempts, so each replace meets a new unnamed
+key. Stop that first:
+
+```sh
+pnpm admin:server-suspend --id <server>      # the server's calls are refused (once the server routes exist, R4)
+pnpm admin:server-key-replace --id <server> --public-jwk ./new.jwk.json --revoke <thief kids> --keep <real kid>
+                                             # a suspended server takes a replace and stays suspended
+pnpm admin:server-unsuspend --id <server>
+```
+
+`pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
+
 `pnpm build` compiles to `dist/` and `pnpm start` runs it. The Docker image (`docker build -t amalit-registry .`)
 generates the client and applies the migrations when it starts (`scripts/docker-start.sh`), using `MIGRATE_DATABASE_URL`
 for the migrations when it is set.
+
+The rate limits are counted in memory on each host, so a ceiling is its number times the hosts. Over a limit the
+answer is 429 `RATE_LIMITED` with `Retry-After: 60` (`3600` for the hourly one).
+
+### Signed requests and jobs
+
+A joined server signs each call with one of its `active` Ed25519 keys (`signRequest` and `generateServerKeyPair` in
+`@amalit/registry-client`) and sends `Authorization: Amalit-Server <token>`; `requireServer` (`src/api/signed.ts`)
+checks it. The token's `bh` covers the body's bytes as the registry reads them, after any `Content-Encoding` is undone,
+so sign the body before compressing it. A body the JSON parser does not read (another content type) is `BAD_REQUEST`.
+
+The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`: every minute the sweep of spent request ids
+(under the advisory lock `sweep`) and each host's flush of its claim counts (no lock), and daily the deletion of
+`server_counters` rows more than 90 days old (under the lock `counter-cleanup`).
 
 ## Rules every change keeps
 
