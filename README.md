@@ -146,14 +146,14 @@ the same receipt, byte for byte, from any host. The row has one window: the conf
 The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
 reservation that is released or lapses stays counted for the day, because the registry keeps no server beside a reservation.
 
-On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
-mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
-writes nothing to `identities`.
-
 A name reservation is a secret that names no server, so the registry cannot attribute live reservations to a server or cap
 them per server. What bounds squatting is `LIMIT_RESERVE_PER_MINUTE` and the hold, `RESERVATION_TTL_SECONDS` (an hour at
 most); a server that reserves at the limit can keep names held. A per-server cap would need the server stored with the
 reservation, which rule U13 forbids; that is a design decision, not a fix.
+
+On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
+mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
+writes nothing to `identities`.
 
 ### Renaming a name (R6)
 
@@ -175,7 +175,9 @@ outside the root rule and a `tmp-` name, which nobody may take (`name-invalid`);
 except a reservation whose window has passed (`name-claimed`). `pnpm admin:name-unreserve --word <w>` frees it. It refuses
 the five words the spec fixes, `ama`, `hrn`, `urn`, `platform` and `server`, and any other word the URN library reserves
 (`fixed-reserved-word`), and anything that is not a reserved word (`not-a-reserved-word`): the operator's list only adds to
-those. `pnpm admin:names-reserved` prints the words and writes no event. The first two write one `operator_events` row each (target kind `name`, no detail).
+those. A `tmp-` row an earlier release made can always be freed, whatever the library says of `tmp-` names.
+`pnpm admin:names-reserved` prints the words and writes no event. The first two write one `operator_events` row each (target
+kind `name`, no detail).
 
 ### Signed requests and jobs
 
