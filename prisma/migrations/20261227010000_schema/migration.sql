@@ -53,7 +53,6 @@ CREATE TABLE "identity_suspensions" (
     "identity_id" TEXT NOT NULL,
     "server_id" TEXT NOT NULL,
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "lifted_at" TIMESTAMPTZ,
 
     CONSTRAINT "identity_suspensions_pkey" PRIMARY KEY ("id")
 );
@@ -193,8 +192,8 @@ ALTER TABLE "identities" ADD CONSTRAINT "chk_identities_id" CHECK ("id" ~ '^[0-9
 -- The prefix query of R8a (a choice, not in the plan). text_pattern_ops makes LIKE 'ab%' use it whatever the collation.
 CREATE INDEX "identities_blocked_idx" ON "identities" ("id" text_pattern_ops) WHERE "state" <> 'active';
 
--- One open suspension per server and id: a correctness guarantee.
-CREATE UNIQUE INDEX "identity_suspensions_open_uniq" ON "identity_suspensions" ("identity_id", "server_id") WHERE "lifted_at" IS NULL;
+-- One suspension per server and id: a correctness guarantee. A lift deletes the row (the feed keeps the record).
+CREATE UNIQUE INDEX "identity_suspensions_identity_id_server_id_key" ON "identity_suspensions"("identity_id", "server_id");
 
 ALTER TABLE "feed_state" ADD CONSTRAINT "chk_feed_state_single" CHECK ("id" = 1);
 ALTER TABLE "feed_state" ADD CONSTRAINT "chk_feed_state_prefix_length" CHECK ("prefix_length" BETWEEN 0 AND 32);

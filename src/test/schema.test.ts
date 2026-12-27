@@ -76,13 +76,18 @@ describe('the database refuses', () => {
     await refuses(`INSERT INTO identities (id) VALUES ('${id}')`, 'chk_identities_id');
   });
 
-  it('a second open suspension for one server and id, and a second once the first is lifted', async () => {
+  it('a second suspension for one server and id, and a second once the first is deleted by a lift (#111)', async () => {
     await testDb.$executeRawUnsafe(addServer('eu'));
     await testDb.$executeRawUnsafe(`INSERT INTO identities (id) VALUES ('${ID}')`);
     await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
-    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`, 'identity_suspensions_open_uniq');
-    await testDb.$executeRawUnsafe(`UPDATE identity_suspensions SET lifted_at = now()`);
+    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`, 'identity_suspensions_identity_id_server_id_key');
+    await testDb.$executeRawUnsafe(`DELETE FROM identity_suspensions`);
     await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
+  });
+
+  it('the suspensions table has no lifted_at column: a lift deletes the row (#111)', async () => {
+    const columns = await testDb.$queryRaw<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns WHERE table_name = 'identity_suspensions' ORDER BY column_name`;
+    expect(columns.map((c) => c.column_name)).toEqual(['created_at', 'id', 'identity_id', 'server_id']);
   });
 
   // #30 item 7 (U14): both foreign keys of identity_suspensions hold. With either dropped, every other test stayed green.

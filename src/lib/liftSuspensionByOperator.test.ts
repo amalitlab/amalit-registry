@@ -30,7 +30,8 @@ describe('liftSuspensionByOperator', () => {
     expect(await lift('eu', id)).toBe('active');
     expect(await stateOf(id)).toBe('active');
     expect((await feed()).changes.map((c) => c.change)).toEqual(['suspended', 'lifted']);
-    expect(await testDb.identitySuspension.count({ where: { liftedAt: null } })).toBe(0);
+    // A lift deletes the row; the `suspended` and `lifted` changes of the feed are the record.
+    expect(await testDb.identitySuspension.count()).toBe(0);
   });
 
   it('lifting one of two leaves the id suspended and writes no change', async () => {
@@ -43,7 +44,7 @@ describe('liftSuspensionByOperator', () => {
     expect(await lift('eu', id)).toBe('suspended');
     expect(await stateOf(id)).toBe('suspended');
     expect(await feed()).toEqual(before);
-    expect(await testDb.identitySuspension.count({ where: { serverId: 'us', liftedAt: null } })).toBe(1);
+    expect((await testDb.identitySuspension.findMany()).map((s) => s.serverId)).toEqual(['us']);
   });
 
   it('an operator block stays: suspended stays suspended, deleted stays deleted, operator_blocks unchanged, no change written', async () => {
@@ -62,16 +63,18 @@ describe('liftSuspensionByOperator', () => {
     }
   });
 
-  it('lifts every open suspension of that server and id', async () => {
+  it('a lift deletes the row: none is left for that server and id, another server\'s row stays, and a new suspension can be added after it (#111)', async () => {
     await seedServer(testDb, 'eu');
+    await seedServer(testDb, 'us');
     const id = await seedIdentity(testDb);
     await suspendedBy('eu', id);
-    // the unique index allows one open row per (identity, server); an older closed row is left alone
-    await testDb.identitySuspension.create({ data: { identityId: id, serverId: 'eu', liftedAt: new Date('2026-01-01T00:00:00Z') } });
+    await suspendedBy('us', id);
     await lift('eu', id);
-    const rows = await testDb.identitySuspension.findMany({ where: { identityId: id } });
-    expect(rows.every((r) => r.liftedAt !== null)).toBe(true);
-    expect(rows.filter((r) => r.liftedAt?.getFullYear() === 2026 && r.liftedAt.getMonth() === 0)).toHaveLength(1);
+    expect(await testDb.identitySuspension.findMany({ where: { identityId: id, serverId: 'eu' } })).toEqual([]);
+    expect(await testDb.identitySuspension.count({ where: { identityId: id, serverId: 'us' } })).toBe(1);
+    // The unique (identity, server) is free again.
+    await suspendedBy('eu', id);
+    expect(await testDb.identitySuspension.count({ where: { identityId: id, serverId: 'eu' } })).toBe(1);
   });
 
   it('no open suspension is refused with suspension-not-open (also for an unknown id, another server, an already lifted one)', async () => {

@@ -9,7 +9,7 @@
  * Lock order, everywhere: the server row, then the identity rows (several: in id order), then the suspension and block rows, then
  * the `feed_state` row. The feed lock is held to commit, so the numbers come out in commit order, and a rolled-back change leaves
  * no gap. A caller that refreshes several ids locks them all first, in id order (revokeServer does: it locks the identities of
- * the server's open suspensions, then closes the suspensions, then refreshes each).
+ * the server's open suspensions, then deletes the suspensions, then refreshes each).
  *
  * Contract for a writer of a suspension or a block row (R8a, amalit-registry#13) and for a lifter (R3b, #6): call
  * `lockIdentities` for the id BEFORE inserting or updating the row. The insert takes a key-share lock on the identity row
@@ -36,7 +36,7 @@ export async function refreshIdentityState(tx: Prisma.TransactionClient, identit
     SELECT
       EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId} AND kind = 'deleted') AS deleted,
       EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId}) AS blocked,
-      EXISTS (SELECT 1 FROM identity_suspensions WHERE identity_id = ${identityId} AND lifted_at IS NULL) AS open`;
+      EXISTS (SELECT 1 FROM identity_suspensions WHERE identity_id = ${identityId}) AS open`;
   const next: IdentityStateName = deleted ? 'deleted' : blocked || open ? 'suspended' : 'active';
   if (next === current) return current;
 

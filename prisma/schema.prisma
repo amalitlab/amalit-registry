@@ -80,18 +80,18 @@ model OperatorBlock {
   @@map("operator_blocks")
 }
 
-/// One open suspension per server and id: the partial unique index identity_suspensions_open_uniq (migration SQL;
-/// Prisma must not also declare it).
+/// One suspension per server and id. A lift (or a revoke) deletes the row: the `suspended` and `lifted` changes of the
+/// feed are the record, so the table holds only what is open.
 model IdentitySuspension {
-  id         BigInt    @id @default(autoincrement())
-  identityId String    @map("identity_id")
-  serverId   String    @map("server_id")
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  liftedAt   DateTime? @map("lifted_at") @db.Timestamptz
+  id         BigInt   @id @default(autoincrement())
+  identityId String   @map("identity_id")
+  serverId   String   @map("server_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
   server   Server   @relation(fields: [serverId], references: [id], onDelete: Restrict)
 
+  @@unique([identityId, serverId])
   @@map("identity_suspensions")
 }
 
