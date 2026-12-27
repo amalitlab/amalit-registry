@@ -67,6 +67,54 @@ describe('admin:events output (#30 items 3 and 8)', () => {
     expect(eventLine(row({ detail: { fields: 'a\u2028b' } }))).not.toContain('\u2028');
   });
 
+  // #49: format characters (Unicode category Cf) are invisible and can reorder or hide what an operator reads: bidirectional
+  // controls, zero-width characters, the soft hyphen, the byte order mark, and the tag characters above U+FFFF.
+  const escaped = (cp: number): string => (cp > 0xffff ? `\\u{${cp.toString(16)}}` : `\\u${cp.toString(16).padStart(4, '0')}`);
+  const RANGES: Array<[string, number, number]> = [
+    ['soft hyphen', 0x00ad, 0x00ad],
+    ['Arabic number signs', 0x0600, 0x0605],
+    ['Arabic letter mark', 0x061c, 0x061c],
+    ['Arabic end of ayah', 0x06dd, 0x06dd],
+    ['Syriac abbreviation mark', 0x070f, 0x070f],
+    ['Mongolian vowel separator', 0x180e, 0x180e],
+    ['zero-width space, joiners, LRM and RLM', 0x200b, 0x200f],
+    ['bidi embeddings and overrides (LRE to RLO)', 0x202a, 0x202e],
+    ['word joiner and invisible operators', 0x2060, 0x2064],
+    ['bidi isolates and the deprecated format controls', 0x2066, 0x206f],
+    ['byte order mark', 0xfeff, 0xfeff],
+    ['interlinear annotation', 0xfff9, 0xfffb],
+    ['Kaithi number sign', 0x110bd, 0x110bd],
+    ['musical symbol format controls', 0x1d173, 0x1d17a],
+    ['language tag and tag characters', 0xe0001, 0xe0001],
+    ['tag characters', 0xe0020, 0xe007f],
+  ];
+
+  it.each(RANGES)('escapes %s (U+%s..)', (_name, from, to) => {
+    for (let cp = from; cp <= to; cp++) {
+      expect(printable(`a${String.fromCodePoint(cp)}b`), `U+${cp.toString(16)}`).toBe(`a${escaped(cp)}b`);
+    }
+  });
+
+  it('writes a character above U+FFFF as one code point, not as its first surrogate half: the tag characters stay distinct', () => {
+    const out = ['\u{e0001}', '\u{e0061}', '\u{e0062}'].map(printable);
+    expect(out).toEqual(['\\u{e0001}', '\\u{e0061}', '\\u{e0062}']);
+    expect(new Set(out).size).toBe(3);
+    expect(out.join('')).not.toContain('\\ud');
+  });
+
+  it('a right-to-left override in an actor cannot reorder the line', () => {
+    const line = eventLine(row({ actor: 'op\u202egnirts\u2066x' }));
+    expect(line).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+    expect(line).toContain('op\\u202egnirts\\u2066x');
+    expect(line.split('\t')).toHaveLength(7);
+  });
+
+  it('leaves letters, marks, digits, punctuation, spaces and emoji alone, including the combining marks of non-Latin scripts', () => {
+    expect(printable('Ab9 .,-_:/ \u00e9 \u0301 \u0915\u094d \u0627\u0644 \u65e5\u672c \u{1f600} \u{1f1e9}\u{1f1ea}')).toBe(
+      'Ab9 .,-_:/ \u00e9 \u0301 \u0915\u094d \u0627\u0644 \u65e5\u672c \u{1f600} \u{1f1e9}\u{1f1ea}',
+    );
+  });
+
   it('text that is not a control character is left alone (a backslash, a non-ASCII letter, an emoji)', () => {
     expect(printable('caf\u00e9 \\ \u65e5\u672c \u{1f600}')).toBe('caf\u00e9 \\ \u65e5\u672c \u{1f600}');
   });
