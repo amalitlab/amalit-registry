@@ -4,9 +4,19 @@ import { buildApp } from '../app.js';
 import { loadConfig, type Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { testDb } from './db.js';
+import { newP256Jwk } from './keys.js';
+
+/** The software signer's key of the test app; a test that checks the boot puts its public half in the table. */
+export const TEST_SIGNER_JWK = newP256Jwk();
 
 export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
-  return loadConfig({ DATABASE_URL: process.env.DATABASE_URL, REGISTRY_PUBLIC_URL: 'http://registry.test', ...env });
+  return loadConfig({
+    DATABASE_URL: process.env.DATABASE_URL,
+    REGISTRY_PUBLIC_URL: 'http://registry.test',
+    SIGNER: 'software',
+    SOFTWARE_SIGNER_JWK: JSON.stringify(TEST_SIGNER_JWK),
+    ...env,
+  });
 }
 
 export function testApp(

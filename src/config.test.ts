@@ -2,11 +2,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config.js';
+import { newP256Jwk, publicOf } from './test/keys.js';
+import { createSoftwareSigner } from './lib/signer.js';
+import { resetDb, testDb } from './test/db.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SOCKETS = fileURLToPath(new URL('./test/fixtures/reportSockets.mjs', import.meta.url));
 const NODE_ARGS = ['--import', SOCKETS, '--import', 'tsx', 'src/index.ts'];
-const VALID = { DATABASE_URL: 'postgresql://u:p@127.0.0.1:1/db', REGISTRY_PUBLIC_URL: 'https://registry.example' };
+const VALID = { DATABASE_URL: 'postgresql://u:p@127.0.0.1:1/db', REGISTRY_PUBLIC_URL: 'https://registry.example', KMS_KEY_ID: 'alias/registry' };
 
 function refusal(env: NodeJS.ProcessEnv): ConfigError {
   try {
@@ -62,6 +65,41 @@ describe('loadConfig', () => {
   });
 });
 
+describe('loadConfig: the signer (#4)', () => {
+  const BASE = { DATABASE_URL: VALID.DATABASE_URL, REGISTRY_PUBLIC_URL: VALID.REGISTRY_PUBLIC_URL };
+
+  it('the default signer is kms, and it needs KMS_KEY_ID', () => {
+    expect(refusal({ ...BASE }).variables).toEqual(['KMS_KEY_ID']);
+    expect(loadConfig({ ...BASE, KMS_KEY_ID: 'alias/registry' }).signer).toEqual({ kind: 'kms', kmsKeyId: 'alias/registry' });
+  });
+
+  it('the software signer needs a P-256 private JWK in SOFTWARE_SIGNER_JWK', () => {
+    const jwk = newP256Jwk();
+    const signer = loadConfig({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) }).signer;
+    expect(signer.kind === 'software' && signer.privateJwk).toEqual(jwk);
+    // The private key is not an enumerable member: JSON, a log line or a spread of the config does not carry it.
+    expect(JSON.stringify(signer)).toBe('{"kind":"software"}');
+    expect({ ...signer }).toEqual({ kind: 'software' });
+    for (const bad of [undefined, 'not json', JSON.stringify(publicOf(jwk)), JSON.stringify({ ...jwk, crv: 'P-384' }), JSON.stringify({ ...jwk, d: 'AAAA' }), '[]']) {
+      expect(refusal({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: bad }).variables).toEqual(['SOFTWARE_SIGNER_JWK']);
+    }
+  });
+
+  it('production refuses the software signer', () => {
+    const jwk = newP256Jwk();
+    const e = refusal({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk), NODE_ENV: 'production' });
+    expect(e.variables).toEqual(['SIGNER']);
+    expect(loadConfig({ ...BASE, KMS_KEY_ID: 'alias/registry', NODE_ENV: 'production' }).signer.kind).toBe('kms');
+  });
+
+  it('refuses another SIGNER, and a refusal never echoes the private key', () => {
+    expect(refusal({ ...BASE, SIGNER: 'hsm', KMS_KEY_ID: 'alias/registry' }).variables).toEqual(['SIGNER']);
+    const jwk = newP256Jwk();
+    const e = refusal({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify({ ...jwk, crv: 'P-384' }) });
+    expect(`${e.message}\n${e.stack ?? ''}`).not.toContain(jwk.d);
+  });
+});
+
 describe('src/index.ts', () => {
   it('the boot refuses', () => {
     const r = spawnSync(process.execPath, NODE_ARGS, { cwd: ROOT, env: {}, encoding: 'utf8', timeout: 60_000 });
@@ -73,15 +111,21 @@ describe('src/index.ts', () => {
   }, 60_000);
 
   it('a refused boot prints no value, even of a valid variable (SECURITY F3)', () => {
-    const env = { DATABASE_URL: 'postgresql://u:PWMARKER@127.0.0.1:1/db', REGISTRY_PUBLIC_URL: 'https://registry.example/', PORT: 'PORTMARKER' };
+    const env = { DATABASE_URL: 'postgresql://u:PWMARKER@127.0.0.1:1/db', REGISTRY_PUBLIC_URL: 'https://registry.example/', PORT: 'PORTMARKER', KMS_KEY_ID: 'alias/KMSMARKER' };
     const r = spawnSync(process.execPath, NODE_ARGS, { cwd: ROOT, env, encoding: 'utf8', timeout: 60_000 });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/^config\.invalid: PORT REGISTRY_PUBLIC_URL$/m);
-    expect(`${r.stdout}${r.stderr}`).not.toMatch(/PWMARKER|PORTMARKER|registry\.example/);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/PWMARKER|PORTMARKER|KMSMARKER|registry\.example/);
   }, 60_000);
 
   it('control: with a valid configuration the same run opens its port, and SIGTERM ends it with 0', async () => {
-    const child = spawn(process.execPath, NODE_ARGS, { cwd: ROOT, env: { ...VALID, PORT: '0', LOG_LEVEL: 'silent' } });
+    // The boot checks the signer against the table (#4): a software signer, and its key as the current row.
+    const jwk = newP256Jwk();
+    const signer = await createSoftwareSigner(jwk);
+    await resetDb();
+    await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: publicOf(jwk), state: 'current' } });
+    const env = { DATABASE_URL: process.env.DATABASE_URL, REGISTRY_PUBLIC_URL: VALID.REGISTRY_PUBLIC_URL, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) };
+    const child = spawn(process.execPath, NODE_ARGS, { cwd: ROOT, env: { ...env, PORT: '0', LOG_LEVEL: 'silent' } });
     let stderr = '';
     const listened = new Promise<void>((resolve) => {
       child.stderr.on('data', (chunk: Buffer) => {
@@ -94,5 +138,7 @@ describe('src/index.ts', () => {
     child.kill('SIGTERM');
     expect(await exited).toBe(0);
     expect(stderr).not.toContain('config.invalid');
+    expect(stderr).not.toContain(jwk.d);
+    await testDb.$disconnect();
   }, 60_000);
 });
