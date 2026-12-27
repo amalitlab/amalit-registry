@@ -39,10 +39,10 @@ function rig(answer: (call: Call, index: number) => Response | Promise<Response>
     const call: Call = {
       url: String(input),
       method: String(init.method ?? 'GET'),
-      headers: Object.fromEntries(new Headers(init.headers as HeadersInit)),
+      headers: Object.fromEntries(new Headers(init.headers as Record<string, string>)),
       body: typeof init.body === 'string' ? init.body : undefined,
       redirect: init.redirect,
-      cache: init.cache,
+      cache: (init as { cache?: string }).cache,
     };
     calls.push(call);
     return answer(call, calls.length - 1);
@@ -181,7 +181,7 @@ describe('no name, id or prefix is in any URL', () => {
   it('calls every method with marker values and searches the recorded URLs', async () => {
     const markers = { name: 'markername', id: 'b'.repeat(32), prefix: 'abcdef12', token: 'M'.repeat(43), receipt: 'markerreceipt.x.y' };
     const { client, calls } = rig((c) => {
-      const row = TABLE.find((r) => c.url.endsWith(r.path))!;
+      const row = TABLE.find((r) => c.url.replace(URL_BASE, '').split('?')[0] === r.path.split('?')[0] && !r.name.includes('(since)') && !r.name.includes('rename'))!;
       return row.answer();
     });
     await client.info();
