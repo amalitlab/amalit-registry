@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
-import { directoryOf, loadKeys, privateKeyOf, sign, TEST_NOW, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
+import { bindDigest, buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
+import { directoryOf, loadKeys, privateKeyOf, sign, TEST_ACCEPTS, TEST_BIND_SHAPE, TEST_NOW, TEST_PROOF, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
 import type { LinkVector } from '../scripts/make-vectors.js';
 
 const keys = loadKeys();
@@ -20,10 +20,10 @@ async function receiptAndHops(path: string[]): Promise<{ rc: string; hops: strin
 }
 
 /** A good link from `a` (alone) or from the last server of `path`, built by the package. */
-async function good(path: string[] = ['a'], now = new Date(TEST_NOW.getTime() - 5_000)): Promise<{ token: string; jti: string; exp: number; rc: string }> {
+async function good(path: string[] = ['a'], now = new Date(TEST_NOW.getTime() - 5_000), proof?: { m: string; value: string; team?: string } | undefined): Promise<{ token: string; jti: string; exp: number; rc: string }> {
   const { rc, hops } = await receiptAndHops(path);
   const issuer = path[path.length - 1]!;
-  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, now });
+  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, proof: (proof ?? TEST_PROOF) as never, now });
   return { ...built, rc };
 }
 
@@ -36,6 +36,7 @@ function ctx(over: Partial<VerifyLinkContext> = {}): VerifyLinkContext & { claim
     now: TEST_NOW,
     claimJti: vi.fn(async () => true),
     fetchBlocked: vi.fn(async () => []),
+    accepts: TEST_ACCEPTS,
     ...over,
   } as never;
 }
@@ -100,7 +101,7 @@ describe('verifyLink', () => {
     for (const f of readdirSync(dir)) {
       const v = JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as LinkVector;
       if (typeof v.expect !== 'object' || v.expect.code !== 'LINK_INVALID' || (v.expect.check ?? 0) >= 7) continue;
-      const cc = ctx({ directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never });
+      const cc = ctx({ accepts: v.accepts, directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never });
       await failure(verifyLink(v.token, cc));
       expect(cc.fetchBlocked, v.name).not.toHaveBeenCalled();
       tried++;
@@ -137,7 +138,7 @@ describe('verifyLink', () => {
     const mk = async (hops: Array<{ iss: string; aud: string; sub?: string }>, linkIssuer: string, tamper = false): Promise<string> => {
       const built: string[] = [];
       for (const h of hops) built.push(await buildHop({ issuer: h.iss, kid: srv(h.iss).kid, privateKey: await privateKeyOf(srv(h.iss)), audience: h.aud, sub: h.sub ?? TEST_SUB, receipt: rc, now: TEST_NOW }));
-      const payload = { v: 1, iss: linkIssuer, aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: built };
+      const payload = { v: 1, iss: linkIssuer, aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: built, bind: TEST_BIND_SHAPE };
       const token = await sign(srv(linkIssuer), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
       return tamper ? `${token.split('.').slice(0, 2).join('.')}.${(token.split('.')[2]![0] === 'A' ? 'B' : 'A') + token.split('.')[2]!.slice(1)}` : token;
     };
@@ -149,12 +150,10 @@ describe('verifyLink', () => {
     expect((await failure(verifyLink(await mk([{ iss: 'a', aud: 'r', sub: 'f'.repeat(32) }, { iss: 'r', aud: 'b' }, { iss: 'b', aud: SELF }], 'b'), ctx()))).check).toBe(5);
   });
 
-  it('a link that carries a bind claim is refused: that claim waits for QAIK and the schema is strict', async () => {
-    const rc = await testReceipt(keys);
-    const hop = await buildHop({ issuer: 'a', kid: srv('a').kid, privateKey: await privateKeyOf(srv('a')), audience: SELF, sub: TEST_SUB, receipt: rc, now: TEST_NOW });
-    const payload = { v: 1, iss: 'a', aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], bind: { m: 'google', d: 'x'.repeat(43) } };
-    const token = await sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
-    expect((await failure(verifyLink(token, ctx()))).check).toBe(1);
+  it('the bind of a good link is returned, with the digest of its jti (check 8 passes)', async () => {
+    const { token, jti } = await good(['a'], undefined, { m: 'github', value: '12345' });
+    const v = await verifyLink(token, ctx());
+    expect(v.bind).toEqual({ m: 'github', d: bindDigest({ jti, m: 'github', value: '12345' }) });
   });
 
   it('a failure holds a code and a check number, never a name, an id or a token (U5)', async () => {
@@ -162,12 +161,66 @@ describe('verifyLink', () => {
     for (const f of readdirSync(dir)) {
       const v = JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as LinkVector;
       if (typeof v.expect !== 'object') continue;
-      const cc = ctx({ directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never, fetchBlocked: vi.fn(async () => v.blocked ?? []) as never });
+      const cc = ctx({ accepts: v.accepts, directory: v.directory, directoryFetchedAt: new Date(v.directoryFetchedAt), now: new Date(v.now), self: v.self, registry: v.registry, claimJti: vi.fn(async () => !v.jtiSeen) as never, fetchBlocked: vi.fn(async () => v.blocked ?? []) as never });
       const err = await failure(verifyLink(v.token, cc));
       const seen = `${err.message} ${err.name} ${JSON.stringify(err)} ${err.stack ?? ''}`;
       expect(err.message, v.name).toBe(err.code);
       for (const secret of [TEST_SUB, 'holger', ...v.token.split('.').filter((p) => p.length > 20)]) expect(seen.includes(secret), `${v.name}: ${secret.slice(0, 8)}`).toBe(false);
     }
+  });
+});
+
+describe('check 8: bind is one entry, of a kind this server accepts', () => {
+  /** A link whose bind claim is `bind` (any shape), built by hand around a good one-hop chain. */
+  const withBind = async (bind: unknown, omit = false): Promise<string> => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const hop = await buildHop({ issuer: 'a', kid: srv('a').kid, privateKey: await privateKeyOf(srv('a')), audience: SELF, sub: TEST_SUB, receipt: rc, now: TEST_NOW });
+    const payload = { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], ...(omit ? {} : { bind }) };
+    return sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
+  };
+  const D = 'x'.repeat(43);
+  const refused = async (token: string, over: Partial<VerifyLinkContext> = {}): Promise<number | undefined> => (await failure(verifyLink(token, ctx(over)))).check;
+
+  it('refuses a missing bind, two entries, an unknown method, a bad digest and an extra member', async () => {
+    expect(await refused(await withBind(undefined, true))).toBe(8);
+    expect(await refused(await withBind([{ m: 'google', d: D }, { m: 'github', d: D }]))).toBe(8);
+    expect(await refused(await withBind({ m: 'twitter', d: D }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: 'x'.repeat(42) }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: `${'x'.repeat(42)}=` }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: D, extra: 1 }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: D, team: 'TEAM123456' }))).toBe(8);
+    expect(await refused(await withBind(null))).toBe(8);
+  });
+
+  it('a method this server does not accept is refused, one it accepts passes', async () => {
+    const t = await withBind({ m: 'email', d: D });
+    expect(await refused(t, { accepts: { ...TEST_ACCEPTS, email: false } })).toBe(8);
+    await verifyLink(t, ctx());
+    expect(await refused(await withBind({ m: 'google', d: D }), { accepts: { ...TEST_ACCEPTS, google: false } })).toBe(8);
+    expect(await refused(await withBind({ m: 'github', d: D }), { accepts: { ...TEST_ACCEPTS, github: false } })).toBe(8);
+  });
+
+  it('apple passes only for the one developer team this server accepts', async () => {
+    const t = await withBind({ m: 'apple', d: D, team: 'TEAM123456' });
+    await verifyLink(t, ctx());
+    expect(await refused(await withBind({ m: 'apple', d: D, team: 'OTHERTEAM1' }))).toBe(8);
+    expect(await refused(await withBind({ m: 'apple', d: D }))).toBe(8);
+    const { appleTeam: _t, ...noApple } = TEST_ACCEPTS;
+    expect(await refused(t, { accepts: noApple })).toBe(8);
+  });
+
+  it('comes last: after the prefix query, and a bind that is bad does not hide a blocked id', async () => {
+    const c = ctx();
+    await failure(verifyLink(await withBind({ m: 'twitter', d: D }), c));
+    expect(c.fetchBlocked).toHaveBeenCalledTimes(1);
+    const blocked = ctx({ fetchBlocked: vi.fn(async () => [TEST_SUB]) as never });
+    expect((await failure(verifyLink(await withBind({ m: 'twitter', d: D }), blocked))).check).toBe(7);
+  });
+
+  it('the failure holds no part of the bind claim (U5)', async () => {
+    const err = await failure(verifyLink(await withBind({ m: 'twitter', d: 'secret-digest-0123456789012345678901234567' }), ctx()));
+    expect(`${err.message} ${JSON.stringify(err)} ${err.stack ?? ''}`).not.toMatch(/twitter|secret-digest/);
   });
 });
 
@@ -178,7 +231,7 @@ describe('the hop length cap (check 4)', () => {
     const claims = JSON.stringify({ v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const padded = `${claims.slice(0, -1)}${' '.repeat(1100)}}`;
     const linkWith = async (hop: string): Promise<string> =>
-      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop] });
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], bind: TEST_BIND_SHAPE });
     const small = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, claims);
     const big = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, padded);
     expect(big.length).toBeGreaterThan(1024);
@@ -209,7 +262,7 @@ describe('the jti store is keyed by (iss, jti)', () => {
     const hop = (iss: string, aud: string): Promise<string> =>
       sign(srv(iss), 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkOf = async (iss: string, hops: string[]): Promise<string> =>
-      sign(srv(iss), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(srv(iss), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     const fromA = await linkOf('a', [await hop('a', SELF)]);
     const fromB = await linkOf('b', [await hop('a', 'b'), await hop('b', SELF)]);
     const s = store();
@@ -227,7 +280,7 @@ describe('the header is exactly { alg, typ, kid }', () => {
     const now = TEST_NOW.getTime() / 1000;
     const hop = (extra: Record<string, unknown>): Promise<string> => sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkWith = (hops: string[], extra: Record<string, unknown>): Promise<string> =>
-      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     await verifyLink(await linkWith([await hop({})], {}), ctx());
     expect((await failure(verifyLink(await linkWith([await hop({})], { cty: 'x' }), ctx()))).check).toBe(1);
     expect((await failure(verifyLink(await linkWith([await hop({ cty: 'x' })], {}), ctx()))).check).toBe(4);
@@ -249,7 +302,7 @@ describe('the kid is the key\'s thumbprint', () => {
     const hopOf = (key: typeof keys.registry.current, iss: string, aud: string): Promise<string> =>
       sign(key, 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
     const linkOf = (key: typeof keys.registry.current, iss: string, hops: string[]): Promise<string> =>
-      sign(key, 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+      sign(key, 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops, bind: TEST_BIND_SHAPE });
     // The same tokens under the real kid verify: only the relisting differs.
     await verifyLink(await linkOf(srv('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx());
     expect((await failure(verifyLink(await linkOf(forged('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx({ directory: relisted('a') })))).check).toBe(1);

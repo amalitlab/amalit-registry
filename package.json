@@ -34,7 +34,8 @@
     "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts",
     "admin:name-reserve": "tsx src/admin/name-reserve.ts",
     "admin:name-unreserve": "tsx src/admin/name-unreserve.ts",
-    "admin:names-reserved": "tsx src/admin/names-reserved.ts"
+    "admin:names-reserved": "tsx src/admin/names-reserved.ts",
+    "admin:names-import": "tsx src/admin/names-import.ts"
   },
   "dependencies": {
     "@amalit/registry-client": "workspace:*",

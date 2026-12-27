@@ -84,7 +84,7 @@ describe('POST /v1/server/keys and /v1/server/keys/retire (R13)', () => {
     // A receipt in form only: `verifyChain` and `buildLink` read it, they do not verify it (check 3 is not reached below).
     const receipt = `${b64({ alg: 'ES256', typ: 'amalit-receipt+jwt', kid: 'x' })}.${b64(claims)}.${'A'.repeat(86)}`;
     const hop = await buildHop({ issuer: 'eu', kid: k1.kid, privateKey: k1.privateKey, audience: 'us', sub: SUB, receipt });
-    const link = await buildLink({ issuer: 'eu', kid: k1.kid, privateKey: k1.privateKey, audience: 'us', receipt, earlierHops: [] });
+    const link = await buildLink({ issuer: 'eu', kid: k1.kid, privateKey: k1.privateKey, audience: 'us', receipt, earlierHops: [], proof: { m: 'google', value: 'account-1' } });
     const k2 = await newKey();
     await add(k2.publicJwk);
     await retire(k1.kid, k2.server);
@@ -101,6 +101,7 @@ describe('POST /v1/server/keys and /v1/server/keys/retire (R13)', () => {
       now: new Date(),
       claimJti: async () => true,
       fetchBlocked: async () => [],
+      accepts: { google: true, github: true, email: true },
     }).catch((e: unknown) => e);
     expect(refused).toMatchObject({ code: 'LINK_INVALID', check: 1 });
   });

@@ -1,7 +1,7 @@
 /**
  * The claims of the signed formats (plan A6), as strict `zod` schemas: an unknown claim fails. The receipt's schema lives here
- * (moved from `receipt.ts`); the hop, the link and the change are new (amalit-registry#12). The `bind` claim of the link and
- * its check wait for Holger's answer to QAIK and are not here yet: a link that carries one is refused as an unknown claim.
+ * (moved from `receipt.ts`); the hop, the link and the change are new (amalit-registry#12). The `bind` claim of the link is
+ * read at check 8 (it must be one entry), so the link's own schema lets it through as it is and `bindClaimSchema` reads it.
  */
 import { z } from 'zod';
 
@@ -50,6 +50,8 @@ export const linkClaimsSchema = z.strictObject({
   jti: z.string().regex(JTI),
   receipt: z.string(),
   hops: z.array(z.string()),
+  /** One proof of the same person; read by check 8 with {@link bindClaimSchema}, so a bad one says check 8 and not check 1. */
+  bind: z.unknown().optional(),
 });
 
 /**
@@ -64,6 +66,27 @@ export const changeClaimsSchema = z.discriminatedUnion('change', [
   z.strictObject({ v: z.literal(1), iss: z.string().min(1), seq: seconds, change: z.literal('noop') }),
 ]);
 
+/** The longest an Apple developer team may be, in characters (the plan names no format). */
+export const MAX_TEAM = 64;
+
+/** The ways a person can prove they are the same person at the issuing server (plan A6). */
+export const BIND_METHODS = ['google', 'github', 'apple', 'email'] as const;
+export type BindMethod = (typeof BIND_METHODS)[number];
+
+/**
+ * `{ m, d, team? }`: the one sign-in the person picked (`m`), the salted digest of it (`d`: 43 base64url characters, see
+ * `bindDigest`), and for `apple` only the issuer's developer team. Strict: another member, a second entry or a `team` on a
+ * method other than `apple` fails.
+ */
+export const bindClaimSchema = z
+  .strictObject({
+    m: z.enum(BIND_METHODS),
+    d: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    team: z.string().min(1).max(MAX_TEAM).optional(),
+  })
+  .refine((b) => (b.m === 'apple') === (b.team !== undefined));
+
+export type BindClaim = z.infer<typeof bindClaimSchema>;
 export type HopClaims = z.infer<typeof hopClaimsSchema>;
 export type LinkClaims = z.infer<typeof linkClaimsSchema>;
 export type ChangeClaims = z.infer<typeof changeClaimsSchema>;

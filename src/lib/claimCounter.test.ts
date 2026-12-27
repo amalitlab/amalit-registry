@@ -6,6 +6,8 @@ import { codeOf, seedSigningServer, sendSigned, tokenFor } from '../test/signed.
 import { assertClaimAllowed, ClaimCounter } from './claimCounter.js';
 import { RegistryError } from './errors.js';
 import { setServer } from './setServer.js';
+import { executeAdmin } from '../admin/runAdmin.js';
+import { serverSet } from '../admin/serverScripts.js';
 
 afterAll(() => testDb.$disconnect());
 beforeEach(() => resetDb());
@@ -90,6 +92,37 @@ describe('the claim counter', () => {
     await testDb.$transaction((t) => setServer(t, 'eu', { claimLimitPerDay: 20 }));
     const after = await caller();
     expect(() => assertClaimAllowed(counter, after)).not.toThrow();
+  });
+
+  // R11 (amalit-registry#19): the migration procedure raises one server's limit with `server-set`, runs, and sets it back. No new code:
+  // the limit is read from the server's row at each request, so the next `names/reserve` sees it. Through the real route, and through the script.
+  it('a raised claim limit takes effect on the next reserve request, and holds again when it is set back', async () => {
+    const eu = await seedSigningServer('eu');
+    const counter = new ClaimCounter();
+    addN(counter, 3);
+    const app = testApp({ claimCounter: counter });
+    const reserve = async (name: string) => {
+      const body = JSON.stringify({ name });
+      return sendSigned(app, '/v1/names/reserve', body, await tokenFor(eu, '/v1/names/reserve', body));
+    };
+    const env = { DATABASE_URL: process.env.DATABASE_URL, OPERATOR: 'op' };
+    const setLimit = (n: number) => executeAdmin(serverSet, ['--id', 'eu', '--claim-limit-per-day', String(n)], env);
+
+    expect((await setLimit(3)).line).toBe('ok');
+    const refused = await reserve('migrating-one');
+    expect(refused.status).toBe(429);
+    expect(codeOf(refused)).toBe('CLAIM_LIMIT_REACHED');
+
+    expect((await setLimit(10)).line).toBe('ok');
+    const passed = await reserve('migrating-one');
+    expect(passed.status).toBe(200);
+    expect(await testDb.handle.count({ where: { name: 'migrating-one' } })).toBe(1);
+
+    expect((await setLimit(3)).line).toBe('ok');
+    const again = await reserve('migrating-two');
+    expect(again.status).toBe(429);
+    expect(codeOf(again)).toBe('CLAIM_LIMIT_REACHED');
+    expect(await testDb.handle.count({ where: { name: 'migrating-two' } })).toBe(0);
   });
 
   it('a flush that fails keeps every pending count (condition 5)', async () => {

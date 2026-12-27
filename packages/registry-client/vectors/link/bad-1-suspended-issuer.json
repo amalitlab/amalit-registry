@@ -1,7 +1,7 @@
 {
   "name": "bad-1-suspended-issuer",
   "description": "A link issued by a `suspended` server: only a `joined` one may issue.",
-  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkNyYnlPSG9JbkF1aTdMTTJKOTd2ZHZ5Ujlpc1hNbWplSWd4VFRsUUdFZTQiLCJ0eXAiOiJhbWFsaXQtbGluaytqd3QifQ.eyJ2IjoxLCJpc3MiOiJzIiwiYXVkIjoiYyIsImlhdCI6MTc5ODM3Mjc5NSwiZXhwIjoxNzk4MzczMDk1LCJqdGkiOiJ3SHpHWWRITnc3OEQ4X1FVOTJZS3d3IiwicmVjZWlwdCI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW10cFpDSTZJa3BOVWpCNlJFeGlUMmhLVm5Sb2FrTktlbGRMT0VwNlkwbG1OSFZtYUVWa1ptWldjbWx6VTJ0c04xa2lMQ0owZVhBaU9pSmhiV0ZzYVhRdGNtVmpaV2x3ZEN0cWQzUWlmUS5leUoySWpveExDSnBjM01pT2lKb2RIUndjem92TDNKbFoybHpkSEo1TG1WNFlXMXdiR1VpTENKdVlXMWxJam9pYUc5c1oyVnlJaXdpYTJsdVpDSTZJblZ6WlhJaUxDSnpkV0lpT2lJd01USXpORFUyTnpnNVlXSmpaR1ZtTURFeU16UTFOamM0T1dGaVkyUmxaaUlzSW1odmJHUmxjaUk2ZXlKelpYSjJaWElpT2lKeklpd2lhMmxrSWpvaVEzSmllVTlJYjBsdVFYVnBOMHhOTWtvNU4zWmtkbmxTT1dseldFMXRhbVZKWjNoVVZHeFJSMFZsTkNKOWZRLlZVeEg0VWlrc3JJNnMzYktTcWc2Vk5NeS05VEF1MFRwOWNvSS1QMmxYQkU5US0wUlRPOEFWZEVKZnY5bFNUOXVXTVVRclpwY2YwRmNHUzZIak9rN1B3IiwiaG9wcyI6W119.F9VDOTS1xpwmDaWoCo1djhjlBn3_kWAX8ld4XHG0pZk4wPXJgOifZ5bzSond-m-SPzTx-YqAIb4DIewtqmd8Bw",
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkNyYnlPSG9JbkF1aTdMTTJKOTd2ZHZ5Ujlpc1hNbWplSWd4VFRsUUdFZTQiLCJ0eXAiOiJhbWFsaXQtbGluaytqd3QifQ.eyJ2IjoxLCJpc3MiOiJzIiwiYXVkIjoiYyIsImlhdCI6MTc5ODM3Mjc5NSwiZXhwIjoxNzk4MzczMDk1LCJqdGkiOiJpZkpaT1FyOFhualI5NWdWNFJUMWl3IiwicmVjZWlwdCI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW10cFpDSTZJa3BOVWpCNlJFeGlUMmhLVm5Sb2FrTktlbGRMT0VwNlkwbG1OSFZtYUVWa1ptWldjbWx6VTJ0c04xa2lMQ0owZVhBaU9pSmhiV0ZzYVhRdGNtVmpaV2x3ZEN0cWQzUWlmUS5leUoySWpveExDSnBjM01pT2lKb2RIUndjem92TDNKbFoybHpkSEo1TG1WNFlXMXdiR1VpTENKdVlXMWxJam9pYUc5c1oyVnlJaXdpYTJsdVpDSTZJblZ6WlhJaUxDSnpkV0lpT2lJd01USXpORFUyTnpnNVlXSmpaR1ZtTURFeU16UTFOamM0T1dGaVkyUmxaaUlzSW1odmJHUmxjaUk2ZXlKelpYSjJaWElpT2lKeklpd2lhMmxrSWpvaVEzSmllVTlJYjBsdVFYVnBOMHhOTWtvNU4zWmtkbmxTT1dseldFMXRhbVZKWjNoVVZHeFJSMFZsTkNKOWZRLkhaX2syZzRpWHMzMDNUQ2pxbXJWOVc4TGItMHlOUlNxZWxzUGU5YmZ4Umx0SGRyVG9FYjNwV1FlbTZMUzBwNkg0ODY3WUxEUEQwTzFxX2FIMXNlcC13IiwiaG9wcyI6W10sImJpbmQiOnsibSI6ImVtYWlsIiwiZCI6IkJEUlNic09aUkVMZHZMZXhHVGFka1pZLWJmMUlQV0N1NXpvM3NBbEJ5dUUifX0.GwzkpU2t3Shvvcqs4JCZI3R-J1gRw2GNFkkVLb1Ha1H8f1xpdzBdsGkYdyYNHVAXpdQvhvqKy_8qUyKjZJqiDA",
   "expect": {
     "code": "LINK_INVALID",
     "check": 1
@@ -266,5 +266,11 @@
   "directoryFetchedAt": "2026-12-27T11:59:55.000Z",
   "now": "2026-12-27T12:00:00.000Z",
   "self": "c",
-  "registry": "https://registry.example"
+  "registry": "https://registry.example",
+  "accepts": {
+    "google": true,
+    "github": true,
+    "email": true,
+    "appleTeam": "TEAM123456"
+  }
 }

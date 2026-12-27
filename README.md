@@ -209,6 +209,16 @@ those. A `tmp-` row an earlier release made can always be freed, whatever the li
 `pnpm admin:names-reserved` prints the words and writes no event. The first two write one `operator_events` row each (target
 kind `name`, no detail).
 
+### Importing names for a migration (R11)
+
+`pnpm admin:names-import --file <path> --as retired|reserved [--skip-invalid] [--dry-run]` loads a file of names (one a line) as
+`retired` (names a platform gave up: no one may claim them again) or as `reserved` (words). One import is one transaction and one
+`operator_events` row (target kind `names`, the state as target, six counts as details), and it prints counts and line numbers,
+never a name. An invalid line stops the import unless `--skip-invalid`; a name whose row cannot be changed (a live reservation, an
+`active` name, a word or retired row of the other kind) is left as it is and reported by line number, and the command exits 1. An
+expired reservation is taken over. `--dry-run` rolls everything back. The whole procedure, including how a server gets a higher claim
+limit for the days of its migration, is in [`docs/MIGRATION.md`](docs/MIGRATION.md).
+
 ### Signed requests and jobs
 
 A joined server signs each call with one of its `active` Ed25519 keys (`signRequest` and `generateServerKeyPair` in
