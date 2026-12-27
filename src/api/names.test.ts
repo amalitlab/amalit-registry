@@ -90,6 +90,12 @@ describe('POST /v1/names/reserve', () => {
     expect(Buffer.from(row.reservationHash!)).toEqual(sha(reservation));
   });
 
+  it('tells every cache to keep no copy of the answer that carries the token', async () => {
+    const server = await seedSigningServer('eu');
+    const answer = await post(testApp(), server, '/v1/names/reserve', { name: 'juno' });
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('holds for the setting RESERVATION_TTL_SECONDS', async () => {
     const server = await seedSigningServer('eu');
     const answer = await post(testApp({ env: { RESERVATION_TTL_SECONDS: '120' } }), server, '/v1/names/reserve', { name: 'juno' });
@@ -251,6 +257,18 @@ describe('what the routes take and log', () => {
     expect(answer.status).toBe(404);
     expectNoMarkers(out, ['juno', 'eu']);
     expect(await testDb.handle.count({ where: { name: 'juno' } })).toBe(0);
+  });
+
+  it.each(['/V1/Names/Reserve', '/v1/names/reserve/', '/V1/NAMES/RESERVE/'])('%s reaches the route, and its request line names no server either', async (path) => {
+    const server = await seedSigningServer('canary-server-92');
+    const text = JSON.stringify({ name: 'canary-name-5582' });
+    const token = await tokenFor(server, path, text);
+    let answer!: Awaited<ReturnType<typeof call>>;
+    const out = await captureOutput(async () => {
+      answer = await sendSigned(testApp(), path, text, token);
+    });
+    expect(answer.status).toBe(200);
+    expectNoMarkers(out, ['canary-server-92', 'canary-name-5582', JSON.parse(answer.text).reservation]);
   });
 
   it('the log lines of the three routes hold no server id, and no name or token', async () => {
