@@ -50,12 +50,50 @@ describe('recordOperatorEvent', () => {
     expect(await testDb.operatorEvent.count()).toBe(0);
   });
 
+  // The U10 guard judges VALUES, not only labels (#29 SECURITY F1): an id-shaped string is an id wherever it sits but as the target of an
+  // `identity` row, and a key is judged by its normal form (lower case, letters and digits only), so a spelling cannot slip past.
+  const refused = async (event: OperatorEvent, label: string) => {
+    await expect(testDb.$transaction((tx) => recordOperatorEvent(tx, event)), label).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  };
+
+  it('an id as the VALUE of a free key is refused, beside a name target or on its own row kind', async () => {
+    await refused({ ...base, targetKind: 'name', target: 'holger', detail: { note: ID } }, 'name target, free key');
+    await refused({ ...base, targetKind: 'name', target: 'holger', detail: { note: ID.toUpperCase() } }, 'upper-case id');
+    await refused({ ...base, targetKind: 'server', target: 'eu', detail: { ref: ID } }, 'server target, free key');
+    await refused({ ...base, targetKind: 'suspension', target: '7', detail: { ref: ID } }, 'suspension row');
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('an id in `action`, or as the target of a row that is not an identity row, is refused', async () => {
+    await refused({ actor: 'op', action: ID, targetKind: 'name', target: 'holger' }, 'id in action');
+    await refused({ ...base, targetKind: 'server', target: ID }, 'id target on a server row');
+    await refused({ ...base, targetKind: 'name', target: ID }, 'id target on a name row');
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('keys off the list are judged by their normal form', async () => {
+    for (const key of ['identity-id', 'identity_digest', 'subject', 'Identity ID', 'userId', 'id ']) {
+      await refused({ ...base, targetKind: 'name', target: 'holger', detail: { [key]: 'x' } }, `id key ${key}`);
+    }
+    for (const key of ['name ', 'Name', 'handle-name', 'handleText', 'display_name']) {
+      await refused({ ...base, targetKind: 'identity', target: ID, detail: { [key]: 'x' } }, `name key ${key}`);
+    }
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('a detail value that is not a primitive is refused', async () => {
+    await refused({ ...base, targetKind: 'server', target: 'eu', detail: { meta: { name: 'holger' } } as never }, 'nested object');
+    await refused({ ...base, targetKind: 'server', target: 'eu', detail: { list: ['x'] } as never }, 'array');
+    expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
   it('a row with a name only, or an id only, is written', async () => {
     await testDb.$transaction(async (tx) => {
       await recordOperatorEvent(tx, { ...base, targetKind: 'name', target: 'holger', detail: { old_name: 'h' } });
       await recordOperatorEvent(tx, { ...base, targetKind: 'identity', target: ID, detail: { sub: 'x', reason: 'abuse' } });
       await recordOperatorEvent(tx, { ...base, targetKind: 'suspension', target: '7' });
+      await recordOperatorEvent(tx, { ...base, targetKind: 'server', target: 'eu', detail: { reason: 'rotate', n: 2 } });
     });
-    expect(await testDb.operatorEvent.count()).toBe(3);
+    expect(await testDb.operatorEvent.count()).toBe(4);
   });
 });

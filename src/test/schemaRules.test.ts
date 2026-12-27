@@ -51,8 +51,33 @@ describe('U1', () => {
     }
   });
 
+  // #29 SECURITY F2: columns are matched by pattern, and constraints are read across schemas.
+  it('fails for a name and an identity column spelled off the list', async () => {
+    for (const [n, i] of [['label', 'digest'], ['handle_text', 'identity_hash'], ['name_hash', 'subject'], ['name', 'user_id'], ['name', 'id']]) {
+      const found = await findAfter([`CREATE TABLE y (${n} text, ${i} text)`]);
+      expect(found.some((l) => l.includes('table y')), `${n} + ${i}`).toBe(true);
+    }
+  });
+
+  it('fails for a name column on identities (identities.id is an identity column)', async () => {
+    const found = await findAfter(['ALTER TABLE identities ADD COLUMN name text']);
+    expect(found.some((l) => l.includes('table identities')), 'name on identities').toBe(true);
+    const found2 = await findAfter(['ALTER TABLE handles ADD COLUMN id text']);
+    expect(found2.some((l) => l.includes('table handles')), 'id on handles').toBe(true);
+  });
+
+  it('fails for a foreign key from a table in another schema to handles', async () => {
+    const found = await findAfter(['CREATE SCHEMA other_u1', 'CREATE TABLE other_u1.t (a text REFERENCES public.handles(name))']);
+    expect(found.some((l) => l.includes('touches handles')), 'cross-schema fk').toBe(true);
+  });
+
   it('does not count servers.display_name as a name column', async () => {
     const found = await findAfter(['CREATE TABLE z (display_name text, identity_id text)']);
+    expect(found).toEqual([]);
+  });
+
+  it('does not count servers.handle_prefix as a name column', async () => {
+    const found = await findAfter(['CREATE TABLE z2 (handle_prefix text, identity_id text)']);
     expect(found).toEqual([]);
   });
 });

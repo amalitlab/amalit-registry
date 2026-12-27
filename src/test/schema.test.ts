@@ -175,4 +175,28 @@ describe('the two tables have only their columns', () => {
   it('identities: id, state', async () => {
     expect(await columnsOf('identities')).toEqual(['id', 'state']);
   });
+
+  // U2 and U13 (#29 SECURITY F3): no moment is stored next to a name or an id, and the counters hold day totals only.
+  it('U2: handles and identities hold no timestamp but the reservation deadline, and identities.id carries no time', async () => {
+    const stamps = await testDb.$queryRaw<{ table_name: string; column_name: string }[]>`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name IN ('handles', 'identities')
+        AND (data_type LIKE 'timestamp%' OR data_type = 'date' OR data_type LIKE 'time%') ORDER BY 1, 2`;
+    expect(stamps).toEqual([{ table_name: 'handles', column_name: 'reservation_expires_at' }]);
+    const [idCheck] = await testDb.$queryRaw<{ def: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'chk_identities_id'`;
+    expect(idCheck.def).toContain('[0-9a-f]{32}');
+  });
+
+  it('U13: server_counters holds day totals only: server, class, day (a date) and count', async () => {
+    const cols = await testDb.$queryRaw<{ column_name: string; data_type: string }[]>`
+      SELECT column_name, data_type FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'server_counters' ORDER BY column_name`;
+    expect(cols).toEqual([
+      { column_name: 'class', data_type: 'text' },
+      { column_name: 'count', data_type: 'bigint' },
+      { column_name: 'day', data_type: 'date' },
+      { column_name: 'server_id', data_type: 'text' },
+    ]);
+  });
 });
