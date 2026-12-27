@@ -14,10 +14,13 @@ describe('the vocabulary of operator events', () => {
       'registry-key-rotate',
       'server-add',
       'server-approve',
+      'server-key-replace',
+      'server-key-revoke',
       'server-revoke',
       'server-set',
       'server-suspend',
       'server-unsuspend',
+      'suspension-lift',
     ]);
     for (const action of Object.keys(EVENT_VOCABULARY)) expect(action, action).toMatch(/^[a-z]+(-[a-z]+)+$/);
   });
@@ -26,17 +29,18 @@ describe('the vocabulary of operator events', () => {
     for (const [action, kind] of Object.entries({
       'server-add': 'server', 'server-approve': 'server', 'server-suspend': 'server', 'server-unsuspend': 'server', 'server-revoke': 'server', 'server-set': 'server',
       'registry-key-add': 'registry_key', 'registry-key-rotate': 'registry_key',
+      'server-key-replace': 'server', 'server-key-revoke': 'server_key', 'suspension-lift': 'suspension',
     })) {
       expect(EVENT_VOCABULARY[action]!.targetKind, action).toBe(kind);
       expect(eventShapeError({ action, targetKind: kind as never })).toBeNull();
-      for (const wrong of ['name', 'identity', 'suspension', 'run', kind === 'server' ? 'registry_key' : 'server']) {
+      for (const wrong of ['name', 'identity', 'suspension', 'run', kind === 'server' ? 'registry_key' : 'server'].filter((k) => k !== kind)) {
         expect(eventShapeError({ action, targetKind: wrong as never }), `${action} on ${wrong}`).toBe('target-kind');
       }
     }
   });
 
   it('refuses an action that is not in the list, including free text and the old spelling', () => {
-    for (const action of ['x', '', 'ban holger', `ban ${ID}`, ID, 'server_add', 'registry_key.add', 'registry_key.rotate', 'Server-Add', 'server-add ', 'server-key-replace']) {
+    for (const action of ['x', '', 'ban holger', `ban ${ID}`, ID, 'server_add', 'registry_key.add', 'registry_key.rotate', 'Server-Add', 'server-add ', 'server-key-replace ']) {
       expect(eventShapeError({ action, targetKind: 'server' }), JSON.stringify(action)).toBe('action');
     }
   });
@@ -50,6 +54,16 @@ describe('the vocabulary of operator events', () => {
     expect(eventShapeError({ action: 'registry-key-rotate', targetKind: 'registry_key', detail: { retired: null } })).toBeNull();
     expect(eventShapeError({ action: 'server-add', targetKind: 'server' })).toBeNull();
     expect(eventShapeError({ action: 'server-add', targetKind: 'server', detail: {} })).toBeNull();
+  });
+
+  it('accepts the R3b actions with the details they write', () => {
+    expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', target: 'eu', detail: { added: KID, revoked: 0, retired: 2 } } as never)).toBeNull();
+    expect(eventShapeError({ action: 'server-key-revoke', targetKind: 'server_key' })).toBeNull();
+    expect(eventShapeError({ action: 'suspension-lift', targetKind: 'suspension' })).toBeNull();
+    for (const detail of [{ added: ID, revoked: 0, retired: 0 }, { added: KID, revoked: -1, retired: 0 }, { added: KID, revoked: '1', retired: 0 }, { added: KID, reason: 'x' }]) {
+      expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', detail: detail as never }), JSON.stringify(detail)).not.toBeNull();
+    }
+    expect(eventShapeError({ action: 'suspension-lift', targetKind: 'suspension', detail: { identity: ID } })).toBe('detail-key');
   });
 
   it('refuses a detail key the action does not list, and any detail on an action that lists none', () => {

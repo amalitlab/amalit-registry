@@ -32,6 +32,13 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'server-unsuspend': SERVER,
   'server-revoke': SERVER,
   'server-set': { targetKind: 'server', detail: { fields: { kind: 'fields', allowed: SERVER_SETTING_KEYS } } },
+  // R3b (amalit-registry#6): the details are the kid added and counts of the kids the operator named, never an id.
+  'server-key-replace': {
+    targetKind: 'server',
+    detail: { added: { kind: 'kid' }, revoked: { kind: 'count' }, retired: { kind: 'count' } },
+  },
+  'server-key-revoke': { targetKind: 'server_key', detail: {} },
+  'suspension-lift': { targetKind: 'suspension', detail: {} },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
 };
