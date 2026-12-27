@@ -117,9 +117,9 @@ describe('the two scripts', () => {
 
     const events = await testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } });
     expect(events.map((e) => [e.actor, e.action, e.targetKind, e.target, e.detail])).toEqual([
-      [ACTOR, 'registry_key.add', 'registry_key', a.kid, { state: 'current' }],
-      [ACTOR, 'registry_key.add', 'registry_key', b.kid, { state: 'verify_only' }],
-      [ACTOR, 'registry_key.rotate', 'registry_key', b.kid, { retired: a.kid }],
+      [ACTOR, 'registry-key-add', 'registry_key', a.kid, { state: 'current' }],
+      [ACTOR, 'registry-key-add', 'registry_key', b.kid, { state: 'verify_only' }],
+      [ACTOR, 'registry-key-rotate', 'registry_key', b.kid, { retired: a.kid }],
     ]);
   });
 

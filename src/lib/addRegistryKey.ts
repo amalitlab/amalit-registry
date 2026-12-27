@@ -19,7 +19,7 @@ export async function addRegistryKey(db: PrismaClient, input: { publicJwk: unkno
     if (await tx.registryKey.findUnique({ where: { kid } })) throw new RegistryError('BAD_REQUEST');
     const state = (await tx.registryKey.count()) === 0 ? 'current' : 'verify_only';
     await tx.registryKey.create({ data: { kid, publicJwk: { ...publicJwk }, state } });
-    await recordOperatorEvent(tx, { actor: input.actor, action: 'registry_key.add', targetKind: 'registry_key', target: kid, detail: { state } });
+    await recordOperatorEvent(tx, { actor: input.actor, action: 'registry-key-add', targetKind: 'registry_key', target: kid, detail: { state } });
     return { kid, state };
   });
 }

@@ -1,11 +1,19 @@
 /**
- * Writes one `operator_events` row, always inside the transaction of the change it records (it takes a transaction
- * client only). U10: no row holds both a name and an id. The WHOLE row is judged, by values and by labels (see
- * {@link holdsNameAndId}); a row that holds both is refused with `BAD_REQUEST`, before anything is written.
+ * Writes one `operator_events` row, always inside the transaction of the change it records. It takes the client of a
+ * transaction only, and says so in the type (a full `PrismaClient` is a type error) and at run time (a client that has
+ * `$transaction` is refused before anything is written): an event written outside the change's own transaction would outlive a
+ * rollback, or be lost with a commit (#30 item 4).
+ *
+ * Two checks, in this order, each refusing with `BAD_REQUEST` before anything is written:
+ *  1. the VOCABULARY (operatorEventVocabulary.ts, #30 item 9): the action is one of a fixed list and fixes the target kind, and
+ *     each `detail` key is one that action lists, with a value of that key's fixed type. There is no free text in an event, so
+ *     a name, a reason or an id has no place to hide. This is the check that closes the gap no pattern can;
+ *  2. U10: no row holds both a name and an id. The WHOLE row is judged, by values and by labels (see {@link holdsNameAndId}).
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
 import { containsId, isIdentityKey, isIdShaped, isNameKey } from './handleIdentityKeys.js';
+import { eventShapeError } from './operatorEventVocabulary.js';
 
 export type OperatorTargetKind = 'server' | 'server_key' | 'registry_key' | 'name' | 'identity' | 'suspension' | 'run';
 
@@ -44,7 +52,14 @@ export function holdsNameAndId(event: OperatorEvent): boolean {
   return hasName && hasId;
 }
 
-export async function recordOperatorEvent(tx: Prisma.TransactionClient, event: OperatorEvent): Promise<void> {
+/** The client of a transaction: `$transaction` is absent from it, and a `PrismaClient` has one, so a `PrismaClient` does not fit. */
+export type TransactionOnly = Prisma.TransactionClient & { $transaction?: never };
+
+export async function recordOperatorEvent(tx: TransactionOnly, event: OperatorEvent): Promise<void> {
+  if (typeof (tx as { $transaction?: unknown }).$transaction === 'function') {
+    throw new Error('recordOperatorEvent takes the client of a transaction, not a PrismaClient');
+  }
+  if (eventShapeError(event) !== null) throw new RegistryError('BAD_REQUEST');
   if (holdsNameAndId(event)) throw new RegistryError('BAD_REQUEST');
   await tx.operatorEvent.create({
     data: {
