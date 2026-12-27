@@ -18,7 +18,13 @@ describe('@amalit/registry-client', () => {
     expect(existsSync(new URL('src/index.ts', dir))).toBe(true);
   });
 
-  it.skipIf(!existsSync(new URL('dist/index.js', dir)))('the built package exports what the source exports', async () => {
+  // Without a build (a bare local `pnpm test`) this case is skipped, and says so; CI builds first (`pnpm build:client`), so there a
+  // missing `dist` is a failure, not a silent pass (#82 F6).
+  it('the built package exports what the source exports (needs `pnpm build:client`; skipped locally without it, a failure in CI)', async (ctx) => {
+    if (!existsSync(new URL('dist/index.js', dir))) {
+      if (process.env.CI) throw new Error('packages/registry-client/dist is missing: run pnpm build:client before the tests');
+      ctx.skip();
+    }
     const byName = (await import('@amalit/registry-client')) as Record<string, unknown>;
     expect(Object.keys(byName).sort()).toEqual(Object.keys(bySource).sort());
   });

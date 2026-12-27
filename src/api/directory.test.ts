@@ -80,7 +80,8 @@ describe('GET /v1/directory', () => {
     const d = directory(a);
     let text = a.text;
     for (const k of [...d.servers.flatMap((s) => s.keys), ...d.registryKeys]) {
-      for (const v of [k.kid, k.publicJwk.x, k.publicJwk.y]) if (v) text = text.split(v).join('');
+      // A placeholder, not the empty string: cutting a value out could join two halves into a marker.
+      for (const v of [k.kid, k.publicJwk.x, k.publicJwk.y]) if (v) text = text.split(v).join('\u0000');
     }
     for (const marker of ['push', 'note', 'claim', 'limit', 'acked', 'listed', 'region', 'displayName', 'createdAt', 'approvedAt', '"d"']) expect(text).not.toContain(marker);
   });
@@ -128,8 +129,11 @@ describe('GET /v1/directory', () => {
   // #69 item 7: a server with no key at all (kid is null in the join) is listed with an empty key list.
   it('lists a server that has no key, with keys: []', async () => {
     await testDb.serverKey.deleteMany({ where: { serverId: 'joined-u' } });
-    const s = directory(await fetchDirectory()).servers.find((x) => x.id === 'joined-u')!;
+    let a!: Answer;
+    const captured = await captureOutput(async () => { a = await fetchDirectory(); });
+    const s = directory(a).servers.find((x) => x.id === 'joined-u')!;
     expect(s).toMatchObject({ id: 'joined-u', state: 'joined', keys: [] });
+    expect(captured.logs).not.toContain('directory.row_unreadable'); // a keyless server is not a damaged row (#82 L1)
   });
 
   // #69 item 7: a caller that is not joined gets its own code and never the directory (separate codes, not one shared answer).
@@ -142,6 +146,24 @@ describe('GET /v1/directory', () => {
     const r = await call(app, 'GET', PATH, { headers: { authorization: `Amalit-Server ${await tokenFor(c, PATH, '', { method: 'GET' })}` } });
     expect([r.status, codeOf(r)]).toEqual([status, code]);
     expect(r.text).not.toContain('registryKeys');
+  });
+
+  // #82 F8: the control. The same request from a joined caller IS the directory, so the 'never the directory' assertions above can fail.
+  it('a joined caller gets the directory (the control of the cases above)', async () => {
+    const r = await fetchDirectory();
+    expect(r.status).toBe(200);
+    expect(r.text).toContain('registryKeys');
+  });
+
+  // #82 F10: what the client doc promises. Node's fetch turns a hand-set If-None-Match into a request with Cache-Control: no-cache,
+  // and Express answers 200 to that; with cache: 'no-cache' (max-age=0) the same request gets the 304.
+  it("a client with If-None-Match and cache: 'no-cache' gets a 304; with fetch's default cache mode it gets a 200 (the client doc)", async () => {
+    const etag = (await fetchDirectory()).headers.get('etag')!;
+    const send = async (cache: RequestCache) => call(app, 'GET', PATH, { cache, headers: { authorization: `Amalit-Server ${await tokenFor(caller, PATH, '', { method: 'GET' })}`, 'if-none-match': etag } });
+    expect((await send('no-cache')).status).toBe(304);
+    const plain = await send('default');
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get('etag')).toBe(etag);
   });
 
   it('a damaged row is logged again after a day, not before: the directory passes the host clock per call (#78, #59 delta)', async () => {
