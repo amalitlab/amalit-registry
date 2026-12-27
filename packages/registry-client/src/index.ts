@@ -18,7 +18,7 @@ export type {
   DirectoryServerKeyState,
   DirectoryServerState,
 } from './directory.js';
-export { bindDigest, type BindDigestInput } from './bind.js';
+export { bindDigest, matchesBind, type BindDigestInput } from './bind.js';
 export { buildHop, type BuildHopInput } from './hop.js';
 export { buildLink, LINK_LIFETIME_SECONDS, MAX_HOPS, type BuildLinkInput } from './link.js';
 export { COPY_MAX_AGE_SECONDS, IAT_SKEW_SECONDS, verifyChain, verifyLink, type VerifiedLink, type VerifyLinkContext } from './verifyLink.js';

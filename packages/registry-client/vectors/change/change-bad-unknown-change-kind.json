@@ -1,7 +1,7 @@
 {
   "name": "change-bad-unknown-change-kind",
   "description": "A change of a kind that does not exist.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJkZWxldGVkIn0.zy1fSPm5c5lKo1SLYrp3G6l4382ox276DBp4ARJ0_xst8DjuHOBpMsH9JLAxULD36QFvDa_N82uCstRMV5Vy7w",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJkZWxldGVkIn0.9vaIGHvBrTA25uKSGKljamSzziFTyOusopfX8bVYxzw5xEzdVqsaD7J3QmauKV8VV9k1j9UtqFY9Y8F-hINP4A",
   "expect": {
     "code": "CHANGE_INVALID"
   },

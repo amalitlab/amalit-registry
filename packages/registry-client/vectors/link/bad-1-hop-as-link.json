@@ -1,7 +1,7 @@
 {
   "name": "bad-1-hop-as-link",
   "description": "A hop passed off as a link: its `typ` is `amalit-hop+jwt`.",
-  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtaG9wK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJhIiwiYXVkIjoiYyIsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwicmNwdCI6IjFSS3AwX0tvNTZtYlQzNUt4WEFaRHVBbmVHdmxyR0MxSi1HRDZKeWVPdlkiLCJpYXQiOjE3OTgzNzI3NzB9.5OW_KtBPIZTYHZKQ4lFstS8XDz1ZO7ZthQa-UiPKSxEuk_XQWIagFYztFQ2niN26fa_c5p5hy4RIXjWi3EPvDw",
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IjlpUWlSTWhtTjdPZlVUWnhCb20tdkRKN00zeTV4TjJfQVFyTkxGLWxhN3ciLCJ0eXAiOiJhbWFsaXQtaG9wK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJhIiwiYXVkIjoiYyIsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwicmNwdCI6Im8waWRHSG8wUEtNU3N1YUhlWDh2SVhadXMzdmN6MEFyLVlDQ3NfRl82T2ciLCJpYXQiOjE3OTgzNzI3NzB9.mQM6F6SnB2qgLENzGDLQEZy3pUDVYSwD1Ei541tyn1ySunVES57unPVsaG1hZe6QypmPSYzMWgnud4ZL-yaBCg",
   "expect": {
     "code": "LINK_INVALID",
     "check": 1

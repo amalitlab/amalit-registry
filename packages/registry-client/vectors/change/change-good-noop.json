@@ -1,7 +1,7 @@
 {
   "name": "change-good-noop",
   "description": "The no-op kind: it names no identity and has no `id`.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImNoYW5nZSI6Im5vb3AifQ.DJHXMh6sSOQjSwm91rtUMWfjB3J34vn44QGtUDZpe0cZfq0dQk2BjtzUQ4T0DBrU67qVZgrHSmlSIX_QLBxyCA",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImNoYW5nZSI6Im5vb3AifQ.GcjFNxDAS9b-EbNW91lnCQ5zCcLxbgR9a-7zjveVXZ15opwCFxOlG7nfiy-uzGi6fEF95-Z4Yq7bo_h0PBr9Pw",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

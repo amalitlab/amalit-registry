@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bindDigest, RegistryClientError } from './index.js';
+import { bindDigest, matchesBind, RegistryClientError } from './index.js';
 
 const JTI = 'AAAAAAAAAAAAAAAAAAAAAA';
 
 describe('bindDigest', () => {
-  it('is stable: pinned values, computed outside the package as base64url(SHA-256(jti + "\\n" + m + "\\n" + value))', () => {
-    expect(bindDigest({ jti: JTI, m: 'email', value: 'person@example.test' })).toBe('sRGTrKKJG-8d9DTgyWSDc8-n68OYjfe7-YJUsA7OpMs');
-    expect(bindDigest({ jti: JTI, m: 'github', value: '12345' })).toBe('EhDaBK6oevGhQUXg8xTOq9NBxg83x-hEaoxoYGuz7nQ');
+  it('is stable: pinned values, computed outside the package as base64url(SHA-256("amalit-bind-v1\\n" + jti + "\\n" + m + "\\n" + value))', () => {
+    expect(bindDigest({ jti: JTI, m: 'email', value: 'person@example.test' })).toBe('Cbzrj3cKjPRrv8Vfq_8YTE83uxX0KNslfk9KuXMdez0');
+    expect(bindDigest({ jti: JTI, m: 'github', value: '12345' })).toBe('x57VZ7j0wzYIWgR6sqYCXxfq6AE3Y_CiR-JaRk-fKQ0');
   });
 
   it('an email address is trimmed and lower-cased before the digest; no other value is changed', () => {
@@ -50,5 +50,24 @@ describe('bindDigest', () => {
       expect((err as RegistryClientError).code).toBe('BIND_INPUT_INVALID');
       expect(JSON.stringify(err) + String((err as Error).message) + String((err as Error).stack)).not.toMatch(/secret-value/);
     }
+  });
+});
+
+describe('matchesBind', () => {
+  const verified = { jti: JTI, bind: { m: 'email' as const, d: bindDigest({ jti: JTI, m: 'email', value: 'person@example.test' }) } };
+  it('true for the proof the link was built from (the email in any case and with spaces), false for any other', () => {
+    expect(matchesBind(verified, { m: 'email', value: 'person@example.test' })).toBe(true);
+    expect(matchesBind(verified, { m: 'email', value: ' PERSON@example.TEST ' })).toBe(true);
+    expect(matchesBind(verified, { m: 'email', value: 'other@example.test' })).toBe(false);
+    expect(matchesBind(verified, { m: 'github', value: 'person@example.test' })).toBe(false);
+    expect(matchesBind({ ...verified, jti: 'BBBBBBBBBBBBBBBBBBBBBB' }, { m: 'email', value: 'person@example.test' })).toBe(false);
+    expect(matchesBind(verified, { m: 'email', value: '' })).toBe(false);
+  });
+
+  it('for apple the team must match too', () => {
+    const apple = { jti: JTI, bind: { m: 'apple' as const, d: bindDigest({ jti: JTI, m: 'apple', value: 'a-1' }), team: 'TEAM123456' } };
+    expect(matchesBind(apple, { m: 'apple', value: 'a-1', team: 'TEAM123456' })).toBe(true);
+    expect(matchesBind(apple, { m: 'apple', value: 'a-1', team: 'OTHERTEAM1' })).toBe(false);
+    expect(matchesBind(apple, { m: 'apple', value: 'a-1' })).toBe(false);
   });
 });

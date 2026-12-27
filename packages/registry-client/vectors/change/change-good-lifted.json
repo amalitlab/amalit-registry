@@ -1,7 +1,7 @@
 {
   "name": "change-good-lifted",
   "description": "A good change: a suspension lifted.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJsaWZ0ZWQifQ.EDzLTYcYLdHqzGfJLwfDzH8vB5cApPU12YZLMymYW8AASTaUhJ72bBrZSU81zUwP9IAK7Rx00oV-wHIhfK1yfg",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJsaWZ0ZWQifQ.Nfqweno9MZVL9bNmQa9xyUJH415s4YtA-Aq4cs9H2GNtsc2Bhnt98fnYMGvAS1b97asVvBllUrL-EHKihmbRmw",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

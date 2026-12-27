@@ -1,7 +1,7 @@
 {
   "name": "change-seq-plus-one-cursor",
   "description": "`seqStep`: a change numbered 5 when the cursor is 4 is `apply`.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjUsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.1-p-o7jyi66LFwt8Nv5oySjGliSvLWNvHANdbrBuuKZmRYLA_PnSaognyZP0iIr86oJxz2Cj6GJLW9S9WWyyug",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjUsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.kXGnaXwEJOa1tB86WFPFO25UAaAQKC9zFLo0wVMtQcE0s_hRTQ1QdbvmUd7giXn2c0akG_3lEkRxtyg5iJhokw",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

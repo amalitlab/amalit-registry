@@ -1,7 +1,7 @@
 {
   "name": "change-good-suspended",
   "description": "A good change: an identity suspended.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.ZXP7EklL5OvjNmiEVSBxghE5VA9Oq6CZfzzQNowv88YA6uTEI4zNh2RtZv_8MK0-Qg9KA2ZJdWD3FbSAmI5ChQ",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.GYtVaNeJgPoBkwkO7Rzr9oWjPNDJiqd1k4r2ZbXAl7UfK74n55aK6dr-96UsbpStlc121h550C_80kmG78GHTA",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

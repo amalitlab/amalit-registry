@@ -55,7 +55,8 @@ export interface VerifyLinkContext {
   fetchBlocked(id: string): Promise<readonly string[]>;
   /**
    * The sign-in kinds this server can take as proof (check 8): Google, GitHub and email each on or off, and Apple only within one
-   * developer team (a link whose `apple` entry names another team, or any team when `appleTeam` is absent, is refused).
+   * developer team (a link whose `apple` entry names another team, or any team when `appleTeam` is absent, is refused). Check 8 comes
+   * after the prefix query (check 7), as the order is: a link whose `bind` is refused has already used its `jti` and cost one query.
    */
   accepts: { google: boolean; github: boolean; email: boolean; appleTeam?: string };
 }

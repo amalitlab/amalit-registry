@@ -41,7 +41,11 @@ A **change** vector has `token`, `registryKeys` (the directory's registry keys),
 
 ## The proof of the same person (`bind`, check 8)
 
-A link carries one `bind` entry `{ m, d, team? }`: the method the person picked (`google`, `github`, `apple`, `email`), `d = base64url(SHA-256(jti + "\n" + m + "\n" + value))` (the value of an `email` trimmed and lower-cased), and for `apple` only the issuer's developer team. Check 8 reads the shape and the kind; the receiving server recomputes `d` (`bindDigest`) from the proof the person gives and compares. The vectors `bad-8-*` fail at check 8, and a blocked id still fails at check 7 first.
+A link carries one `bind` entry `{ m, d, team? }`: the method the person picked (`google`, `github`, `apple`, `email`), `d = base64url(SHA-256(jti + "\n" + m + "\n" + value))` (the value of an `email` trimmed and lower-cased), and for `apple` only the issuer's developer team. Check 8 reads the shape and the kind; the receiving server recomputes `d` (`bindDigest`) from the proof the person gives and compares. `d` is the SHA-256 of `"amalit-bind-v1\n" + jti + "\n" + m + "\n" + value`; use `matchesBind(verified, proof)` for the compare.
+
+**A link reveals its proof to whoever can guess it.** `d` hides nothing: it is a plain hash that anyone who sees the link can test a guess against, so a provider account id or an email address that is guessed can be confirmed (a GitHub id fell out of a million guesses in 207 ms). The receiver has to recompute `d` from public inputs, so no secret can go into it. So **a link is never logged, never put in a URL or a header a third party sees, and never kept past its 300 seconds** (no server, no proxy, no error report). The registry never receives a link.
+
+The vectors `bad-8-*` fail at check 8, and a blocked id still fails at check 7 first.
 
 ## Rebuilding
 
