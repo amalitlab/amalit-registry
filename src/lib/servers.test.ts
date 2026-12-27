@@ -12,6 +12,12 @@ import { revokeServer } from './revokeServer.js';
 import { setServer } from './setServer.js';
 import { lockIdentities, refreshIdentityState } from './refreshIdentityState.js';
 
+/** The SQLSTATE of a failed raw query, as Prisma reports it (P2010 carries the database's code in `meta.code`). */
+function sqlStateOf(e: unknown): string | undefined {
+  const meta = (e as { meta?: { code?: unknown } } | null)?.meta;
+  return typeof meta?.code === 'string' ? meta.code : undefined;
+}
+
 beforeEach(() => resetDb());
 afterAll(() => testDb.$disconnect());
 
@@ -249,6 +255,42 @@ describe('addServer', () => {
     });
   });
 
+  describe('IPv6 literals, leading-zero ports and any @ are refused, not folded (amalit-registry#63)', () => {
+    const refused = [
+      ['https://[0:0:0:0:0:0:0:1]/p', 'an uncompressed IPv6 literal ([::1])'],
+      ['https://[2001:0db8::1]/p', 'an IPv6 group with a leading zero ([2001:db8::1])'],
+      ['https://[::ffff:127.0.0.1]/p', 'an IPv4-mapped IPv6 literal ([::ffff:7f00:1])'],
+      ['https://[0:0:0:0:0:0:0:1]:8443/p', 'an uncompressed IPv6 literal with a port'],
+      ['https://a.test:0443/p', 'a leading-zero default port (dropped)'],
+      ['https://a.test:00/p', 'a port of two zeros (:0)'],
+      ['https://a.test:08443/p', 'a leading-zero port (:8443)'],
+      ['https://[::1]:08443/p', 'a leading-zero port after an IPv6 literal'],
+      ['https://@a.test/p', 'an empty user part'],
+      ['https://:@a.test/p', 'an empty user and password'],
+    ] as const;
+
+    it.each(refused)('refuses a base_url with %s (%s): url-invalid', async (baseUrl) => {
+      expect(await reasonOf(add({ baseUrl }))).toBe('url-invalid');
+      expect(await testDb.server.count()).toBe(0);
+    });
+
+    it.each(refused)('refuses a push_url with %s (%s): url-invalid, on add and on set', async (pushUrl) => {
+      expect(await reasonOf(add({ pushUrl }))).toBe('url-invalid');
+      await seedServer(testDb, 'z', 'joined');
+      expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'z', { pushUrl })))).toBe('url-invalid');
+    });
+
+    it('keeps an IPv6 literal already in the parser\'s form, folding its case, with or without a port', async () => {
+      await add({ baseUrl: 'https://[2001:DB8::1]:8443/api', pushUrl: 'https://[::1]/p' });
+      expect(await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).toMatchObject({ baseUrl: 'https://[2001:db8::1]:8443/api', pushUrl: 'https://[::1]/p' });
+    });
+
+    it('still folds an empty port and the default port, as documented', async () => {
+      await add({ baseUrl: 'https://a.test:/api', pushUrl: 'https://a.test:443/p' });
+      expect(await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).toMatchObject({ baseUrl: 'https://a.test/api', pushUrl: 'https://a.test/p' });
+    });
+  });
+
   describe('stricter spellings (amalit-registry#50)', () => {
     const refusedEverywhere = [
       ['https://d.example.test/a b', 'a space'],
@@ -283,9 +325,11 @@ describe('addServer', () => {
     });
   });
 
-  // The comment in revokeServer rests on this: a suspension insert takes FOR KEY SHARE on the server row (foreign key) and the
-  // revoke's UPDATE takes FOR NO KEY UPDATE. They do not conflict; FOR SHARE does. R8a's writer needs FOR SHARE and a joined re-check.
-  it('lock modes: a revoke\'s update of the server row does not block a key-share lock (the foreign key) but blocks FOR SHARE', async () => {
+  // The comment in revokeServer rests on this, and R8a (amalit-registry#13) cites it: a suspension insert takes FOR KEY SHARE on
+  // the server row (foreign key) and the revoke's UPDATE takes FOR NO KEY UPDATE. They do not conflict; FOR SHARE does. R8a's
+  // writer needs FOR SHARE and a joined re-check. The real revokeServer holds the row (#63 item 1), and the refusal must be the
+  // lock's own (55P03, lock not available): any other error, a misspelt mode included, fails the test.
+  it('lock modes: an open revokeServer does not block a key-share lock (the foreign key) but blocks FOR SHARE with 55P03', async () => {
     await seedServer(testDb, 'a', 'joined');
     const holder = newClient();
     const probe = newClient();
@@ -293,17 +337,20 @@ describe('addServer', () => {
     const gate = new Promise<void>((r) => { release = r; });
     let held!: () => void;
     const heldP = new Promise<void>((r) => { held = r; });
-    const done = holder.$transaction(async (t) => { await t.$executeRaw`UPDATE servers SET state = 'revoked', revoked_at = now() WHERE id = 'a'`; held(); await gate; }, { timeout: 30_000 });
+    const done = holder.$transaction(async (t) => { await revokeServer(t, 'a'); held(); await gate; }, { timeout: 30_000 });
     try {
       await heldP;
-      const tryLock = (mode: string) => probe.$transaction((t) => t.$queryRawUnsafe(`SELECT id FROM servers WHERE id = 'a' FOR ${mode} NOWAIT`)).then(() => true, () => false);
-      expect(await tryLock('KEY SHARE')).toBe(true);
-      expect(await tryLock('SHARE')).toBe(false);
+      const lockWith = (mode: string) => probe.$transaction((t) => t.$queryRawUnsafe(`SELECT id FROM servers WHERE id = 'a' FOR ${mode} NOWAIT`));
+      expect(await lockWith('KEY SHARE')).toEqual([{ id: 'a' }]);
+      const refused = await lockWith('SHARE').then(() => null, (e: unknown) => e);
+      expect(sqlStateOf(refused)).toBe('55P03');
     } finally {
       release();
       await done;
       await Promise.all([holder.$disconnect(), probe.$disconnect()]);
     }
+    // The held transaction was the real revoke: it committed.
+    expect((await testDb.server.findUniqueOrThrow({ where: { id: 'a' } })).state).toBe('revoked');
   });
 
   it('a refused add writes nothing (the failed insert leaves no server or key)', async () => {
