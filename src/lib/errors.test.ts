@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { serializeError } from './log.js';
 import { ERROR_CODES, httpStatusOf, RegistryError, type ErrorCode } from './errors.js';
 
 const TABLE: Record<number, ErrorCode[]> = {
@@ -22,5 +23,13 @@ describe('errors', () => {
     expect(e.code).toBe('NAME_TAKEN');
     expect(e.message).toBe('NAME_TAKEN');
     expect(e).toBeInstanceOf(Error);
+  });
+
+  it("serializeError keeps an error's code only when it looks like one (SECURITY N1)", () => {
+    const withCode = (code: unknown) => Object.assign(new Error('m'), { code });
+    expect(serializeError(withCode('P1001'))).toMatchObject({ code: 'P1001' });
+    expect(serializeError(withCode('ECONNREFUSED'))).toMatchObject({ code: 'ECONNREFUSED' });
+    expect(serializeError(withCode(23505))).toMatchObject({ code: 23505 });
+    for (const bad of ['name taken: alice', 'x'.repeat(65), 'a/b', '']) expect(serializeError(withCode(bad))).not.toHaveProperty('code');
   });
 });

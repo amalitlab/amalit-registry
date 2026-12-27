@@ -38,14 +38,25 @@ function framesOf(err: Error): string | undefined {
   return frames || undefined;
 }
 
+/**
+ * An error's `code` when it looks like one (`P1001`, `ECONNREFUSED`, `23505`): a short token or a number. Any other
+ * value can be a sentence that holds a name, so it is left out.
+ */
+function codeOf(err: Error): string | number | undefined {
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === 'number' && Number.isFinite(code)) return code;
+  if (typeof code === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(code)) return code;
+  return undefined;
+}
+
 /** An error as a line may carry it: name, code and stack frames; never the message (U5, U9). */
 export function serializeError(value: unknown): unknown {
   if (!(value instanceof Error)) return value;
-  const code = (value as { code?: unknown }).code;
+  const code = codeOf(value);
   const frames = framesOf(value);
   return {
     name: value.name,
-    ...(typeof code === 'string' || typeof code === 'number' ? { code } : {}),
+    ...(code !== undefined ? { code } : {}),
     ...(frames ? { stack: frames } : {}),
   };
 }

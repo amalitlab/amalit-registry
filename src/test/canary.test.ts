@@ -33,6 +33,23 @@ describe('markerForms', () => {
   });
 });
 
+describe('markerForms, encodings of the marker itself (SECURITY F2)', () => {
+  it('also has the marker as hex, base64, base64url, percent-encoded and JSON-escaped', () => {
+    const odd = 'a "b"/c d';
+    const forms = markerForms(odd);
+    const raw = Buffer.from(odd, 'utf8');
+    for (const form of [raw.toString('hex'), raw.toString('base64').replace(/=+$/, ''), raw.toString('base64url'), encodeURIComponent(odd), JSON.stringify(odd).slice(1, -1)]) {
+      expect(forms).toContain(form);
+    }
+  });
+
+  it('catches a marker that a line wrote JSON-escaped or percent-encoded', () => {
+    const odd = 'a "b"/c d';
+    expect(() => expectNoMarkers({ logs: JSON.stringify({ v: odd }), stdout: '', stderr: '', reports: '' }, [odd])).toThrow(/logs/);
+    expect(() => expectNoMarkers({ logs: '', stdout: `/x?q=${encodeURIComponent(odd)}`, stderr: '', reports: '' }, [odd])).toThrow(/stdout/);
+  });
+});
+
 describe('the canary', () => {
   it('fails a route that logs its body', async () => {
     const captured = await postTo((router) => router.post('/test/sample', (req, res) => {

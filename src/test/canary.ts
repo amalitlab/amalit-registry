@@ -2,6 +2,9 @@
  * The canary (U4, U5, U9): a test runs code while {@link captureOutput} collects every way a value can leave the
  * process (the logger, stdout, stderr and the error-report door), then {@link expectNoMarkers} fails if a marker,
  * or its SHA-256 in any common encoding, is in any of them.
+ *
+ * Not watched: a direct write to a file descriptor (`fs.writeSync(1, …)`, `process._rawDebug`), which bypasses
+ * `process.stdout` and `process.stderr`. The code of this repository writes only through `src/lib/log.ts`.
  */
 import { createHash } from 'node:crypto';
 import { watchReports } from '../lib/errorReport.js';
@@ -55,15 +58,28 @@ export async function captureOutput(fn: () => Promise<void> | void): Promise<Cap
 }
 
 /**
- * The marker and its SHA-256 as lower-case hex, base64 and base64url. The base64 form has no `=` padding, so it is also
- * found where a writer dropped the padding.
+ * The forms a marker can leave the process in: the marker itself; the marker as hex, base64 and base64url,
+ * percent-encoded (a URL) and JSON-escaped (a string inside a JSON line); and its SHA-256 as hex, base64 and
+ * base64url. Base64 forms have no `=` padding, so they are also found where a writer dropped it. A base64 form is
+ * found only where the marker was encoded on its own, not at an arbitrary offset inside a larger encoded value.
  */
 export function markerForms(marker: string): string[] {
+  const raw = Buffer.from(marker, 'utf8');
   const digest = createHash('sha256').update(marker).digest();
-  return [marker, digest.toString('hex'), digest.toString('base64').replace(/=+$/, ''), digest.toString('base64url')];
+  return [
+    marker,
+    raw.toString('hex'),
+    raw.toString('base64').replace(/=+$/, ''),
+    raw.toString('base64url'),
+    encodeURIComponent(marker),
+    JSON.stringify(marker).slice(1, -1),
+    digest.toString('hex'),
+    digest.toString('base64').replace(/=+$/, ''),
+    digest.toString('base64url'),
+  ];
 }
 
-const FORM_LABELS = ['plain', 'sha256-hex', 'sha256-base64', 'sha256-base64url'];
+const FORM_LABELS = ['plain', 'hex', 'base64', 'base64url', 'percent', 'json', 'sha256-hex', 'sha256-base64', 'sha256-base64url'];
 
 /**
  * Fails if any form of any marker is in any captured stream. The message names the stream, the marker by its place in

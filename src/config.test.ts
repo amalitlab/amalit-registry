@@ -72,6 +72,14 @@ describe('src/index.ts', () => {
     expect(r.stdout).toBe('');
   }, 60_000);
 
+  it('a refused boot prints no value, even of a valid variable (SECURITY F3)', () => {
+    const env = { DATABASE_URL: 'postgresql://u:PWMARKER@127.0.0.1:1/db', REGISTRY_PUBLIC_URL: 'https://registry.example/', PORT: 'PORTMARKER' };
+    const r = spawnSync(process.execPath, NODE_ARGS, { cwd: ROOT, env, encoding: 'utf8', timeout: 60_000 });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^config\.invalid: PORT REGISTRY_PUBLIC_URL$/m);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/PWMARKER|PORTMARKER|registry\.example/);
+  }, 60_000);
+
   it('control: with a valid configuration the same run opens its port, and SIGTERM ends it with 0', async () => {
     const child = spawn(process.execPath, NODE_ARGS, { cwd: ROOT, env: { ...VALID, PORT: '0', LOG_LEVEL: 'silent' } });
     let stderr = '';
