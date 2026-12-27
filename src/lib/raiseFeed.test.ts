@@ -77,6 +77,12 @@ describe('raiseFeed: the registry half of the restore gap', () => {
     expect(await raise(40 + MAX_FEED_RAISE)).toMatchObject({ to: 40 + MAX_FEED_RAISE });
   });
 
+  it('never passes the largest feed number, even by a small step from a feed already near it', async () => {
+    await testDb.$executeRaw`UPDATE feed_state SET last_seq = ${MAX_FEED_NUMBER - 5} WHERE id = 1`;
+    await expect(raise(MAX_FEED_NUMBER + 1)).rejects.toMatchObject({ reason: 'feed-raise-too-far' });
+    expect(await raise(MAX_FEED_NUMBER)).toMatchObject({ to: MAX_FEED_NUMBER });
+  });
+
   it('can be run again to raise further, and never moves down', async () => {
     await raise(100);
     await raise(200);
@@ -93,6 +99,30 @@ describe('raiseFeed: the registry half of the restore gap', () => {
 });
 
 describe('raiseFeed and the feed writer at the same time', () => {
+  it('waits for the feed row: a holder of the lock keeps the raise out until it commits, and the raise then sees the number the holder wrote', async () => {
+    await addChanges(5);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let locked!: () => void;
+    const hasLock = new Promise<void>((r) => { locked = r; });
+    const holder = testDb.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT last_seq FROM feed_state WHERE id = 1 FOR UPDATE`;
+      await tx.$executeRaw`UPDATE feed_state SET last_seq = 9 WHERE id = 1`;
+      locked();
+      await held;
+    });
+    await hasLock;
+    let done = false;
+    const raising = raise(8).then(() => { done = true; }, (e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(done).toBe(false);
+    release();
+    await holder;
+    const outcome = await raising;
+    expect(outcome).toMatchObject({ reason: 'feed-not-raised' }); // it read 9 after the holder committed, so 8 is not a raise
+    expect(await lastSeq()).toBe(9);
+  });
+
   it('serialised by the feed lock: every number is unique and increasing, none falls between the old end and the raised number, last_seq ends at the highest', async () => {
     await addChanges(5);
     const ids = await Promise.all(Array.from({ length: 8 }, () => seedIdentity(testDb)));
