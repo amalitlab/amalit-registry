@@ -152,7 +152,7 @@ describe('the two scripts', () => {
     const add = registryKeyAddMain(async () => { throw new Error('the KMS is not asked'); });
     try {
       Object.assign(process.env, { REGISTRY_PUBLIC_URL: 'https://registry.example', SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk), NODE_ENV: 'production' });
-      expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 1, line: 'failed: INTERNAL' });
+      expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 1, line: 'failed: config.invalid: SIGNER' });
       expect(await testDb.registryKey.count()).toBe(0);
       process.env.NODE_ENV = 'test';
       expect(await executeAdmin(add, ['--software', '--actor', ACTOR], env)).toEqual({ code: 0, line: 'ok' });

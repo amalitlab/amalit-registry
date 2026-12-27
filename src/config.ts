@@ -5,6 +5,7 @@
  * a value can be a database password, and `src/index.ts` prints the message before it exits.
  */
 import { z } from 'zod';
+import { isDevelopmentEnvironment } from './lib/devEnvironment.js';
 import { privateP256Of, type PrivateP256 } from './lib/p256Jwk.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -93,7 +94,7 @@ function signerProblems(present: Record<string, string>): string[] {
   if (kind !== 'software') return [];
   const problems: string[] = [];
   if (!parseJwk(present.SOFTWARE_SIGNER_JWK)) problems.push('SOFTWARE_SIGNER_JWK');
-  if (present.NODE_ENV !== 'development' && present.NODE_ENV !== 'test') problems.push('SIGNER');
+  if (!isDevelopmentEnvironment(present.NODE_ENV)) problems.push('SIGNER');
   return problems;
 }
 

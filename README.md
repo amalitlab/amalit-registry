@@ -23,8 +23,8 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `PROMISE_URL` | the `docs/PROMISE.md` of this repository | The address of the published promise, served by `GET /v1/info` |
 | `PORT` | `4100` | Listen port |
 | `LOG_LEVEL` | `info` (`silent` under Vitest) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
-| `NODE_ENV` | unset | `production` turns on the production-only refusals of later slices. The software signer needs it to be exactly `development` or `test`: any other value, an odd spelling (`Production`, `prod`) or an unset one counts as production and refuses it |
-| `SIGNER` | `kms` | `kms` signs through AWS KMS; `software` holds a key in the process, for development and tests only. Refused unless `NODE_ENV` is exactly `development` or `test` (also by `pnpm admin:registry-key-add --software`) |
+| `NODE_ENV` | unset | `production` turns on the production-only refusals of later slices. Two things need it to be `development` or `test` after trimming (one rule, `src/lib/devEnvironment.ts`): the software signer, and an `http:` server address in `server-add` and `server-set` (https is always accepted). Any other value, an odd spelling (`Production`, `prod`), an empty one or an unset one counts as production and refuses them, so a local run of those scripts with `http:` addresses needs `NODE_ENV=development` |
+| `SIGNER` | `kms` | `kms` signs through AWS KMS; `software` holds a key in the process, for development and tests only. Refused unless `NODE_ENV` is `development` or `test` after trimming (also by `pnpm admin:registry-key-add --software`) |
 | `KMS_KEY_ID` | required when `SIGNER=kms` | The KMS key that signs: a key id, key ARN, alias name or alias ARN. It must be the `current` row of `registry_keys` |
 | `SOFTWARE_SIGNER_JWK` | required when `SIGNER=software` | A P-256 private JWK (`kty`, `crv`, `x`, `y`, `d`) |
 | `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
