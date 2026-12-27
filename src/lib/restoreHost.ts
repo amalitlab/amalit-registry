@@ -19,13 +19,14 @@ export function holdRestoreState(databaseUrl?: string): Promise<HeldLock> {
   return holdLock(RESTORE_LOCK, databaseUrl === undefined ? {} : { databaseUrl });
 }
 
-/** True while a database session holds the restore-state lock. */
+/** True while a session on THIS database holds the restore-state lock (advisory locks are per database, but `pg_locks` lists the cluster). */
 export async function restoreHostHolds(db: PrismaClient): Promise<boolean> {
   const key = BigInt(lockKey(RESTORE_LOCK));
   const classid = Number(key >> 32n) >>> 0;
   const objid = Number(key & 0xffffffffn) >>> 0;
   const rows = await db.$queryRaw<{ held: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid = ${classid}::oid AND objid = ${objid}::oid) AS held`;
+    SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid = ${classid}::oid AND objid = ${objid}::oid
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS held`;
   return rows[0]?.held === true;
 }
 
