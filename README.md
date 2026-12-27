@@ -171,6 +171,27 @@ would carry its own moment, and a person-by-person run would pair each name with
 Neither script prints anything but `ok` or `failed: <reason>`, and neither keeps a copy of what it is given. Never put a name beside an
 identity number in one report or one command line.
 
+### After a restore: raise the feed number before re-applying suspensions (R12b)
+
+A restore takes the feed number back (it was 50, it is 40; changes 41 to 50 are lost). A suspension the operator re-applies would get
+41, a number a server at 50 has already passed, and that server would skip it: it would never be applied. So, **before** re-applying any
+suspension, raise the feed number past every server's position:
+
+```sh
+RESTORE_STATE=true OPERATOR=me pnpm admin:feed-raise --to <n>
+```
+
+`<n>` is **the highest position any joined server reports, plus 1,000,000** (the margin covers a server that was offline and did not
+answer; the numbers in between are never issued and cost nothing). It runs in the restore state only (the same check as the put-back
+scripts: `RESTORE_STATE=true` in the shell AND a host holding the restore lock), it only ever moves the number up (`failed:
+feed-not-raised` for a number at or below the current one), and one run raises it by at most 1,000,000,000 (`failed: feed-raise-too-far`;
+it can be run again). It writes one `operator_events` row (`feed-raise`, the numbers before and after, no name and no id). A server behind
+the restored position reaches the new number by pulling the feed: a pushed change that is not its next number makes it pull, and a pulled
+answer is applied in order whatever numbers are missing (`seqStep` is for pushed changes only; amalit-server#8929).
+
+After the raise `pnpm admin:stats` shows every server as behind (it compares each server's position with the feed number) until the next
+change is sent or the server pulls; that is expected, not a fault.
+
 ### Suspensions, blocks and the feed (R8a)
 
 A server with `can_suspend` suspends an identity (`POST /v1/identities/suspend`, 60 an hour per server); any joined server lifts

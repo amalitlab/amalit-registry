@@ -8,7 +8,7 @@
  *
  * Lock order, everywhere: the server row, then the identity rows (several: in id order), then the suspension and block rows, then
  * the `feed_state` row. The feed lock is held to commit, so the numbers come out in commit order, and a rolled-back change leaves
- * no gap. A caller that refreshes several ids locks them all first, in id order (revokeServer does: it locks the identities of
+ * no gap (the one gap is the operator's: `raiseFeed` after a restore, R12b, which moves `last_seq` up under the same lock). A caller that refreshes several ids locks them all first, in id order (revokeServer does: it locks the identities of
  * the server's open suspensions, then closes the suspensions, then refreshes each).
  *
  * Contract for a writer of a suspension or a block row (R8a, amalit-registry#13) and for a lifter (R3b, #6): call

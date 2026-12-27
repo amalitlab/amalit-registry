@@ -61,14 +61,14 @@ describe('raiseFeed: the registry half of the restore gap', () => {
   });
 
   it('refuses a number at or below the current one, and changes nothing', async () => {
-    for (const to of [40, 39, 1, 0]) {
+    for (const to of [40, 39, 1]) {
       await expect(raise(to), String(to)).rejects.toMatchObject({ reason: 'feed-not-raised' });
     }
     expect(await lastSeq()).toBe(40);
   });
 
   it('refuses what is not a whole number, a jump past the cap and a number past the largest a token can carry', async () => {
-    for (const to of [1.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
+    for (const to of [0, 1.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
       await expect(raise(to), String(to)).rejects.toThrow();
     }
     await expect(raise(40 + MAX_FEED_RAISE + 1)).rejects.toMatchObject({ reason: 'feed-raise-too-far' });

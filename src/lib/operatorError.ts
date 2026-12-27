@@ -48,6 +48,9 @@ export const OPERATOR_REASONS = [
   // loaded and some names were left as they are (a live reservation, an active name, a word or retired row of the other kind).
   'names-invalid',
   'names-conflicts',
+  // R12b (amalit-registry#127): feed-raise. `feed-not-raised`: the number is at or below the current one (the feed only moves up). `feed-raise-too-far`: one run raises it by more than the cap, or past the largest feed number.
+  'feed-not-raised',
+  'feed-raise-too-far',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];

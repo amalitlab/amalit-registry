@@ -12,6 +12,7 @@ import { restoreStateOf } from '../config.js';
 import { RegistryError } from '../lib/errors.js';
 import { OperatorError } from '../lib/operatorError.js';
 import { recordOperatorEvent } from '../lib/recordOperatorEvent.js';
+import { raiseFeed } from '../lib/raiseFeed.js';
 import { restoreIdentity } from '../lib/restoreIdentity.js';
 import { restoreHostHolds } from '../lib/restoreHost.js';
 import { restoreName } from '../lib/restoreName.js';
@@ -78,5 +79,22 @@ export async function identityRestore(ctx: AdminContext): Promise<void> {
   await ctx.db.$transaction(async (tx) => {
     await restoreIdentity(tx, { id });
     await recordOperatorEvent(tx, { actor: ctx.actor, action: 'identity-restore', targetKind: 'identity', target: id });
+  });
+}
+
+/**
+ * `admin:feed-raise --to <n>` (R12b, amalit-registry#127): before the operator re-applies suspensions after a restore, raises the feed
+ * number to `<n>`, past the highest position any joined server reports (the runbook: that position plus 1,000,000). It only moves up, in
+ * the restore state only, and writes one event with the two numbers (no name, no id), in the same transaction as the raise.
+ */
+export async function feedRaise(ctx: AdminContext): Promise<void> {
+  await inRestoreState(ctx);
+  only(ctx, ['to']);
+  const raw = ctx.args.to;
+  if (typeof raw !== 'string' || !/^[0-9]{1,16}$/.test(raw)) throw new RegistryError('BAD_REQUEST');
+  const to = Number(raw);
+  await ctx.db.$transaction(async (tx) => {
+    const raised = await raiseFeed(tx, to);
+    await recordOperatorEvent(tx, { actor: ctx.actor, action: 'feed-raise', targetKind: 'feed', target: 'last-seq', detail: { from: raised.from, to: raised.to } });
   });
 }

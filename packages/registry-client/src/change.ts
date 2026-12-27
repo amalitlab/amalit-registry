@@ -52,6 +52,10 @@ export async function verifyChange(token: string, registryKeys: readonly Registr
  * What a server does with a change of number `seq` when the last one it applied is `cursor`: at or below the cursor, `skip` (it
  * has it); the cursor plus one, `apply`; higher, `gap` (it missed some: fetch the feed from the cursor).
  *
+ * **`seqStep` is for pushed changes only.** A pulled answer (the feed from the cursor) is complete: its changes are applied in order, whatever
+ * numbers are missing between them, because the registry returns every change after the cursor, so a missing number was never issued or
+ * was lost in a restore (after one, the operator raises the feed number past every server's position, R12b).
+ *
  * **A no-op (`{ noop: true }`) is never applied and never moves the cursor.** It carries the feed's last number, not a number of its
  * own: a server at cursor 41 that missed change 42 and then receives a no-op numbered 42 has not seen 42, and `apply` would make it
  * set its cursor to 42 and lose a suspension. So for a no-op the answer is `skip` at or below the cursor and `gap` above it, and the
