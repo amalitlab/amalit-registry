@@ -39,13 +39,20 @@ export const OPERATOR_REASONS = [
   'key-unnamed',
   // #74: --keep-retired-before takes a date that is not a date, or is in the future
   'date-invalid',
+  // R11 (amalit-registry#19): names-import. `names-invalid`: a line is not loadable and nothing was loaded. `names-conflicts`: the rest was
+  // loaded and some names were left as they are (a live reservation, an active name, a word or retired row of the other kind).
+  'names-invalid',
+  'names-conflicts',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
 
 export class OperatorError extends Error {
-  /** Public key ids (thumbprints), their state and dates, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
-  constructor(readonly reason: OperatorReason, readonly kids: readonly KeyInfo[] = []) {
+  /**
+   * Public key ids (thumbprints), their state and dates, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id.
+   * `lines` are further lines a script prints after `failed: <reason>`: counts and line numbers, never a value (`names-import`).
+   */
+  constructor(readonly reason: OperatorReason, readonly kids: readonly KeyInfo[] = [], readonly lines: readonly string[] = []) {
     super(reason);
     this.name = 'OperatorError';
   }
