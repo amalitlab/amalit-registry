@@ -24,7 +24,11 @@ export function isDatabaseDown(err: unknown): boolean {
 }
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
-  if (err instanceof RegistryError) return sendError(res, err.code);
+  if (err instanceof RegistryError) {
+    // The daily claim limit is fixed at an hour; a rate limit sets its own `Retry-After` before it gets here.
+    if (err.code === 'CLAIM_LIMIT_REACHED') res.set('Retry-After', '3600');
+    return sendError(res, err.code);
+  }
   if (isBodyRefusal(err)) return sendError(res, 'BAD_REQUEST', 400);
   reportError(err, res.locals.requestId as string | undefined);
   if (res.headersSent) {

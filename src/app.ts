@@ -1,29 +1,56 @@
 /**
- * The registry's HTTP app. Middleware in this order: the request id, the request line, the JSON body parser, the
- * routes, the 404 handler, the error handler (last, so nothing reaches Express's default handler).
+ * The registry's HTTP app. Middleware in this order: the request id, the request line, the JSON body parser (which
+ * keeps the bytes it read as `req.rawBody`, for the signed requests' `bh`), the routes, the 404 handler, the error
+ * handler (last, so nothing reaches Express's default handler).
+ *
+ * Each app has its own rate limits, counted in memory: one app is one host (plan A10).
  */
 import express, { Router, type Express } from 'express';
 import { errorHandler, notFound } from './api/errorHandler.js';
 import { publicRoutes } from './api/public.js';
 import { requestId, requestLog } from './api/requestLog.js';
+import { makeRequireServer, type RequireServer } from './api/signed.js';
 import type { Config } from './config.js';
 import type { PrismaClient } from './generated/prisma/index.js';
+import type { Clock } from './lib/dbClock.js';
+import { createRateLimits, type RateLimits } from './lib/rateLimits.js';
+
+/** What a route module needs to mount signed routes. */
+export interface SignedRoutes {
+  requireServer: RequireServer;
+  limits: RateLimits;
+}
 
 /**
+ * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
- *   through the same request line and error handler.
+ *   through the same request line and error handler; given the app's `requireServer` for signed test routes.
  */
-export function buildApp(deps: { config: Config; db: PrismaClient }, testRoutes?: (router: Router) => void): Express {
+export function buildApp(
+  deps: { config: Config; db: PrismaClient; clock?: Clock },
+  testRoutes?: (router: Router, signed: SignedRoutes) => void,
+): Express {
   const app = express();
   app.disable('x-powered-by');
+  // `req.ip` is the address that many proxies in front of this one saw (R12 sets it behind a proxy).
+  app.set('trust proxy', deps.config.trustProxyHops);
+  const limits = createRateLimits(deps.config.limits);
+  const signed: SignedRoutes = { requireServer: makeRequireServer({ ...deps, limits }), limits };
   app.use(requestId);
   app.use(requestLog);
-  app.use(express.json({ limit: '256kb' }));
+  app.use(
+    express.json({
+      limit: '256kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }),
+  );
   // Mounted at the root, so `req.route.path` is the whole pattern (`/v1/info`).
-  app.use(publicRoutes(deps));
+  app.use(publicRoutes({ ...deps, limits }));
   if (testRoutes) {
     const router = Router();
-    testRoutes(router);
+    testRoutes(router, signed);
     app.use(router);
   }
   app.use(notFound);
