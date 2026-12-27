@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from '../lib/errors.js';
+import { asyncRoute } from './respond.js';
 import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
@@ -68,8 +69,8 @@ describe('errors', () => {
     expectNoMarkers(captured, ['SECRET-MARKER']);
   });
 
-  it('an async route that rejects answers INTERNAL too', async () => {
-    const app = testApp({ routes: (router) => router.get('/test/rejects', async () => Promise.reject(new Error('SECRET-MARKER'))) });
+  it('an async route (through asyncRoute) that rejects answers INTERNAL too', async () => {
+    const app = testApp({ routes: (router) => router.get('/test/rejects', asyncRoute(async () => Promise.reject(new Error('SECRET-MARKER')))) });
     const captured = await captureOutput(async () => {
       expect((await call(app, 'GET', '/test/rejects')).text).toBe(INTERNAL);
     });

@@ -1,5 +1,102 @@
-import { pino, type Logger } from 'pino';
-export const log: Logger = pino({ level: 'silent' });
-export interface RequestLogFields { requestId: string; route: string; status: number; code: string; ms: number; server?: string }
-export function redirectLogOutput(_stream: { write(line: string): void }): () => void { throw new Error('not implemented'); }
-export function logRequest(_fields: RequestLogFields): void { throw new Error('not implemented'); }
+/**
+ * The registry's one logger: pino, one JSON line per event on stdout, `service: "amalit-registry"`, no pid or hostname.
+ *
+ * U4: logs are for troubleshooting and hold no name and no id. A request line ({@link logRequest}) takes a closed list
+ * of fields, checked by its type and again at run time. An `Error` is written as its name, its code and its stack
+ * frames, never its message, which can hold anything the code that threw put in it (as amalit-server's logger does).
+ * There is no key-based redaction: it would hide a leak from the canary (src/test/canary.ts) instead of failing it.
+ *
+ * `LOG_LEVEL` picks the level, `silent` by default under Vitest; `src/index.ts` sets the checked level of the
+ * configuration once it has loaded it.
+ */
+import { pino, type DestinationStream, type Logger } from 'pino';
+import { LOG_LEVELS, type LogLevel } from '../config.js';
+
+export const SERVICE_NAME = 'amalit-registry';
+
+function initialLevel(env: NodeJS.ProcessEnv = process.env): LogLevel {
+  const raw = env.LOG_LEVEL?.trim().toLowerCase();
+  if (raw && (LOG_LEVELS as readonly string[]).includes(raw)) return raw as LogLevel;
+  return env.VITEST ? 'silent' : 'info';
+}
+
+/** An error as a line may carry it: name, code and stack frames; the message, and the stack's first line that repeats it, are dropped. */
+export function serializeError(value: unknown): unknown {
+  if (!(value instanceof Error)) return value;
+  const code = (value as { code?: unknown }).code;
+  const frames = typeof value.stack === 'string' ? value.stack.split('\n').filter((line) => /^\s+at /.test(line)).join('\n') : undefined;
+  return {
+    name: value.name,
+    ...(typeof code === 'string' || typeof code === 'number' ? { code } : {}),
+    ...(frames ? { stack: frames } : {}),
+  };
+}
+
+// Synchronous writes, so that a line written just before `process.exit` is not lost.
+let stdout: DestinationStream | null = null;
+let redirected: { write(line: string): void } | null = null;
+const destination: DestinationStream = {
+  write: (line: string) => {
+    (redirected ?? (stdout ??= pino.destination({ dest: 1, sync: true }))).write(line);
+  },
+};
+
+/** The root logger. Nothing builds a second one. */
+export const log: Logger = pino(
+  {
+    level: initialLevel(),
+    base: { service: SERVICE_NAME },
+    timestamp: pino.stdTimeFunctions.isoTime,
+    formatters: { level: (label) => ({ level: label }) },
+    serializers: { err: serializeError, error: serializeError },
+    // pino takes an error's message as the line's message when the call gives none: give it the error's name instead.
+    hooks: {
+      logMethod(args, method) {
+        const [first, second] = args as unknown[];
+        if (typeof second !== 'string') {
+          if (first instanceof Error) return method.call(this, { err: first }, first.name);
+          const err = (first as { err?: unknown } | null)?.err;
+          if (err instanceof Error && (first as { msg?: unknown }).msg === undefined) return method.call(this, first as object, err.name);
+        }
+        return method.apply(this, args);
+      },
+    },
+  },
+  destination,
+);
+
+/**
+ * Sends every line to `stream` instead of stdout (tests), at `level` if given. Returns the undo, which restores the
+ * previous stream and level.
+ */
+export function redirectLogOutput(stream: { write(line: string): void }, level?: LogLevel): () => void {
+  const previousStream = redirected;
+  const previousLevel = log.level;
+  redirected = stream;
+  if (level) log.level = level;
+  return () => {
+    redirected = previousStream;
+    log.level = previousLevel;
+  };
+}
+
+/** The fields of a request line (U4), and no others. */
+export interface RequestLogFields {
+  /** Made by the server, never taken from a header. */
+  requestId: string;
+  /** The route's pattern, or `unmatched`: never the URL, which can carry a query string. */
+  route: string;
+  status: number;
+  /** `OK`, or the error code answered. */
+  code: string;
+  ms: number;
+  /** The calling server, from the signed request (R4); never on `/v1/names/*` or `/v1/receipts/*`. */
+  server?: string;
+}
+
+/** Writes one request line. Only the listed fields are copied, so an object with more properties adds nothing. */
+export function logRequest(fields: RequestLogFields): void {
+  const line: RequestLogFields = { requestId: fields.requestId, route: fields.route, status: fields.status, code: fields.code, ms: fields.ms };
+  if (fields.server !== undefined) line.server = fields.server;
+  log.info(line);
+}
