@@ -31,7 +31,8 @@ const resultOf = (p: Promise<unknown>): Promise<string> =>
     throw e;
   });
 const keys = async (serverId = 'eu') => Object.fromEntries((await testDb.serverKey.findMany({ where: { serverId } })).map((k) => [k.kid, k]));
-const activeKids = async (serverId = 'eu') => (await testDb.serverKey.findMany({ where: { serverId, state: 'active' }, orderBy: { kid: 'asc' } })).map((k) => k.kid);
+/** Sorted here, in JavaScript: the database orders by its collation (en_US), and a test that compares with `.sort()` must not depend on it. */
+const activeKids = async (serverId = 'eu') => (await testDb.serverKey.findMany({ where: { serverId, state: 'active' } })).map((k) => k.kid).sort();
 
 /** A joined server whose one active key is a REAL key; returns that key's kid. */
 async function realServer(id = 'eu'): Promise<string> {
