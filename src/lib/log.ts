@@ -62,28 +62,47 @@ export function serializeError(value: unknown): unknown {
 }
 
 const MAX_DEPTH = 8;
+const MAX_VALUES = 10_000;
 
 /**
  * A line's fields with every `Error` in them replaced by {@link serializeError}, so an error's own properties (a
  * Prisma error's `meta` can hold a column value) never reach a line. It fails closed:
  * - arrays, plain objects and class instances are walked (their own enumerable properties, as JSON writes them), so an
  *   `Error` held by any of them is reached;
- * - a value with a `toJSON` method (`Date`, `Buffer`) is left to it, and a `Map` or `Set` is left as is (JSON writes
- *   them as `{}`);
- * - a value that is its own ancestor becomes `"[circular]"`, and one below {@link MAX_DEPTH} levels `"[too deep]"`, so
- *   neither reaches the line unwalked. A value reached twice without a cycle is walked each time.
+ * - a value with its own `toJSON` is replaced by what `toJSON` returns, walked the same way (#28), so an `Error` in it
+ *   is reached too; a `toJSON` that throws writes `"[unserializable]"`. `Date` and `Buffer` keep their own `toJSON`,
+ *   and a `Map` or `Set` is left as is (JSON writes them as `{}`);
+ * - a value that is its own ancestor becomes `"[circular]"`, one below {@link MAX_DEPTH} levels `"[too deep]"`, and every
+ *   value after the first {@link MAX_VALUES} of a line `"[too many]"` (#28: a shared object is walked each time it is
+ *   reached, so a line could otherwise fan out as k^8). A value reached twice without a cycle is walked each time.
  */
-export function serializeErrorsIn(value: unknown, depth = 0, path: Set<object> = new Set()): unknown {
+export function serializeErrorsIn(value: unknown): unknown {
+  return walk(value, 0, new Set(), { left: MAX_VALUES });
+}
+
+function walk(value: unknown, depth: number, path: Set<object>, budget: { left: number }): unknown {
+  if (budget.left <= 0) return '[too many]';
+  budget.left -= 1;
   if (value instanceof Error) return serializeError(value);
   if (value === null || typeof value !== 'object') return value;
-  if (typeof (value as { toJSON?: unknown }).toJSON === 'function' || value instanceof Map || value instanceof Set) return value;
+  if (value instanceof Date || Buffer.isBuffer(value) || value instanceof Map || value instanceof Set) return value;
   if (path.has(value)) return '[circular]';
   if (depth >= MAX_DEPTH) return '[too deep]';
   path.add(value);
   try {
-    if (Array.isArray(value)) return value.map((item) => serializeErrorsIn(item, depth + 1, path));
+    const toJSON = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === 'function') {
+      let result: unknown;
+      try {
+        result = toJSON.call(value);
+      } catch {
+        return '[unserializable]';
+      }
+      return walk(result, depth + 1, path, budget);
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1, path, budget));
     const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) out[key] = serializeErrorsIn(item, depth + 1, path);
+    for (const [key, item] of Object.entries(value)) out[key] = walk(item, depth + 1, path, budget);
     return out;
   } finally {
     path.delete(value);
