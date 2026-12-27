@@ -31,9 +31,11 @@ export async function revokeServer(tx: Prisma.TransactionClient, id: string): Pr
   // RETURNING: a suspension this server wrote after the SELECT above is closed too, so its identity is locked and refreshed as
   // well, before the first refresh can take the feed lock. THIS LATE PATH IS NOT PINNED BY A TEST, and it can deadlock against a
   // lifter: its extra ids are locked after the first batch, not in one id order with it. It is reachable only until R8a
-  // (amalit-registry#13) is built: R8a's suspension writer must lock the server row and re-check `joined`, and this transaction
-  // holds that row's lock from its first statement, so no suspension can appear after the SELECT. This comment is the whole
-  // protection until then (#41 item 4; the server-row lock is noted on #13).
+  // (amalit-registry#13) is built. R8a's suspension writer must take `FOR SHARE` (or stronger) on the server row and re-check
+  // `joined`: the insert's foreign key takes only `FOR KEY SHARE` on that row, and the `UPDATE servers SET state` above takes
+  // `FOR NO KEY UPDATE`, which do NOT conflict (a test in servers.test.ts pins this), so the foreign key alone would let a
+  // suspension appear after the SELECT. With `FOR SHARE` the writer waits for this transaction and then sees `revoked`. This
+  // comment is the whole protection until then (#41 item 4, #50 item 1; the condition is on #13).
   const closed = await tx.$queryRaw<{ identity_id: string }[]>`UPDATE identity_suspensions SET lifted_at = now() WHERE server_id = ${id} AND lifted_at IS NULL RETURNING identity_id`;
   const all = [...new Set([...ids, ...closed.map((r) => r.identity_id)])].sort();
   if (all.length !== ids.length) await lockIdentities(tx, all);
