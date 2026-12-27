@@ -1,5 +1,5 @@
 /** R3b (amalit-registry#6): the four key operations. Each test was written first and seen to fail. */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { calculateJwkThumbprint } from 'jose';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { resetDb, testDb } from '../test/db.js';
@@ -33,6 +33,40 @@ const resultOf = (p: Promise<unknown>): Promise<string> =>
 const keys = async (serverId = 'eu') => Object.fromEntries((await testDb.serverKey.findMany({ where: { serverId } })).map((k) => [k.kid, k]));
 /** Sorted here, in JavaScript: the database orders by its collation (en_US), and a test that compares with `.sort()` must not depend on it. */
 const activeKids = async (serverId = 'eu') => (await testDb.serverKey.findMany({ where: { serverId, state: 'active' } })).map((k) => k.kid).sort();
+
+/** Both results, typed per position (a `Promise.all` of two promises of different types, with no cast to hide a change in a helper's result type). */
+const bothOf = <X, Y>(x: Promise<X>, y: Promise<Y>): Promise<[X, Y]> => Promise.all([x, y]);
+
+/**
+ * Forces the commit order of two transactions from the test, with the real operations and no hook in the source. `first` runs
+ * to its last statement in its own transaction and then HOLDS the commit; `second` starts, and the test waits until the database
+ * shows a backend waiting on a lock (it is queued behind `first`'s row lock); only then is `first` let go to commit, and `second`
+ * proceeds against what `first` committed. Returns each side's result ('ok' or the refusal's code), `first` first.
+ */
+async function commitInOrder(
+  firstDb: PrismaClient, first: (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<unknown>,
+  secondDb: PrismaClient, second: (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<unknown>,
+): Promise<[string, string]> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let ran!: () => void;
+  const firstRan = new Promise<void>((resolve) => { ran = resolve; });
+  const firstResult = resultOf(inTx(firstDb, async (t) => { await first(t); ran(); await held; }));
+  // If `first` is refused before its last statement it never reaches the hold: its result settles instead.
+  await Promise.race([firstRan, firstResult]);
+  const secondResult = resultOf(inTx(secondDb, second));
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const [{ waiting }] = await testDb.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*)::bigint AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'`;
+    if (Number(waiting) > 0) break;
+    if (Date.now() > deadline) { release(); throw new Error('the second transaction never queued behind the first'); }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  release();
+  return bothOf(firstResult, secondResult);
+}
 
 /** A joined server whose one active key is a REAL key; returns that key's kid. */
 async function realServer(id = 'eu'): Promise<string> {
@@ -152,7 +186,7 @@ describe('addServerKey', () => {
     }
   });
 
-  it('a revoke and an add in parallel leave no active key (20 rounds, both orders)', async () => {
+  it('a revoke and an add in parallel leave no active key (20 unforced rounds, both start orders)', async () => {
     const a = newClient();
     const b = newClient();
     try {
@@ -165,11 +199,11 @@ describe('addServerKey', () => {
         if (i % 2) {
           const addP = startAdd();
           const rev = startRev();
-          [added] = (await Promise.all([addP, rev])) as [string, unknown];
+          [added] = await bothOf(addP, rev);
         } else {
           const rev = startRev();
           const addP = startAdd();
-          [, added] = (await Promise.all([rev, addP])) as [unknown, string];
+          [, added] = await bothOf(rev, addP);
         }
         expect(['ok', 'SERVER_REVOKED'], `round ${i}: the add answered ${added}`).toContain(added);
         expect(await activeKids(), `round ${i}`).toEqual([]);
@@ -178,6 +212,34 @@ describe('addServerKey', () => {
       await a.$disconnect();
       await b.$disconnect();
     }
+  });
+
+  // Each commit order, forced from the test (the first transaction holds its commit until the second is queued behind its lock).
+  describe('a revoke and an add, each commit order forced', () => {
+    const addIn = (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() });
+    const revokeIn = (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => revokeServer(t, 'eu');
+    let a: PrismaClient;
+    let b: PrismaClient;
+    beforeEach(() => { a = newClient(); b = newClient(); });
+    afterEach(async () => { await a.$disconnect(); await b.$disconnect(); });
+
+    it('the add commits first: it is ok, then the revoke takes the new key too', async () => {
+      const k1 = await realServer();
+      expect(await commitInOrder(a, addIn, b, revokeIn)).toEqual(['ok', 'ok']);
+      const all = await keys();
+      expect(Object.keys(all)).toHaveLength(2);
+      expect(Object.values(all).every((k) => k.state === 'revoked')).toBe(true);
+      expect(all[k1]!.state).toBe('revoked');
+      expect(await activeKids()).toEqual([]);
+    });
+
+    it('the revoke commits first: the add is refused SERVER_REVOKED and no key is written', async () => {
+      const k1 = await realServer();
+      expect(await commitInOrder(a, revokeIn, b, addIn)).toEqual(['ok', 'SERVER_REVOKED']);
+      expect(Object.keys(await keys())).toEqual([k1]);
+      expect((await keys())[k1]!.state).toBe('revoked');
+      expect(await activeKids()).toEqual([]);
+    });
   });
 });
 
@@ -219,7 +281,7 @@ describe('retireServerKey', () => {
 });
 
 describe('replaceServerKeys (the operator)', () => {
-  const replace = (over: Partial<{ newPublicJwk: unknown; revoke: string[]; retire: string[]; keep: string[]; serverId: string }> = {}, db: PrismaClient = testDb) =>
+  const replace = (over: Partial<{ newPublicJwk: unknown; revoke: string[]; retire: string[]; keep: string[]; keepRetiredBefore: Date; serverId: string }> = {}, db: PrismaClient = testDb) =>
     inTx(db, (t) => replaceServerKeys(t, { serverId: 'eu', newPublicJwk: newPublicJwk(), revoke: [], retire: [], keep: [], ...over } as never));
 
   /** K1 is the real key, the thief added T and retired K1. */
@@ -344,7 +406,7 @@ describe('replaceServerKeys (the operator)', () => {
     }
   });
 
-  it('a replace after a revoke, and the two in parallel, leave no active key (20 rounds, both orders)', async () => {
+  it('a replace and a revoke in parallel leave no active key (20 unforced rounds, both start orders)', async () => {
     const a = newClient();
     const b = newClient();
     try {
@@ -357,11 +419,11 @@ describe('replaceServerKeys (the operator)', () => {
         if (i % 2) {
           const rep = startRep();
           const rev = startRev();
-          [replaced] = (await Promise.all([rep, rev])) as [string, unknown];
+          [replaced] = await bothOf(rep, rev);
         } else {
           const rev = startRev();
           const rep = startRep();
-          [, replaced] = (await Promise.all([rev, rep])) as [unknown, string];
+          [, replaced] = await bothOf(rev, rep);
         }
         expect(['ok', 'server-revoked'], `round ${i}: the replace answered ${replaced}`).toContain(replaced);
         expect(await activeKids(), `round ${i}`).toEqual([]);
@@ -372,6 +434,33 @@ describe('replaceServerKeys (the operator)', () => {
     }
   });
 
+  // Each commit order, forced from the test (the sequential replace after a revoke is "a revoked server gets no key" above).
+  describe('a replace and a revoke, each commit order forced', () => {
+    type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
+    let a: PrismaClient;
+    let b: PrismaClient;
+    let k1: string;
+    beforeEach(async () => { a = newClient(); b = newClient(); k1 = await realServer(); });
+    afterEach(async () => { await a.$disconnect(); await b.$disconnect(); });
+    const replaceIn = (t: Tx) => replaceServerKeys(t, { serverId: 'eu', newPublicJwk: newPublicJwk(), revoke: [], retire: [], keep: [k1] } as never);
+    const revokeIn = (t: Tx) => revokeServer(t, 'eu');
+
+    it('the replace commits first: it is ok, then the revoke takes the new key too', async () => {
+      expect(await commitInOrder(a, replaceIn, b, revokeIn)).toEqual(['ok', 'ok']);
+      const all = await keys();
+      expect(Object.keys(all)).toHaveLength(2);
+      expect(Object.values(all).every((k) => k.state === 'revoked')).toBe(true);
+      expect(await activeKids()).toEqual([]);
+    });
+
+    it('the revoke commits first: the replace is refused server-revoked and no key is written', async () => {
+      expect(await commitInOrder(a, revokeIn, b, replaceIn)).toEqual(['ok', 'server-revoked']);
+      expect(Object.keys(await keys())).toEqual([k1]);
+      expect((await keys())[k1]!.state).toBe('revoked');
+      expect(await activeKids()).toEqual([]);
+    });
+  });
+
   it('an active key the operator did not name is refused with key-unnamed, which carries its kid; nothing changes', async () => {
     const k1 = await realServer();
     const t = await add(); // the thief's key: active and not named
@@ -379,7 +468,7 @@ describe('replaceServerKeys (the operator)', () => {
     const err = await replace({ revoke: [k1] }).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(OperatorError);
     expect((err as OperatorError).reason).toBe('key-unnamed');
-    expect((err as OperatorError).kids).toEqual([{ kid: t, state: 'active' }]);
+    expect((err as OperatorError).kids).toMatchObject([{ kid: t, state: 'active' }]);
     expect(await keys()).toEqual(before);
   });
 
@@ -390,7 +479,7 @@ describe('replaceServerKeys (the operator)', () => {
     const before = await keys();
     const err = await replace({ keep: [k1] }).then(() => null, (e: unknown) => e);
     expect((err as OperatorError).reason).toBe('key-unnamed');
-    expect((err as OperatorError).kids).toEqual([{ kid: t, state: 'retired' }]);
+    expect((err as OperatorError).kids).toMatchObject([{ kid: t, state: 'retired' }]);
     expect(await keys()).toEqual(before);
     const out = await replace({ keep: [k1], revoke: [t] });
     expect((await keys())[t]!.state).toBe('revoked');
@@ -454,6 +543,77 @@ describe('replaceServerKeys (the operator)', () => {
     expect(out.active.slice().sort()).toEqual([k1, out.kid].sort());
   });
 
+  describe('keepRetiredBefore (#74)', () => {
+    /** K1 active; R1 retired on 2026-01-01, R2 retired on 2026-06-01 (set by SQL: the registry's clock is not backdated by an operation). */
+    async function withRetired(): Promise<{ k1: string; r1: string; r2: string }> {
+      const k1 = await realServer();
+      const mk = async (when: string) => {
+        const jwk = newPublicJwk();
+        const kid = await kidOf(jwk);
+        await testDb.serverKey.create({ data: { kid, serverId: 'eu', publicJwk: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, state: 'retired', createdAt: new Date('2025-12-01T00:00:00Z'), retiredAt: new Date(when) } });
+        return kid;
+      };
+      return { k1, r1: await mk('2026-01-01T00:00:00Z'), r2: await mk('2026-06-01T00:00:00Z') };
+    }
+
+    it('keeps every key retired before the date: they stay retired and are listed; every other key must still be named', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const out = await replace({ keep: [k1, r2], keepRetiredBefore: new Date('2026-03-01T00:00:00Z') });
+      expect(out.retired.slice().sort()).toEqual([r1, r2].sort());
+      expect((await keys())[r1]!.state).toBe('retired');
+      expect(out.keys.find((k) => k.kid === r1)).toMatchObject({ state: 'retired', retiredAt: new Date('2026-01-01T00:00:00Z'), createdAt: new Date('2025-12-01T00:00:00Z') });
+    });
+
+    it('a key retired after the date and not named is refused with key-unnamed, carrying its dates; nothing changes', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const before = await keys();
+      const err = await replace({ keep: [k1], keepRetiredBefore: new Date('2026-03-01T00:00:00Z') }).then(() => null, (e: unknown) => e);
+      expect((err as OperatorError).reason).toBe('key-unnamed');
+      expect((err as OperatorError).kids).toEqual([{ kid: r2, state: 'retired', createdAt: new Date('2025-12-01T00:00:00Z'), retiredAt: new Date('2026-06-01T00:00:00Z') }]);
+      expect(await keys()).toEqual(before);
+      expect((await keys())[r1]!.state).toBe('retired');
+    });
+
+    it('an active key is never kept by the date, and a key named in --revoke is revoked even when it was retired before the date', async () => {
+      const { k1, r1 } = await withRetired();
+      expect(await codeOf(replace({ keepRetiredBefore: new Date('2026-03-01T00:00:00Z'), revoke: [r1] }))).toBe('key-unnamed'); // K1 is active and unnamed
+      const out = await replace({ keepRetiredBefore: new Date('2026-12-26T00:00:00Z'), revoke: [r1], keep: [k1] });
+      expect((await keys())[r1]!.state).toBe('revoked');
+      expect(out.retired.length).toBe(1); // R2
+    });
+
+    it('an active key created before the date is still unnamed: the date never keeps an active key, a thief\'s added key included', async () => {
+      const { k1, r1 } = await withRetired();
+      await testDb.serverKey.update({ where: { kid: k1 }, data: { createdAt: new Date('2025-12-01T00:00:00Z') } }); // created before the date
+      const err = await replace({ keepRetiredBefore: new Date('2026-12-26T00:00:00Z'), revoke: [r1] }).then(() => null, (e: unknown) => e);
+      expect((err as OperatorError).reason).toBe('key-unnamed');
+      expect((err as OperatorError).kids.map((k) => [k.kid, k.state])).toEqual([[k1, 'active']]);
+      expect((await keys())[r1]!.state).toBe('retired'); // nothing changed
+    });
+
+    it('the date is strict: a key retired exactly at it is not kept and must be named; one millisecond later it is kept', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const at = new Date('2026-01-01T00:00:00Z'); // R1's retired_at
+      const err = await replace({ keep: [k1, r2], keepRetiredBefore: at }).then(() => null, (e: unknown) => e);
+      expect((err as OperatorError).reason).toBe('key-unnamed');
+      expect((err as OperatorError).kids.map((k) => k.kid)).toEqual([r1]);
+      const out = await replace({ keep: [k1, r2], keepRetiredBefore: new Date(at.getTime() + 1) });
+      expect(out.retired.slice().sort()).toEqual([r1, r2].sort());
+    });
+
+    it('keptByDate counts only the keys the date kept: a key both named and retired before the date is not counted', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const out = await replace({ keep: [k1, r1], keepRetiredBefore: new Date('2026-12-26T00:00:00Z') }); // R1 named and before the date; R2 only by the date
+      expect(out.keptByDate).toBe(1);
+      expect(out.retired.slice().sort()).toEqual([r1, r2].sort());
+    });
+
+    it('a date in the future is refused with date-invalid (it would keep every key)', async () => {
+      await withRetired();
+      expect(await codeOf(replace({ keepRetiredBefore: new Date(Date.now() + 86_400_000) }))).toBe('date-invalid');
+    });
+  });
+
   it('a retire signed with the stolen key at the same moment cannot remove the new key (20 rounds, both orders)', async () => {
     const a = newClient();
     const b = newClient();
@@ -471,11 +631,11 @@ describe('replaceServerKeys (the operator)', () => {
         if (i % 2) {
           const rep = startRep();
           const ret = startRet();
-          [, retCode] = (await Promise.all([rep, ret])) as [unknown, string];
+          [, retCode] = await bothOf(rep, ret);
         } else {
           const ret = startRet();
           const rep = startRep();
-          [retCode] = (await Promise.all([ret, rep])) as [string, unknown];
+          [retCode] = await bothOf(ret, rep);
         }
         expect((await keys())[k2kid]!.state, `round ${i}`).toBe('active');
         expect(['BAD_REQUEST', 'KEY_NOT_ACTIVE'], `round ${i}: ${retCode}`).toContain(retCode);

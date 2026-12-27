@@ -11,6 +11,7 @@ You need Node 22, pnpm 11 (`corepack enable`) and PostgreSQL.
 ```sh
 pnpm install
 pnpm prisma generate          # needs DATABASE_URL set; it does not connect
+pnpm build:client                # builds packages/registry-client: `src/` imports it as `@amalit/registry-client`, which resolves to its dist/ (tsc needs it)
 ```
 
 The variables are listed in [`.env.example`](.env.example). They are read from the environment: nothing loads a
@@ -81,16 +82,37 @@ script writes one `operator_events` row and needs `--actor` or `OPERATOR`.
 
 ### A server's keys: a stolen key
 
-`pnpm admin:server-key-replace --id <server> --public-jwk <file> [--revoke <kid,kid>] [--retire <kid,kid>] [--keep <kid>]`
+`pnpm admin:server-key-replace --id <server> --public-jwk <file> [--revoke <kid,kid>] [--retire <kid,kid>] [--keep <kid,kid>] [--keep-retired-before <date>]`
 adds the server's new key and, in one transaction, revokes or retires the keys named. **Every key that is not `revoked` must be
 named**, in `--revoke`, `--retire` or `--keep`: an `active` one and a `retired` one alike, since a retired key still verifies what
 it signed (`--keep` leaves a key as it is: an active key stays active, a retired key stays retired; a server holds two `active`
 keys at most, so one active `--keep` fits beside the new key). A replace that leaves one unnamed is refused with `failed:
-key-unnamed` and one line `active <kid>` or `retired <kid>` per unnamed key, so the operator sees what a thief added, and a key
-it added and then retired; nothing changes. After a success the script prints `ok`, one `active <kid>` line per key still active
-and one `retired <kid>` line per key left retired. A `--keep` with no value is refused (`failed: BAD_REQUEST`). A kid is a
+key-unnamed` and one line per unnamed key, so the operator sees what a thief added, and a key
+it added and then retired; nothing changes. After a success the script prints `ok`, one line per key still active
+and one per key left retired. A line reads `active <kid> created <date>` or `retired <kid> created <date> retired <date>`
+(UTC, from the registry's own clock, which an operation cannot set back). A `--keep` with no value is refused (`failed: BAD_REQUEST`). A kid is a
 public thumbprint, never a key.
 `pnpm admin:server-key-revoke --id <server> --kid <kid>` revokes one key (never the last active one).
+
+**How to name each old key.** Rotation retires a key; it does not revoke it. So name the old retired keys you recognise with
+`--keep`: they stay retired and still verify what they signed, and the links that ran through them keep working. Use `--revoke`
+only for a key that was stolen, a key the thief added, or one you cannot account for. A revoked key verifies nothing: every
+link whose chain has a hop signed by that key fails, and those people have to link again. Do not revoke a key just to shorten
+the list. The replace asks for every key because a key the thief added and then retired still verifies what it signed: the
+operator must look at it and say what becomes of it. **The dates are for recognising a key, never for judging it "old enough":**
+a key created after the theft is suspect, and a key retired after the theft may be one the thief retired; but a retired key is
+revoked only when it was stolen, a thief added it, or you cannot account for it, never because of its age (a chain has no
+expiry, so a key retired years ago can still be needed). The refusal reasons are listed in `src/lib/operatorError.ts`
+(`OPERATOR_REASONS`); there `key-not-active` is explained: for `--keep` it means the key is `revoked`, for `--retire` that it
+is not `active`.
+
+`--keep-retired-before <date>` (`YYYY-MM-DD`, UTC midnight, or an ISO time with `Z` or an offset) keeps every key that was
+`retired` before that date, as if each were named in `--keep`: it stays retired, and the output lists it. The registry's database
+sets `retired_at`, so a thief cannot backdate it, and a key retired before the theft cannot be one the thief added. **Choose a
+date before the earliest possible theft**; when in doubt, take an earlier date and name the later keys one by one. Every other
+key must still be named: a key retired after the date and not named is refused with `key-unnamed`, and an `active` key is never
+kept by the date. A key named in `--revoke` is still revoked. A date in the future, or one that is not a date, is refused with
+`failed: date-invalid`.
 
 A thief who still holds a working key can add and retire keys between two attempts, so each replace meets a new unnamed
 key. Stop that first:

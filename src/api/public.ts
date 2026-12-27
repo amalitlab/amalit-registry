@@ -1,5 +1,5 @@
 /**
- * The routes that need no credential: `GET /healthz`, `GET /v1/info` and `GET /.well-known/jwks.json`, each under the
+ * The routes that need no credential: `GET /healthz`, `GET /v1/info`, `GET /v1/servers` and `GET /.well-known/jwks.json`, each under the
  * public rate limit (by client address).
  */
 import { readFileSync } from 'node:fs';
@@ -7,18 +7,27 @@ import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { createDamagedRowLog } from '../lib/damagedRowLog.js';
+import { listServers } from '../lib/listServers.js';
 import { log } from '../lib/log.js';
 import type { RateLimits } from '../lib/rateLimits.js';
 import { publicP256Of } from '../lib/p256Jwk.js';
+import { sendWithEtag } from './etag.js';
 import { asyncRoute, sendError } from './respond.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
-/** The damaged-row line: at most once a day per kid, 1,000 kids remembered (memory only; `damagedRowLog.ts`). */
-const noteUnreadable = createDamagedRowLog({ cap: 1000, intervalMs: 24 * 60 * 60 * 1000, now: Date.now, emit: (line) => log.warn(line) });
+/**
+ * The damaged-row line is at most once a day per kid, far under the 14 days a log is kept (U4): a longer wait could let a
+ * dropped `verify_only` key go unseen. 1,000 kids are remembered, and none is evicted (`damagedRowLog.ts`). Memory only.
+ */
+export const UNREADABLE_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const UNREADABLE_LOG_CAP = 1000;
+const noteUnreadable = createDamagedRowLog({ cap: UNREADABLE_LOG_CAP, intervalMs: UNREADABLE_LOG_INTERVAL_MS, emit: (line) => log.warn(line) });
 
-export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits }): Router {
+/** @param deps.hostNow the host clock of the damaged-row log, injected by tests so they cover the interval that is really wired; `Date.now` by default. */
+export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits; hostNow?: () => number }): Router {
   const router = Router();
+  const now = deps.hostNow ?? Date.now;
   // Each route's first handler, so a refusal is logged with the route's pattern.
   const limited = deps.limits.public;
 
@@ -57,13 +66,28 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: R
       if (!jwk) {
         // A damaged row is left out, and seen: a line with no kid and no key (U4, U5), bounded so that a public route
         // cannot fill the log. The boot check refuses one that is `current`.
-        noteUnreadable(row.kid);
+        noteUnreadable(row.kid, now());
         return [];
       }
       return [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }];
     });
     res.set('Cache-Control', 'public, max-age=300').json({ keys });
   }));
+
+  // The public server list the apps' picker reads (R7). Readable from any origin: the header is set BEFORE the limiter, so the
+  // 429 carries it too, and Express keeps it on the 304. Proxies may cache it 5 minutes (U8). A strong ETag, 304 on a match.
+  router.get(
+    '/v1/servers',
+    (_req, res, next) => {
+      res.set('Access-Control-Allow-Origin', '*');
+      next();
+    },
+    limited,
+    asyncRoute(async (_req, res) => {
+      res.set('Cache-Control', 'public, max-age=300');
+      sendWithEtag(res, await listServers(deps.db));
+    }),
+  );
 
   return router;
 }

@@ -6,6 +6,7 @@
  * Each app has its own rate limits, counted in memory: one app is one host (plan A10).
  */
 import express, { Router, type Express } from 'express';
+import { directoryRoutes } from './api/directory.js';
 import { errorHandler, notFound } from './api/errorHandler.js';
 import { nameRoutes } from './api/names.js';
 import { publicRoutes } from './api/public.js';
@@ -27,11 +28,12 @@ export interface SignedRoutes {
  * @param deps.claimCounter this host's claim counter: the one `src/index.ts` makes and flushes, which the reserve route reads for the
  *   day's claim limit. It is required, so that a second counter cannot be made by mistake.
  * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
+ * @param deps.hostNow for tests only: the host clock the damaged-row log of `jwks.json` reads (default: `Date.now`; a log interval is not a window, B12).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
  *   through the same request line and error handler; given the app's `requireServer` for signed test routes.
  */
 export function buildApp(
-  deps: { config: Config; db: PrismaClient; claimCounter: ClaimCounter; clock?: Clock },
+  deps: { config: Config; db: PrismaClient; claimCounter: ClaimCounter; clock?: Clock; hostNow?: () => number },
   testRoutes?: (router: Router, signed: SignedRoutes) => void,
 ): Express {
   const app = express();
@@ -54,6 +56,7 @@ export function buildApp(
   app.use(publicRoutes({ ...deps, limits }));
   // The name routes, each mounted by its full path (src/api/names.ts).
   app.use(nameRoutes({ ...deps, limits, requireServer: signed.requireServer }));
+  app.use(directoryRoutes(deps, signed));
   if (testRoutes) {
     const router = Router();
     testRoutes(router, signed);

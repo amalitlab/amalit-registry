@@ -36,7 +36,7 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   // R3b (amalit-registry#6): the details are the kid added and counts of the kids the operator named, never an id.
   'server-key-replace': {
     targetKind: 'server',
-    detail: { added: { kind: 'kid' }, revoked: { kind: 'count' }, retired: { kind: 'count' }, kept: { kind: 'count' } }, // #43: `kept` counts the kids named in --keep
+    detail: { added: { kind: 'kid' }, revoked: { kind: 'count' }, retired: { kind: 'count' }, kept: { kind: 'count' }, keptBefore: { kind: 'count' } }, // #43: `kept` counts the kids named in --keep; #74: `keptBefore` counts the retired keys kept by --keep-retired-before
   },
   'server-key-revoke': { targetKind: 'server_key', detail: {} },
   'suspension-lift': { targetKind: 'suspension', detail: {} },
