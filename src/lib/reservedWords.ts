@@ -23,7 +23,8 @@ export const SEED_RESERVED_WORDS: readonly string[] = [
 
 /**
  * The five words the spec fixes (`cor:urn:010:01`): the operator's list only ADDS to them (QAHP a, 2026-12-27), so `name-unreserve`
- * refuses them. The URN library refuses other words as well; `unreserveWord` asks it, and this list stays at the five the spec names. They are the first five of {@link SEED_RESERVED_WORDS}.
+ * refuses them. The URN library refuses other words as well; `unreserveWord` asks it, and this list stays at the five the spec
+ * names. They are the first five of {@link SEED_RESERVED_WORDS}.
  */
 export const FIXED_RESERVED_WORDS: readonly string[] = ['ama', 'hrn', 'urn', 'platform', 'server'];
 
@@ -51,11 +52,14 @@ export async function reserveWord(tx: Prisma.TransactionClient, word: string): P
 /**
  * Deletes a reserved word. `fixed-reserved-word` for the five words the spec fixes and for any other word the URN library reserves:
  * the library refuses those whatever this table holds, so deleting the row would only hide it from `names-reserved` while the name
- * stays taken. (The library's list can change with a version, so it is asked, not copied.) `not-a-reserved-word` for anything else
- * that is not a word: a row in another state, a `reserved` row with a window, or no row.
+ * stays taken (#77 item 1). The library's list can change with a version, so it is asked, not copied. A `tmp-` name is the one
+ * exception: the registry refuses those for everyone ({@link isTemporaryName}), `reserveWord` no longer makes a row of one, but an
+ * earlier release did, and once the library reserves `tmp-` words such a row must still be removable (#92 item 2).
+ * `not-a-reserved-word` for anything else that is not a word: a row in another state, a `reserved` row with a window, or no row.
  */
 export async function unreserveWord(tx: Prisma.TransactionClient, word: string): Promise<void> {
-  if (FIXED_RESERVED_WORDS.includes(word) || validateRootName(word) === 'reserved') throw new OperatorError('fixed-reserved-word');
+  const libraryReserves = !isTemporaryName(word) && validateRootName(word) === 'reserved';
+  if (FIXED_RESERVED_WORDS.includes(word) || libraryReserves) throw new OperatorError('fixed-reserved-word');
   const deleted = await tx.$executeRaw`DELETE FROM handles WHERE name = ${word} AND ${IS_WORD}`;
   if (deleted !== 1) throw new OperatorError('not-a-reserved-word');
 }
