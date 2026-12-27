@@ -249,6 +249,63 @@ describe('addServer', () => {
     });
   });
 
+  describe('stricter spellings (amalit-registry#50)', () => {
+    const refusedEverywhere = [
+      ['https://d.example.test/a b', 'a space'],
+      ['https://d.example.test/a\u0000b', 'NUL'],
+      ['https://d.example.test/a\u007fb', 'DEL'],
+      ['https://d.example.test/a\rb', 'a carriage return'],
+      ['https://\u00e9.test/p', 'a non-ASCII host (xn--9ca.test)'],
+      ['https://a\u3002test/p', 'a full-width dot (a.test)'],
+      ['https://ex%61mple.test/p', 'a percent-encoded host (example.test)'],
+      ['https://127.1/p', 'a short IPv4 (127.0.0.1)'],
+      ['https://0x7f.1/p', 'a hex IPv4 (127.0.0.1)'],
+      ['https://127.0.0.1./p', 'an IPv4 with a trailing dot'],
+      ['https://0177.0.0.1/p', 'an octal IPv4'],
+      ['https://2130706433/p', 'a decimal IPv4'],
+    ] as const;
+
+    it.each(refusedEverywhere)('refuses a base_url with %s (%s): url-invalid', async (u) => {
+      expect(await reasonOf(add({ baseUrl: u }))).toBe('url-invalid');
+    });
+
+    it.each(refusedEverywhere)('refuses a push_url with %s (%s): url-invalid', async (u) => {
+      expect(await reasonOf(add({ pushUrl: u }))).toBe('url-invalid');
+    });
+
+    it('refuses a non-ASCII path in base_url (it would be stored as %C3%A9 and then refused by the same function)', async () => {
+      expect(await reasonOf(add({ baseUrl: 'https://a.test/\u00e9' }))).toBe('url-invalid');
+    });
+
+    it('keeps a canonical IPv4 host and a port; a non-ASCII path in push_url is escaped, as the doc says', async () => {
+      await add({ baseUrl: 'https://127.0.0.1:8443/api', pushUrl: 'https://127.0.0.1:8443/p/\u00e9' });
+      expect(await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).toMatchObject({ baseUrl: 'https://127.0.0.1:8443/api', pushUrl: 'https://127.0.0.1:8443/p/%C3%A9' });
+    });
+  });
+
+  // The comment in revokeServer rests on this: a suspension insert takes FOR KEY SHARE on the server row (foreign key) and the
+  // revoke's UPDATE takes FOR NO KEY UPDATE. They do not conflict; FOR SHARE does. R8a's writer needs FOR SHARE and a joined re-check.
+  it('lock modes: a revoke\'s update of the server row does not block a key-share lock (the foreign key) but blocks FOR SHARE', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const holder = newClient();
+    const probe = newClient();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held!: () => void;
+    const heldP = new Promise<void>((r) => { held = r; });
+    const done = holder.$transaction(async (t) => { await t.$executeRaw`UPDATE servers SET state = 'revoked', revoked_at = now() WHERE id = 'a'`; held(); await gate; }, { timeout: 30_000 });
+    try {
+      await heldP;
+      const tryLock = (mode: string) => probe.$transaction((t) => t.$queryRawUnsafe(`SELECT id FROM servers WHERE id = 'a' FOR ${mode} NOWAIT`)).then(() => true, () => false);
+      expect(await tryLock('KEY SHARE')).toBe(true);
+      expect(await tryLock('SHARE')).toBe(false);
+    } finally {
+      release();
+      await done;
+      await Promise.all([holder.$disconnect(), probe.$disconnect()]);
+    }
+  });
+
   it('a refused add writes nothing (the failed insert leaves no server or key)', async () => {
     await add();
     await reasonOf(add({ id: 'x', baseUrl: 'https://x.example.test', prefixCode: 'eu' }));
