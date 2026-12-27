@@ -1,5 +1,6 @@
 /**
- * The registry's entry point: check the configuration, make the signer and check it is the `current` registry key,
+ * The registry's entry point: check the configuration, check the database keeps no statement history (U7: `database.keeps_history`,
+ * rule names only; refused outside development and test), make the signer and check it is the `current` registry key,
  * build the app, listen, and close the server and the database on SIGTERM or SIGINT. A configuration it refuses ends
  * the process with 1 before it opens a port or a database connection, and names the variables, never a value. A
  * signer it cannot make prints `signer.unavailable`, one that is not the current key `signer.not_current` (A7); both
@@ -15,6 +16,7 @@ import { prefixLengthJob } from './jobs/prefixLength.js';
 import { startPush } from './jobs/push.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
+import { assertDatabaseKeepsNoHistory, DatabaseKeepsHistoryError } from './lib/assertDatabaseKeepsNoHistory.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
 import { ClaimCounter } from './lib/claimCounter.js';
 import { getDb } from './lib/db.js';
@@ -71,6 +73,13 @@ async function refuse(line: string): Promise<never> {
 }
 
 async function boot(): Promise<void> {
+  // After the configuration check, before the signer and the port: a database that keeps a history of statements is refused (U7).
+  try {
+    await assertDatabaseKeepsNoHistory(db, { NODE_ENV: config.nodeEnv });
+  } catch (err) {
+    if (err instanceof DatabaseKeepsHistoryError) return refuse(err.message);
+    throw err;
+  }
   let signer: DigestSigner;
   try {
     signer = await createSigner(config);
