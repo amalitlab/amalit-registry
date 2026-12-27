@@ -1,0 +1,65 @@
+/**
+ * The link (plan A6, D-2026-12-25-003): a compact JWS, `typ` `amalit-link+jwt`, `EdDSA`, that the issuing server signs for the
+ * server the person goes to. It carries the receipt and the hops, lives 300 seconds and is accepted once (`jti`).
+ *
+ *     { v: 1, iss: <issuer>, aud: <the next server>, iat, exp: iat + 300, jti: <16 random bytes>,
+ *       receipt: <receipt>, hops: [ <earlier hops>, <this hop> ] }
+ *
+ * The `bind` claim (one proof of the same person) is not here yet: it waits for Holger's answer to QAIK and arrives with
+ * `bind.ts` and check 8 in a later change.
+ */
+import { randomBytes, type KeyObject, type webcrypto } from 'node:crypto';
+import { CompactSign } from 'jose';
+import { RegistryClientError } from './errors.js';
+import { buildHop } from './hop.js';
+import { receiptClaimsSchema } from './schemas.js';
+import { TYP } from './typ.js';
+import { MAX_LINK_TOKEN, readPayload } from './tokens.js';
+
+/** The longest a link lives, in seconds (check 2 refuses a longer one). */
+export const LINK_LIFETIME_SECONDS = 300;
+/** The most hops a link may carry (check 4). */
+export const MAX_HOPS = 8;
+
+export interface BuildLinkInput {
+  issuer: string;
+  kid: string;
+  privateKey: webcrypto.CryptoKey | KeyObject;
+  audience: string;
+  /** The receipt, compact. It is read for `sub` and not verified: the issuer holds it. */
+  receipt: string;
+  /** The hops this server received, oldest first; it adds its own. */
+  earlierHops: readonly string[];
+  now?: Date;
+}
+
+/**
+ * The link and its `jti` and `exp`, for the issuer to keep nothing but the `jti` it may need. Throws
+ * `RegistryClientError('LINK_INPUT_INVALID')` for a receipt that is not a user's, more than 7 earlier hops, or a token longer than
+ * a verifier accepts.
+ */
+export async function buildLink(input: BuildLinkInput): Promise<{ token: string; jti: string; exp: number }> {
+  const invalid = (): RegistryClientError => new RegistryClientError('LINK_INPUT_INVALID');
+  let sub: string;
+  try {
+    const claims = receiptClaimsSchema.parse(readPayload(input.receipt));
+    if (claims.kind !== 'user') throw invalid();
+    sub = claims.sub;
+  } catch {
+    throw invalid();
+  }
+  if (input.earlierHops.length > MAX_HOPS - 1) throw invalid();
+  const now = input.now ?? new Date();
+  const hop = await buildHop({ issuer: input.issuer, kid: input.kid, privateKey: input.privateKey, audience: input.audience, sub, receipt: input.receipt, now }).catch(() => {
+    throw invalid();
+  });
+  const iat = Math.floor(now.getTime() / 1000);
+  const exp = iat + LINK_LIFETIME_SECONDS;
+  const jti = randomBytes(16).toString('base64url');
+  const claims = { v: 1, iss: input.issuer, aud: input.audience, iat, exp, jti, receipt: input.receipt, hops: [...input.earlierHops, hop] };
+  const token = await new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+    .setProtectedHeader({ alg: 'EdDSA', typ: TYP.link, kid: input.kid })
+    .sign(input.privateKey);
+  if (token.length > MAX_LINK_TOKEN) throw invalid();
+  return { token, jti, exp };
+}

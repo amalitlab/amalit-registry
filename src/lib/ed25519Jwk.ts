@@ -7,10 +7,20 @@ import { OperatorError } from './operatorError.js';
  * another thumbprint and so slip past `key-known`. Returns the member set the thumbprint covers.
  */
 export function publicKeyOf(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } {
-  if (typeof jwk !== 'object' || jwk === null || Array.isArray(jwk)) throw new OperatorError('key-invalid');
+  const key = parsePublicEd25519(jwk);
+  if (key === null) throw new OperatorError('key-invalid');
+  return key;
+}
+
+/**
+ * The same reading with no operator error: `null` for anything that is not an Ed25519 public JWK. The read path (the directory)
+ * uses this one, so it does not depend on an error type of the operator scripts (#82 F11).
+ */
+export function parsePublicEd25519(jwk: unknown): { kty: 'OKP'; crv: 'Ed25519'; x: string } | null {
+  if (typeof jwk !== 'object' || jwk === null || Array.isArray(jwk)) return null;
   const k = jwk as Record<string, unknown>;
-  if (k.kty !== 'OKP' || k.crv !== 'Ed25519' || typeof k.x !== 'string' || 'd' in k) throw new OperatorError('key-invalid');
+  if (k.kty !== 'OKP' || k.crv !== 'Ed25519' || typeof k.x !== 'string' || 'd' in k) return null;
   const bytes = Buffer.from(k.x, 'base64url');
-  if (bytes.length !== 32 || bytes.toString('base64url') !== k.x) throw new OperatorError('key-invalid');
+  if (bytes.length !== 32 || bytes.toString('base64url') !== k.x) return null;
   return { kty: 'OKP', crv: 'Ed25519', x: k.x };
 }
