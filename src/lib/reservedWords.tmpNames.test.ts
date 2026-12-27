@@ -20,7 +20,7 @@ vi.mock('./validateRootName.js', async (original) => ({
 // registered: without a reset, `reservedWords.js` keeps the library's real verdict and every stub below is inert (#92 found that
 // the #88 version of this file was). The reset makes the dynamic import below load it afresh through the mock.
 vi.resetModules();
-const { reserveWord, unreserveWord } = await import('./reservedWords.js');
+const { FIXED_RESERVED_WORDS, reserveWord, unreserveWord } = await import('./reservedWords.js');
 // After the reset too: the freshly loaded code throws this class, not the one a static import above would have bound.
 const { OperatorError } = await import('./operatorError.js');
 
@@ -76,5 +76,20 @@ describe('unreserveWord with the library reserving every name', () => {
     expect(err).toBeInstanceOf(OperatorError);
     expect((err as OperatorErrorType).reason).toBe('fixed-reserved-word');
     expect(await testDb.handle.count({ where: { name: 'memory' } })).toBe(1);
+  });
+});
+
+// #102: the spec fixes five words whatever the library says, so `unreserveWord` refuses them by its own list, not only through the
+// library's verdict (urn-lib-js 0.1.0 reserves all five, so without this stub the `includes` check could be deleted unseen).
+// The control above shows the stub is live: with the same `ok` verdict a plain word row is freed.
+describe('unreserveWord with the library accepting every name', () => {
+  it.each(FIXED_RESERVED_WORDS)('still refuses %s, a word the spec fixes, and keeps its row', async (word) => {
+    verdict.value = 'ok';
+    // `resetDb` seeds the five (and five more), so the row is there already; say so rather than assume it.
+    expect(await testDb.handle.count({ where: { name: word } })).toBe(1);
+    const err = await testDb.$transaction((tx) => unreserveWord(tx, word)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OperatorError);
+    expect((err as OperatorErrorType).reason).toBe('fixed-reserved-word');
+    expect(await testDb.handle.count({ where: { name: word } })).toBe(1);
   });
 });
