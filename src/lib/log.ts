@@ -71,7 +71,8 @@ const MAX_VALUES = 10_000;
  *   `Error` held by any of them is reached;
  * - a value with its own `toJSON` is replaced by what `toJSON` returns, walked the same way (#28), so an `Error` in it
  *   is reached too. `Date` and `Buffer` keep their own `toJSON`, and a `Map` or `Set` is left as is (JSON writes them
- *   as `{}`), matched by their exact prototype, so a subclass is walked like any class (#31);
+ *   as `{}`), matched by their exact prototype, so a subclass is walked like any class (#31), and only without an own
+ *   `toJSON` (#32);
  * - a value whose reading throws (a `toJSON`, a getter, a Proxy trap) writes `"[unserializable]"`, and the line still
  *   writes (#31);
  * - a value that is its own ancestor becomes `"[circular]"`, one below {@link MAX_DEPTH} levels `"[too deep]"`, and every
@@ -100,7 +101,8 @@ function walk(value: unknown, depth: number, path: Set<object>, budget: { left: 
 function walkValue(value: unknown, depth: number, path: Set<object>, budget: { left: number }): unknown {
   if (value instanceof Error) return serializeError(value);
   if (value === null || typeof value !== 'object') return value;
-  if (KEPT_PROTOTYPES.has(Object.getPrototypeOf(value) as object)) return value;
+  // Kept only without an own toJSON (#32): one given its own is walked like any value with a toJSON.
+  if (KEPT_PROTOTYPES.has(Object.getPrototypeOf(value) as object) && !Object.hasOwn(value, 'toJSON')) return value;
   if (path.has(value)) return '[circular]';
   if (depth >= MAX_DEPTH) return '[too deep]';
   path.add(value);
@@ -125,13 +127,24 @@ const destination: DestinationStream = {
   },
 };
 
+/**
+ * pino's `formatters.log`: the line's fields with every `Error` serialized. pino spreads what this returns into the
+ * line, so it is always a plain object: fields that cannot be read at all become `{ fields: "[unserializable]" }`, and
+ * the line keeps its `msg` and level (#32).
+ */
+function logFields(fields: Record<string, unknown>): Record<string, unknown> {
+  const walked = serializeErrorsIn(fields);
+  if (walked !== null && typeof walked === 'object' && Object.getPrototypeOf(walked) === Object.prototype) return walked as Record<string, unknown>;
+  return { fields: '[unserializable]' };
+}
+
 /** The root logger. Nothing builds a second one. */
 export const log: Logger = pino(
   {
     level: initialLevel(),
     base: { service: SERVICE_NAME },
     timestamp: pino.stdTimeFunctions.isoTime,
-    formatters: { level: (label) => ({ level: label }), log: (fields) => serializeErrorsIn(fields) as Record<string, unknown> },
+    formatters: { level: (label) => ({ level: label }), log: logFields },
     serializers: { err: serializeError, error: serializeError },
     // pino takes an error's message as the line's message when the call gives none: give it the error's name instead.
     hooks: {
