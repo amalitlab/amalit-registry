@@ -10,7 +10,7 @@ import { suspendServer } from './suspendServer.js';
 import { liftServerSuspension } from './liftServerSuspension.js';
 import { revokeServer } from './revokeServer.js';
 import { setServer } from './setServer.js';
-import { refreshIdentityState } from './refreshIdentityState.js';
+import { lockIdentities, refreshIdentityState } from './refreshIdentityState.js';
 
 beforeEach(() => resetDb());
 afterAll(() => testDb.$disconnect());
@@ -88,6 +88,28 @@ describe('addServer', () => {
     await testDb.serverKey.updateMany({ data: { state: 'revoked', revokedAt: new Date() } });
     await testDb.server.update({ where: { id: 'eu' }, data: { state: 'revoked', revokedAt: new Date() } });
     expect(await reasonOf(add({ id: 'd', baseUrl: 'https://d.example.test', prefixCode: 'dd', publicJwk: jwk }))).toBe('key-known');
+    expect(await testDb.server.count()).toBe(1);
+  });
+
+  it('requires x to be the canonical base64url of 32 bytes: a string that is no key, a wrong length, padding or an unused bit set is key-invalid', async () => {
+    const good = newPublicJwk();
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    // 32 bytes fill 256 of the 258 bits of 43 characters: the lowest bit of the last one is unused, so flipping it is the same bytes in another text.
+    const sibling = alphabet[alphabet.indexOf(good.x.slice(-1)) ^ 1]!;
+    const bad = ['abc', good.x.slice(0, -1), good.x + 'A', good.x + '=', `${good.x.slice(0, -1)}${sibling}`, good.x.replace(/.$/, '+'), ` ${good.x}`];
+    for (const x of bad) expect(await reasonOf(add({ publicJwk: { ...good, x } })), x).toBe('key-invalid');
+    expect(await testDb.server.count()).toBe(0);
+  });
+
+  it('a revoked server\'s key respelled with its unused bit flipped is refused (key-invalid), not added as a new key', async () => {
+    const jwk = newPublicJwk();
+    await add({ publicJwk: jwk });
+    await testDb.serverKey.updateMany({ data: { state: 'revoked', revokedAt: new Date() } });
+    await testDb.server.update({ where: { id: 'eu' }, data: { state: 'revoked', revokedAt: new Date() } });
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const i = alphabet.indexOf(jwk.x.slice(-1));
+    const respelled = jwk.x.slice(0, -1) + alphabet[i ^ 1]!;
+    expect(await reasonOf(add({ id: 'b', baseUrl: 'https://b.example.test', prefixCode: 'bb', publicJwk: { ...jwk, x: respelled } }))).toBe('key-invalid');
     expect(await testDb.server.count()).toBe(1);
   });
 
@@ -299,7 +321,7 @@ describe('revokeServer', () => {
       const c2 = newClient();
       try {
         // b suspends the LAST id (and then the first), a revokes all twelve, at the same time.
-        const other = (id: string) => c2.$transaction(async (t) => { await t.identitySuspension.create({ data: { identityId: id, serverId: 'b' } }); await refreshIdentityState(t, id); }, { timeout: 30_000 });
+        const other = (id: string) => c2.$transaction(async (t) => { await lockIdentities(t, [id]); await t.identitySuspension.create({ data: { identityId: id, serverId: 'b' } }); await refreshIdentityState(t, id); }, { timeout: 30_000 });
         await Promise.all([
           c1.$transaction((t) => revokeServer(t, 'a'), { timeout: 30_000 }),
           other(ids[ids.length - 1]!),
