@@ -1,0 +1,37 @@
+/**
+ * The line `jwks.json` writes for a row it cannot read (U4, U5): no kid, no key, no count. A public route can be asked
+ * as often as anyone likes, so the line is bounded: at most once a day per kid, which keeps a `verify_only` key that has
+ * dropped out visible after the 14 days a log is kept; and at most `cap` kids are remembered. The kids and their times
+ * live in memory only. When a new kid meets the cap, one last line says the cap is reached (no count, no kid) and
+ * nothing more is written for new kids; a kid already held is still written again after its day.
+ */
+export interface DamagedRowLogOptions {
+  /** The most kids remembered. */
+  cap: number;
+  /** The least time between two lines for one kid. */
+  intervalMs: number;
+  now: () => number;
+  emit: (line: string) => void;
+}
+
+export const ROW_UNREADABLE = 'jwks.row_unreadable';
+export const ROW_UNREADABLE_CAP = 'jwks.row_unreadable.cap_reached';
+
+export function createDamagedRowLog(options: DamagedRowLogOptions): (kid: string) => void {
+  const lastLogged = new Map<string, number>();
+  let capReported = false;
+  return (kid) => {
+    const now = options.now();
+    const last = lastLogged.get(kid);
+    if (last === undefined && lastLogged.size >= options.cap) {
+      if (!capReported) {
+        capReported = true;
+        options.emit(ROW_UNREADABLE_CAP);
+      }
+      return;
+    }
+    if (last !== undefined && now - last < options.intervalMs) return;
+    lastLogged.set(kid, now);
+    options.emit(ROW_UNREADABLE);
+  };
+}
