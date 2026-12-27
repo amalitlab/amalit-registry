@@ -6,6 +6,13 @@
  *  - `POST /v1/names/check`   `{ names: [1..100] }`        → 200 `{ results }`, in the order asked.
  *  - `POST /v1/names/reserve` `{ name }`                   → 200 `{ reservation, expiresAt }`; `NAME_INVALID`, `NAME_TAKEN`, `CLAIM_LIMIT_REACHED`.
  *  - `POST /v1/names/release` `{ reservation }`            → 204, also for a token that matches no row.
+ *  - `POST /v1/names/confirm` `{ reservation, kind }`      → 200 `{ id?, commitBy }`: the name is `pending`, the server learns the identity id
+ *                                                            (a `user` claim only); NO receipt. `RESERVATION_NOT_FOUND`; a repeat with the other kind is `BAD_REQUEST`.
+ *  - `POST /v1/names/commit`  `{ reservation }`            → 200 `{ receipt }`: the name is `active`. `RESERVATION_NOT_FOUND`.
+ *
+ * The daily claim limit counts at RESERVE (plan revision 10): a reservation counts when it is made, so holding many and confirming later cannot
+ * pass it. A reservation that is released or lapses stays counted for the day: the registry keeps no server beside a reservation (U13), so
+ * it cannot give the count back.
  *
  * B2: no route takes a name, an id or a prefix in its path or its query string; names travel in POST bodies. U4: no log line holds a
  * name, a token or a hash of either. U5: an error carries a code, never a value. A body of another shape is `BAD_REQUEST`.
@@ -16,17 +23,23 @@ import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { assertClaimAllowed, type ClaimCounter } from '../lib/claimCounter.js';
 import { checkNames } from '../lib/checkNames.js';
+import { commitName } from '../lib/commitName.js';
+import { confirmName } from '../lib/confirmName.js';
 import { RegistryError } from '../lib/errors.js';
+import type { IdentityPool } from '../lib/identityPool.js';
 import { releaseReservation, RESERVATION_TOKEN } from '../lib/releaseReservation.js';
 import { reserveName } from '../lib/reserveName.js';
 import type { AuthenticatedServer } from '../lib/authenticateServer.js';
 import type { RateLimits } from '../lib/rateLimits.js';
+import type { DigestSigner } from '../lib/signer.js';
 import type { RequireServer } from './signed.js';
 import { asyncRoute } from './respond.js';
 
 const checkBody = z.object({ names: z.array(z.string()).min(1).max(100) }).strict();
 const reserveBody = z.object({ name: z.string() }).strict();
 const releaseBody = z.object({ reservation: z.string().regex(RESERVATION_TOKEN) }).strict();
+const confirmBody = z.object({ reservation: z.string().regex(RESERVATION_TOKEN), kind: z.enum(['user', 'org']) }).strict();
+const commitBody = releaseBody;
 
 /** The parsed body, or `BAD_REQUEST`: the issue's zod failure carries no value out, only this code. */
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -40,6 +53,10 @@ export function nameRoutes(deps: {
   db: PrismaClient;
   limits: RateLimits;
   claimCounter: ClaimCounter;
+  /** The registry's receipt signer (a promise in tests, where it is made once). */
+  signer: DigestSigner | Promise<DigestSigner>;
+  /** This host's pool of identity ids (R5b). */
+  identityPool: Pick<IdentityPool, 'take'>;
   requireServer: RequireServer;
 }): Router {
   const router = Router();
@@ -54,6 +71,8 @@ export function nameRoutes(deps: {
     // The day's claim limit first (R4): a server over it is told so before any name is looked at.
     assertClaimAllowed(deps.claimCounter, res.locals.server as AuthenticatedServer);
     const { reservation, expiresAt } = await reserveName(deps.db, name, deps.config.reservationTtlSeconds);
+    // The reservation counts against the day's limit now, not at the confirm: a server cannot hold many and confirm them later.
+    deps.claimCounter.add((res.locals.server as AuthenticatedServer).serverId);
     // The token is a secret that is shown once: nothing may keep a copy of this answer.
     res.set('Cache-Control', 'no-store').json({ reservation, expiresAt: expiresAt.toISOString() });
   }));
@@ -62,6 +81,23 @@ export function nameRoutes(deps: {
     const { reservation } = parse(releaseBody, req.body);
     await releaseReservation(deps.db, reservation);
     res.status(204).end();
+  }));
+
+  router.post('/v1/names/confirm', deps.requireServer(), asyncRoute(async (req, res) => {
+    const { reservation, kind } = parse(confirmBody, req.body);
+    const server = res.locals.server as AuthenticatedServer;
+    const answer = await confirmName(
+      { db: deps.db, signer: await deps.signer, issuer: deps.config.publicUrl, pool: deps.identityPool, commitWindowSeconds: deps.config.commitWindowSeconds },
+      { reservation, kind, caller: { serverId: server.serverId, kid: server.kid } },
+    );
+    // The answer names an identity id: nothing may keep a copy of it.
+    res.set('Cache-Control', 'no-store').json({ ...(answer.id === undefined ? {} : { id: answer.id }), commitBy: answer.commitBy.toISOString() });
+  }));
+
+  router.post('/v1/names/commit', deps.requireServer(), asyncRoute(async (req, res) => {
+    const { reservation } = parse(commitBody, req.body);
+    const { receipt } = await commitName({ db: deps.db, commitWindowSeconds: deps.config.commitWindowSeconds }, { reservation });
+    res.set('Cache-Control', 'no-store').json({ receipt });
   }));
 
   return router;

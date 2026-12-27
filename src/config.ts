@@ -30,6 +30,8 @@ export interface Config {
   limits: Limits;
   /** How long a name reservation holds the name, in seconds (D-2026-12-25-011: 60 minutes; the promise says up to about an hour). */
   reservationTtlSeconds: number;
+  /** How long a name stays `pending` after the confirm, and `active` after the commit, for a repeat (R5b, D-2026-12-25-011: 15 minutes). */
+  commitWindowSeconds: number;
 }
 
 /** Calls a minute, except `suspendPerHour`. */
@@ -91,6 +93,10 @@ const count = (min: number, fallback: number) =>
 export const MAX_RESERVATION_TTL_SECONDS = 3600;
 const reservationTtl = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= 1 && n <= MAX_RESERVATION_TTL_SECONDS).default(MAX_RESERVATION_TTL_SECONDS);
 
+/** The commit window is 15 minutes: the promise says "up to about an hour" in all (60 to reserve, 15 to commit, 15 after), so a longer setting is refused at boot. */
+export const MAX_COMMIT_WINDOW_SECONDS = 900;
+const commitWindow = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= 1 && n <= MAX_COMMIT_WINDOW_SECONDS).default(MAX_COMMIT_WINDOW_SECONDS);
+
 const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
   (typeof LIMIT_VARIABLES)[keyof Limits][0],
   ReturnType<typeof count>
@@ -117,6 +123,7 @@ const schema = z.object({
   SOFTWARE_SIGNER_JWK: z.string().optional(),
   TRUST_PROXY_HOPS: count(0, 0),
   RESERVATION_TTL_SECONDS: reservationTtl,
+  COMMIT_WINDOW_SECONDS: commitWindow,
   ...limitShape,
 });
 
@@ -175,6 +182,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     signer: signerOf(v.SIGNER, present),
     trustProxyHops: v.TRUST_PROXY_HOPS,
     reservationTtlSeconds: v.RESERVATION_TTL_SECONDS,
+    commitWindowSeconds: v.COMMIT_WINDOW_SECONDS,
     limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,
   };
 }

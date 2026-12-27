@@ -48,7 +48,7 @@ const commit = (h: Host, reservation: string, window = 900) => commitName({ db: 
 const reserve = (name: string, ttl = 3600) => reserveName(testDb, name, ttl).then((r) => r.reservation);
 const hashOf = (token: string): Buffer => createHash('sha256').update(Buffer.from(token, 'base64url')).digest();
 const rowOf = async (name: string) =>
-  (await testDb.$queryRaw<{ state: string; reservation_hash: Buffer | null; reservation_expires_at: Date | null; confirm_seal: Buffer | null }[]>`
+  (await testDb.$queryRaw<{ state: string; reservation_hash: Uint8Array | null; reservation_expires_at: Date | null; confirm_seal: Uint8Array | null }[]>`
     SELECT state::text AS state, reservation_hash, reservation_expires_at, confirm_seal FROM handles WHERE name = ${name}`)[0];
 const setExpiry = (name: string, sqlInterval: string) =>
   testDb.$executeRawUnsafe(`UPDATE handles SET reservation_expires_at = now() + interval '${sqlInterval}' WHERE name = $1`, name);
@@ -155,7 +155,7 @@ describe('confirmName', () => {
       const before = (await rowOf('holger'))!;
       await confirm(host(), token);
       const after = (await rowOf('holger'))!;
-      expect(after.confirm_seal!.equals(before.confirm_seal!)).toBe(true);
+      expect(Buffer.from(after.confirm_seal!).equals(Buffer.from(before.confirm_seal!))).toBe(true);
       expect(after.reservation_expires_at!.getTime()).toBe(before.reservation_expires_at!.getTime());
     });
 
@@ -233,7 +233,7 @@ describe('confirmName', () => {
     const row = (await rowOf('holger'))!;
     const flat = JSON.stringify(row);
     expect(flat).not.toContain(receipt.slice(0, 20));
-    expect(row.confirm_seal!.toString('latin1')).not.toContain(receipt.slice(10, 40));
+    expect(Buffer.from(row.confirm_seal!).toString('latin1')).not.toContain(receipt.slice(10, 40));
     expect(row.confirm_seal!.length).toBeGreaterThan(Buffer.byteLength(receipt));
   });
 });
@@ -407,6 +407,6 @@ describe('the windows', () => {
     const h = host();
     const token = await reserve('holger');
     await confirm(h, token);
-    expect((await rowOf('holger'))!.reservation_hash!.equals(hashOf(token))).toBe(true);
+    expect(Buffer.from((await rowOf('holger'))!.reservation_hash!).equals(hashOf(token))).toBe(true);
   });
 });

@@ -45,7 +45,7 @@ describe('the whole claim: reserve, confirm, commit', () => {
     const reserved = json(await post(app, server, '/v1/names/reserve', { name: 'holger' }));
     const confirmed = await post(app, server, '/v1/names/confirm', { reservation: reserved.reservation, kind: 'user' });
     expect(confirmed.status).toBe(200);
-    expect(confirmed.headers['cache-control']).toBe('no-store');
+    expect(confirmed.headers.get('cache-control')).toBe('no-store');
     const body = json(confirmed);
     expect(Object.keys(body).sort()).toEqual(['commitBy', 'id']);
     expect(body.id).toMatch(/^[0-9a-f]{32}$/);
@@ -54,7 +54,7 @@ describe('the whole claim: reserve, confirm, commit', () => {
 
     const committed = await post(app, server, '/v1/names/commit', { reservation: reserved.reservation });
     expect(committed.status).toBe(200);
-    expect(committed.headers['cache-control']).toBe('no-store');
+    expect(committed.headers.get('cache-control')).toBe('no-store');
     expect(Object.keys(json(committed))).toEqual(['receipt']);
     const signer = await createSoftwareSigner(TEST_SIGNER_JWK);
     const claims = await verifyReceipt(json(committed).receipt, [{ kid: signer.kid, publicJwk: signer.publicJwk as never, state: 'current' }], { issuer: 'http://registry.test' });

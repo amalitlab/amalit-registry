@@ -144,13 +144,14 @@ describe('POST /v1/names/reserve', () => {
     expect(codeOf(await post(app, server, '/v1/names/reserve', { name: 'Bad' }))).toBe('CLAIM_LIMIT_REACHED');
   });
 
-  it('under the limit it reserves, and a reserve alone does not count as a claim', async () => {
+  // R5b (plan revision 10): the claim counts when the name is RESERVED, so a server cannot hold many reservations and confirm them later.
+  it('under the limit it reserves, and each reserve counts as a claim', async () => {
     const server = await seedSigningServer('eu');
-    await testDb.$executeRaw`UPDATE servers SET claim_limit_per_day = 2 WHERE id = 'eu'`;
+    await testDb.$executeRaw`UPDATE servers SET claim_limit_per_day = 5 WHERE id = 'eu'`;
     const counter = new ClaimCounter();
     const app = testApp({ claimCounter: counter });
     for (const name of ['a1', 'a2', 'a3']) expect((await post(app, server, '/v1/names/reserve', { name })).status).toBe(200);
-    expect(counter.total('eu')).toBe(0);
+    expect(counter.total('eu')).toBe(3);
   });
 
   it('the 121st reserve in a minute answers RATE_LIMITED (the limit set low)', async () => {
