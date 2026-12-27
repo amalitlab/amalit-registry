@@ -179,6 +179,30 @@ describe('the canary', () => {
     expectNoMarkers(captured, [MARKER]);
   });
 
+  it('a cycle, a shared object, a deep value and a class instance leak no Error property (#27 QA F1, SECURITY F1, F2, N1)', async () => {
+    const err = () => Object.assign(new Error('x'), { meta: MARKER });
+    const cyclic: Record<string, unknown> = { name: 'cyc', err: err() };
+    cyclic.self = cyclic;
+    const shared = { err: err() };
+    let deep: Record<string, unknown> = { err: err() };
+    for (let i = 0; i < 12; i++) deep = { next: deep };
+    class Wrapper { constructor(readonly inner: Error) {} }
+    const captured = await captureOutput(async () => {
+      log.info({ cyclic }, 'cycle');
+      log.info({ one: shared, two: shared }, 'shared');
+      log.info({ deep }, 'deep');
+      log.info({ wrapped: new Wrapper(err()), at: new Date('2030-01-01T00:00:00Z') }, 'wrapper');
+    });
+    expectNoMarkers(captured, [MARKER]);
+    const [cyc, sh, dp, wr] = captured.logs.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+    expect(cyc!.cyclic).toMatchObject({ name: 'cyc', err: { name: 'Error' }, self: '[circular]' });
+    expect(sh!.one).toEqual(sh!.two); // a shared object is walked each time it is reached, not cut as a cycle
+    expect(sh!.two.err).toMatchObject({ name: 'Error' });
+    expect(JSON.stringify(dp!.deep)).toContain('"[too deep]"');
+    expect(wr!.wrapped).toMatchObject({ inner: { name: 'Error' } });
+    expect(wr!.at).toBe('2030-01-01T00:00:00.000Z'); // a value with toJSON is left to it
+  });
+
   it('names the stream and a label, never the marker', () => {
     let message = '';
     try {

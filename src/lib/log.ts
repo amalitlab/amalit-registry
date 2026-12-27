@@ -64,20 +64,30 @@ export function serializeError(value: unknown): unknown {
 const MAX_DEPTH = 8;
 
 /**
- * A line's fields with every `Error` in them, at any key, in an array or down to {@link MAX_DEPTH} levels of plain
- * objects, replaced by {@link serializeError}: an error's own properties (a Prisma error's `meta` can hold a column
- * value) never reach a line. Values that are not plain objects or arrays are left as they are; a cycle stops the walk.
+ * A line's fields with every `Error` in them replaced by {@link serializeError}, so an error's own properties (a
+ * Prisma error's `meta` can hold a column value) never reach a line. It fails closed:
+ * - arrays, plain objects and class instances are walked (their own enumerable properties, as JSON writes them), so an
+ *   `Error` held by any of them is reached;
+ * - a value with a `toJSON` method (`Date`, `Buffer`) is left to it, and a `Map` or `Set` is left as is (JSON writes
+ *   them as `{}`);
+ * - a value that is its own ancestor becomes `"[circular]"`, and one below {@link MAX_DEPTH} levels `"[too deep]"`, so
+ *   neither reaches the line unwalked. A value reached twice without a cycle is walked each time.
  */
-export function serializeErrorsIn(value: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): unknown {
+export function serializeErrorsIn(value: unknown, depth = 0, path: Set<object> = new Set()): unknown {
   if (value instanceof Error) return serializeError(value);
-  if (value === null || typeof value !== 'object' || depth >= MAX_DEPTH || seen.has(value)) return value;
-  const isArray = Array.isArray(value);
-  if (!isArray && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return value;
-  seen.add(value);
-  if (isArray) return value.map((item) => serializeErrorsIn(item, depth + 1, seen));
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) out[key] = serializeErrorsIn(item, depth + 1, seen);
-  return out;
+  if (value === null || typeof value !== 'object') return value;
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function' || value instanceof Map || value instanceof Set) return value;
+  if (path.has(value)) return '[circular]';
+  if (depth >= MAX_DEPTH) return '[too deep]';
+  path.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => serializeErrorsIn(item, depth + 1, path));
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = serializeErrorsIn(item, depth + 1, path);
+    return out;
+  } finally {
+    path.delete(value);
+  }
 }
 
 // Synchronous writes, so that a line written just before `process.exit` is not lost.
