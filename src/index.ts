@@ -11,6 +11,7 @@ import { buildApp } from './app.js';
 import { loadConfigOrExit } from './config.js';
 import { counterCleanupJob } from './jobs/counterCleanup.js';
 import { counterFlushJob } from './jobs/counterFlush.js';
+import { prefixLengthJob } from './jobs/prefixLength.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
@@ -89,7 +90,7 @@ async function boot(): Promise<void> {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');
   });
-  jobs = startJobs([sweepJob(db), counterFlushJob(db, claimCounter), counterCleanupJob(db)], {
+  jobs = startJobs([sweepJob(db), counterFlushJob(db, claimCounter), counterCleanupJob(db), prefixLengthJob(db)], {
     nodeEnv: config.nodeEnv,
     databaseUrl: config.databaseUrl,
   });

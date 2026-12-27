@@ -40,6 +40,9 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   },
   'server-key-revoke': { targetKind: 'server_key', detail: {} },
   'suspension-lift': { targetKind: 'suspension', detail: {} },
+  // R8a (amalit-registry#13): the target is the identity id (the one kind of row that may hold one); `kind` is the block's, never a reason.
+  'identity-block': { targetKind: 'identity', detail: { kind: { kind: 'enum', values: ['suspended', 'deleted'] } } },
+  'identity-unblock': { targetKind: 'identity', detail: {} },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
