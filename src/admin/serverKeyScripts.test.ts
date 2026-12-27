@@ -21,6 +21,7 @@ const jwkFile = (jwk: unknown = newPublicJwk()): string => {
   writeFileSync(p, JSON.stringify(jwk));
   return p;
 };
+const ISO = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z';
 const events = () => testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } });
 const kidOf = (jwk: { x: string }) => calculateJwkThumbprint({ kty: 'OKP', crv: 'Ed25519', x: jwk.x });
 const activeKids = async () => (await testDb.serverKey.findMany({ where: { serverId: 'eu', state: 'active' } })).map((k) => k.kid).sort();
@@ -38,7 +39,11 @@ describe('server-key-replace', () => {
     const jwk = newPublicJwk();
     const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(jwk), '--revoke', k1, '--retire', k2], env);
     const added = await kidOf(jwk);
-    expect(out).toEqual({ code: 0, line: 'ok', more: [`active ${added}`, `retired ${k2}`] });
+    expect(out.code).toBe(0);
+    expect(out.line).toBe('ok');
+    expect(out.more).toHaveLength(2);
+    expect(out.more![0]).toMatch(new RegExp(`^active ${added} created ${ISO}$`));
+    expect(out.more![1]).toMatch(new RegExp(`^retired ${k2} created ${ISO} retired ${ISO}$`));
     expect(await activeKids()).toEqual([added]);
     const [e, ...rest] = await events();
     expect(rest).toEqual([]);
@@ -55,7 +60,7 @@ describe('server-key-replace', () => {
     const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', `${k1},${k2}`, '--keep', thief2], env);
     expect(out.code).toBe(0);
     expect(out.more).toHaveLength(2);
-    expect(out.more).toContain(`active ${thief2}`);
+    expect(out.more!.some((l) => l.startsWith(`active ${thief2} created `))).toBe(true);
   });
 
   it('a refusal prints failed: <reason>, writes no event and changes nothing', async () => {
@@ -64,7 +69,8 @@ describe('server-key-replace', () => {
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', 'nope'], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
     const unnamed = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile()], env);
     expect(unnamed).toMatchObject({ code: 1, line: 'failed: key-unnamed' });
-    expect(unnamed.more!.slice().sort()).toEqual([`active ${k1}`, `active ${k2}`].sort());
+    expect(unnamed.more!.map((l) => l.split(' ').slice(0, 2).join(' ')).sort()).toEqual([`active ${k1}`, `active ${k2}`].sort());
+    expect(unnamed.more!.every((l) => new RegExp(` created ${ISO}$`).test(l))).toBe(true);
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k2}`], env)).toEqual({ code: 1, line: 'failed: key-limit' });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', 'nope', '--revoke', `${k1},${k2}`], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', `${k1},,${k2}`], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
@@ -77,13 +83,15 @@ describe('server-key-replace', () => {
   it('an unnamed active key is refused and its kid printed; --keep names it; the event counts the kept keys', async () => {
     const { k1, k2 } = await twoKeyServer(); // k2 plays the thief's key, named for revoke; k1 is the real one
     const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', k2], env);
-    expect(refused).toEqual({ code: 1, line: 'failed: key-unnamed', more: [`active ${k1}`] });
+    expect(refused).toMatchObject({ code: 1, line: 'failed: key-unnamed' });
+    expect(refused.more).toHaveLength(1);
+    expect(refused.more![0]).toMatch(new RegExp(`^active ${k1} created ${ISO}$`));
     expect(await events()).toEqual([]);
     const jwk = newPublicJwk();
     const ok = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(jwk), '--revoke', k2, '--keep', k1], env);
     const added = await kidOf(jwk);
     expect(ok.line).toBe('ok');
-    expect(ok.more!.slice().sort()).toEqual([`active ${added}`, `active ${k1}`].sort());
+    expect(ok.more!.map((l) => l.split(' ').slice(0, 2).join(' ')).sort()).toEqual([`active ${added}`, `active ${k1}`].sort());
     expect((await events())[0]).toMatchObject({ detail: { added, revoked: 1, retired: 0, kept: 1 } });
   });
 
@@ -91,12 +99,34 @@ describe('server-key-replace', () => {
     const { k1, k2 } = await twoKeyServer();
     await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'retired', retiredAt: new Date() } }); // the thief added k2 and retired it
     const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', k1], env);
-    expect(refused).toEqual({ code: 1, line: 'failed: key-unnamed', more: [`retired ${k2}`] });
+    expect(refused).toMatchObject({ code: 1, line: 'failed: key-unnamed' });
+    expect(refused.more![0]).toMatch(new RegExp(`^retired ${k2} created ${ISO} retired ${ISO}$`));
     expect(await events()).toEqual([]);
     const kept = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k2}`], env);
     expect(kept.line).toBe('ok');
-    expect(kept.more).toContain(`retired ${k2}`);
+    expect(kept.more!.some((l) => l.startsWith(`retired ${k2} created `))).toBe(true);
     expect(kept.more!.filter((l) => l.startsWith('active ')).length).toBe(2);
+  });
+
+  it('--keep-retired-before keeps the keys retired before the date, lists them, refuses a later one still unnamed; a bad or future date is date-invalid', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    const k3 = 'kid-eu-third';
+    await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'retired', retiredAt: new Date('2026-01-01T00:00:00Z') } });
+    await testDb.serverKey.create({ data: { kid: k3, serverId: 'eu', publicJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x' }, state: 'retired', retiredAt: new Date('2026-06-01T00:00:00Z') } });
+    const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', k1, '--keep-retired-before', '2026-03-01'], env);
+    expect(refused.line).toBe('failed: key-unnamed');
+    expect(refused.more).toHaveLength(1);
+    expect(refused.more![0]).toMatch(new RegExp(`^retired ${k3} created `));
+    expect(await events()).toEqual([]);
+    const ok = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k3}`, '--keep-retired-before', '2026-03-01T00:00:00Z'], env);
+    expect(ok.line).toBe('ok');
+    expect(ok.more!.filter((l) => l.startsWith('retired ')).map((l) => l.split(' ')[1]).sort()).toEqual([k2, k3].sort());
+    expect((await events())[0]!.detail).toMatchObject({ kept: 2, keptBefore: 1 });
+    for (const bad of ['yesterday', '2026-13-45', '2026-02-31', '2026-03-01 10:00', '', '2999-01-01']) {
+      const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k3}`, '--keep-retired-before', bad], env);
+      expect(out.line, bad).toBe('failed: date-invalid');
+    }
+    expect(await events()).toHaveLength(1);
   });
 
   it('a --keep with no value is refused with BAD_REQUEST and nothing changes', async () => {

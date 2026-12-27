@@ -1,3 +1,5 @@
+import type { KeyInfo } from './keyLine.js';
+
 /**
  * A refusal of an operator operation. It carries one fixed REASON word, which a script prints as `failed: <reason>`; it
  * carries nothing else (U5: no value in an error). The words are a choice of R3a (amalit-registry#5), not of the plan.
@@ -30,13 +32,15 @@ export const OPERATOR_REASONS = [
   'suspension-not-open',
   // #43: server-key-replace leaves no active key unnamed unless --keep names it
   'key-unnamed',
+  // #74: --keep-retired-before takes a date that is not a date, or is in the future
+  'date-invalid',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
 
 export class OperatorError extends Error {
-  /** Public key ids (thumbprints) and their state, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
-  constructor(readonly reason: OperatorReason, readonly kids: readonly { kid: string; state: 'active' | 'retired' }[] = []) {
+  /** Public key ids (thumbprints), their state and dates, which a refusal shows the operator, `key-unnamed` only; never a key, never an identity id. */
+  constructor(readonly reason: OperatorReason, readonly kids: readonly KeyInfo[] = []) {
     super(reason);
     this.name = 'OperatorError';
   }
