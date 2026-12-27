@@ -5,8 +5,9 @@
  * message (U5, U6).
  *
  * The claims are checked as `@amalit/registry-client`'s `verifyReceipt` checks them, so the registry never signs what
- * a server would refuse; `src/lib/receipt.test.ts` proves the two agree. The rules are written out here rather than
- * imported because the registry's image does not build the package (only its source is in the workspace).
+ * a server would refuse; `src/lib/receipt.test.ts` proves the two agree. The signer keeps its own copy of the rules so that it
+ * refuses before it signs; since R6 the image builds the package and `confirmName` imports `verifyReceipt` from it to check a
+ * rename's previous receipt, so the two copies are held together by that test and not by a missing build.
  */
 import { z } from 'zod';
 import { RegistryError } from './errors.js';
