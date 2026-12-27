@@ -75,6 +75,24 @@ describe('name-reserve', () => {
     expect(await reasonOf(inTx((tx) => reserveWord(tx, 'host')))).toBe('name-claimed');
   });
 
+  // #77 item 2: no row may exist that name-unreserve cannot remove, so a word the URN library already refuses is refused here too.
+  it.each(['memory', 'node', 'user', 'ama', 'server'])('refuses %s, a word the URN library reserves, with fixed-reserved-word, and writes no row and no event', async (word) => {
+    const before = await testDb.handle.count();
+    expect(await reasonOf(inTx((tx) => reserveWord(tx, word)))).toBe('fixed-reserved-word');
+    expect(await executeAdmin(nameReserve, ['--word', word], env)).toEqual({ code: 1, line: 'failed: fixed-reserved-word' });
+    expect(await testDb.handle.count()).toBe(before);
+    expect(await events()).toEqual([]);
+  });
+
+  // #77 item 4: judged by isTemporaryName, so a library that one day reserves tmp- words changes nothing here.
+  it.each(['tmp-x', 'tmp-eu-abc123'])('refuses the temporary name %s, with name-invalid, and writes no row and no event', async (word) => {
+    const before = await testDb.handle.count();
+    expect(await reasonOf(inTx((tx) => reserveWord(tx, word)))).toBe('name-invalid');
+    expect(await executeAdmin(nameReserve, ['--word', word], env)).toEqual({ code: 1, line: 'failed: name-invalid' });
+    expect(await testDb.handle.count()).toBe(before);
+    expect(await events()).toEqual([]);
+  });
+
   it('takes over an expired reservation by the statement reserveName uses, and writes it as a word', async () => {
     await reserveName(testDb, 'lapsed', 3600);
     await testDb.$executeRaw`UPDATE handles SET reservation_expires_at = now() - interval '1 second' WHERE name = 'lapsed'`;
@@ -126,7 +144,27 @@ describe('name-unreserve', () => {
     expect(await events()).toEqual([]);
   });
 
-  it.each(['active', 'retired'] as const)('refuses a %s row, with not-a-reserved-word', async (state) => {
+  // #77 item 1: a word the library refuses cannot be freed, so name-unreserve says so instead of printing ok and hiding the row.
+  it.each(SEED_RESERVED_WORDS.filter((w) => !FIXED_RESERVED_WORDS.includes(w)))('frees the seed word %s: reserveName then succeeds', async (word) => {
+    expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 0, line: 'ok' });
+    expect(await testDb.handle.count({ where: { name: word } })).toBe(0);
+    await expect(reserveName(testDb, word, 3600)).resolves.toBeDefined();
+  });
+
+  it.each(['memory', 'node', 'user', 'agent'])('refuses a row for %s, a word the URN library reserves outside the five, with fixed-reserved-word: the row stays and no event is written', async (word) => {
+    await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES (${word}, 'reserved')`;
+    expect(await reasonOf(inTx((tx) => unreserveWord(tx, word)))).toBe('fixed-reserved-word');
+    expect(await executeAdmin(nameUnreserve, ['--word', word], env)).toEqual({ code: 1, line: 'failed: fixed-reserved-word' });
+    expect(await testDb.handle.count({ where: { name: word } })).toBe(1);
+    expect(await listReservedWords(testDb)).toContain(word);
+    expect(await events()).toEqual([]);
+  });
+
+  it('the fixed list stays at the five the spec fixes: the library\'s other words are refused for another reason', () => {
+    expect([...FIXED_RESERVED_WORDS]).toEqual(['ama', 'hrn', 'urn', 'platform', 'server']);
+  });
+
+  it.each(['active', 'retired'] as const)('refuses a row in state %s, with not-a-reserved-word', async (state) => {
     await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('taken', ${state}::handle_state)`;
     expect(await reasonOf(inTx((tx) => unreserveWord(tx, 'taken')))).toBe('not-a-reserved-word');
     expect(await testDb.handle.count({ where: { name: 'taken' } })).toBe(1);

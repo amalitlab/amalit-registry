@@ -90,7 +90,7 @@ describe('reserveName', () => {
     expect(await codeOf(reserveName(testDb, 'pend', 3600))).toBe('NAME_TAKEN');
   });
 
-  it.each(['active', 'retired'] as const)('a %s name answers NAME_TAKEN, whatever its window', async (state) => {
+  it.each(['active', 'retired'] as const)('a name in state %s answers NAME_TAKEN, whatever its window', async (state) => {
     await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES (${`n-${state}`}, ${state}::handle_state)`;
     expect(await codeOf(reserveName(testDb, `n-${state}`, 3600))).toBe('NAME_TAKEN');
     await testDb.$executeRawUnsafe(
