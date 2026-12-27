@@ -32,6 +32,10 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `TRUST_PROXY_HOPS` | `0` | How many proxies in front of the registry add `X-Forwarded-For` (Express's `trust proxy`). At `0` the client address is the connection's: behind a proxy every caller would then be one address, so set it there (R12) |
 | `RESERVATION_TTL_SECONDS` | `3600` | How long a name reservation holds the name (R5a), from 1 to `3600`: the promise says "up to about an hour", so a larger value stops the boot |
 | `COMMIT_WINDOW_SECONDS` | `900` | How long a name stays `pending` after the confirm, and `active` after the commit (so a repeat of either call, after a lost answer, still works), from 1 to `900`: the promise says "up to about an hour" in all, so a larger value stops the boot |
+| `PUSH_INTERVAL_SECONDS` | `10` | How often the host that holds the push lock wakes without a change (and probes its lock connection), and how often another host tries to take the lock over; a change wakes the holder at once. From 1. |
+| `PUSH_FAIL_FLAG_HOURS` | `24` | After this many hours of failing pushes to one server, one `push-failing` operator event is written for it (it stays `joined`). From 1. |
+| `PUSH_MAX_IN_FLIGHT` | `32` | At most this many pushes to servers in the air at once, so servers that hang cannot use up the sockets. From 1. |
+| `PUSH_ALLOW_PRIVATE_ADDRESSES` | `false` | `true` lets a server's `push_url` be `http:` and name a loopback or private address (development and tests only; refused at boot unless `NODE_ENV` is `development` or `test`). Without it a `push_url` must be `https:` and resolve only to public addresses, checked on every connection. |
 | `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
 | `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
 | `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
