@@ -409,6 +409,32 @@ describe('revokeServer', () => {
     }
   });
 
+  it('a suspension this server wrote while the revoke waited for its locks is closed AND its identity refreshed (no suspended id with no open suspension)', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const x = await seedIdentity(testDb);
+    const y = await seedIdentity(testDb);
+    await seedSuspension(testDb, x, 'a');
+    await testDb.$transaction((t) => refreshIdentityState(t, x));
+    const held = await holdIdentityRow(x); // the revoke waits here, after it read its open suspensions
+    const c = newClient();
+    try {
+      const revoke = c.$transaction((t) => revokeServer(t, 'a'), { timeout: 30_000 });
+      await waitForLockWait(testDb);
+      // A suspension of y arrives and commits meanwhile (the writer of R8a will lock the server row; this slice has none).
+      await seedSuspension(testDb, y, 'a');
+      await testDb.$executeRaw`UPDATE identities SET state = 'suspended' WHERE id = ${y}`;
+      held.release();
+      await held.done;
+      await revoke;
+      expect(await testDb.identitySuspension.count({ where: { liftedAt: null } })).toBe(0);
+      expect(await stateOf(x)).toBe('active');
+      expect(await stateOf(y)).toBe('active');
+    } finally {
+      held.release();
+      await c.$disconnect();
+    }
+  });
+
   it('a revoke over several ids, in parallel with another server\'s suspension of one of them, neither deadlocks nor leaves a gap', async () => {
     await seedServer(testDb, 'a', 'joined');
     await seedServer(testDb, 'b', 'joined');

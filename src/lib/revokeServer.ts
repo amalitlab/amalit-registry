@@ -28,6 +28,10 @@ export async function revokeServer(tx: Prisma.TransactionClient, id: string): Pr
   const open = await tx.$queryRaw<{ identity_id: string }[]>`SELECT identity_id FROM identity_suspensions WHERE server_id = ${id} AND lifted_at IS NULL`;
   const ids = [...new Set(open.map((r) => r.identity_id))].sort();
   await lockIdentities(tx, ids); // every affected row, in id order, before any refresh can take the feed lock
-  await tx.$executeRaw`UPDATE identity_suspensions SET lifted_at = now() WHERE server_id = ${id} AND lifted_at IS NULL`;
-  for (const identityId of ids) await refreshIdentityState(tx, identityId);
+  // RETURNING: a suspension this server wrote after the SELECT above (R8a locks the server row, so none should) is closed too, so
+  // its identity is locked and refreshed as well, before the first refresh can take the feed lock.
+  const closed = await tx.$queryRaw<{ identity_id: string }[]>`UPDATE identity_suspensions SET lifted_at = now() WHERE server_id = ${id} AND lifted_at IS NULL RETURNING identity_id`;
+  const all = [...new Set([...ids, ...closed.map((r) => r.identity_id)])].sort();
+  if (all.length !== ids.length) await lockIdentities(tx, all);
+  for (const identityId of all) await refreshIdentityState(tx, identityId);
 }
