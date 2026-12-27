@@ -2,7 +2,7 @@
  * The mains of the six server scripts (R3a). Each runs ONE operation and ONE operator event in the SAME transaction (a refusal
  * rolls both back, so a failed script writes no event and changes nothing). `targetKind: 'server'`, `target: <server id>`. U10: no
  * command takes a name and an id together (`--name` of server-add is the server's display name, beside its server id, which is
- * not a person's id). A script prints neither a key nor a thumbprint nor an identity id.
+ * not a person's id). A script of R3a prints neither a key nor a thumbprint nor an identity id.
  */
 import { readFileSync } from 'node:fs';
 import { RegistryError } from '../lib/errors.js';
