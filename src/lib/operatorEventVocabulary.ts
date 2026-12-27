@@ -1,0 +1,81 @@
+/**
+ * The vocabulary of operator events (#30 item 9): an event is not free text. An action is one of a fixed list, it fixes the
+ * target kind, and each `detail` key it lists has one fixed type. A name has no shape and a re-encoded id is not an id to a
+ * pattern, so neither can be kept out of free text by looking at it; the way to keep them out is that there is no free text.
+ *
+ * The types: a key id (`kid`, the RFC 7638 SHA-256 thumbprint, 43 base64url characters), a count, one of a few words, or a list
+ * of setting names from a fixed set. Never a reason, a note, a name or an id.
+ *
+ * ONE style for an action: the name of the script that writes it, in kebab-case (`server-add`, `registry-key-rotate`). A slice that
+ * adds a script adds its action here, in that style, with its details, and a test for each.
+ */
+import { SERVER_SETTING_KEYS } from './setServer.js';
+import type { OperatorEvent } from './recordOperatorEvent.js';
+
+export type DetailSpec =
+  | { kind: 'kid'; nullable?: boolean }
+  | { kind: 'count' }
+  | { kind: 'enum'; values: readonly string[] }
+  | { kind: 'fields'; allowed: readonly string[] };
+
+export interface ActionSpec {
+  targetKind: OperatorEvent['targetKind'];
+  detail: Readonly<Record<string, DetailSpec>>;
+}
+
+const SERVER: ActionSpec = { targetKind: 'server', detail: {} };
+
+export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
+  'server-add': SERVER,
+  'server-approve': SERVER,
+  'server-suspend': SERVER,
+  'server-unsuspend': SERVER,
+  'server-revoke': SERVER,
+  'server-set': { targetKind: 'server', detail: { fields: { kind: 'fields', allowed: SERVER_SETTING_KEYS } } },
+  // R3b (amalit-registry#6): the details are the kid added and counts of the kids the operator named, never an id.
+  'server-key-replace': {
+    targetKind: 'server',
+    detail: { added: { kind: 'kid' }, revoked: { kind: 'count' }, retired: { kind: 'count' } },
+  },
+  'server-key-revoke': { targetKind: 'server_key', detail: {} },
+  'suspension-lift': { targetKind: 'suspension', detail: {} },
+  'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
+  'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
+};
+
+const KID = /^[A-Za-z0-9_-]{43}$/;
+
+/** Null when `value` is of the type `spec` fixes, else the code word `detail-value` (never the value itself). */
+export function detailValueError(spec: DetailSpec, value: unknown): 'detail-value' | null {
+  const ok = ((): boolean => {
+    switch (spec.kind) {
+      case 'kid':
+        return value === null ? spec.nullable === true : typeof value === 'string' && KID.test(value);
+      case 'count':
+        return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+      case 'enum':
+        return typeof value === 'string' && spec.values.includes(value);
+      case 'fields': {
+        if (typeof value !== 'string') return false;
+        const names = value.split(',');
+        return names.every((n) => spec.allowed.includes(n)) && new Set(names).size === names.length;
+      }
+    }
+  })();
+  return ok ? null : 'detail-value';
+}
+
+/** Null when the event fits the vocabulary, else the code word of the first thing that does not: it never holds a refused value. */
+export function eventShapeError(event: Pick<OperatorEvent, 'action' | 'targetKind' | 'detail'>): 'action' | 'target-kind' | 'detail-key' | 'detail-value' | null {
+  if (!Object.hasOwn(EVENT_VOCABULARY, event.action)) return 'action';
+  const spec = EVENT_VOCABULARY[event.action]!;
+  if (spec.targetKind !== event.targetKind) return 'target-kind';
+  const detail = event.detail ?? {};
+  const keys = Object.keys(detail);
+  if (keys.some((k) => !Object.hasOwn(spec.detail, k))) return 'detail-key';
+  for (const k of keys) {
+    const bad = detailValueError(spec.detail[k]!, (detail as Record<string, unknown>)[k]);
+    if (bad !== null) return bad;
+  }
+  return null;
+}

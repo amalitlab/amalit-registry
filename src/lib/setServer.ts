@@ -16,11 +16,11 @@ export interface ServerSettings {
   region?: string;
 }
 
-const KEYS = ['listed', 'canSuspend', 'claimLimitPerDay', 'pushUrl', 'displayName', 'region'] as const;
+export const SERVER_SETTING_KEYS = ['listed', 'canSuspend', 'claimLimitPerDay', 'pushUrl', 'displayName', 'region'] as const;
 
 export async function setServer(tx: Prisma.TransactionClient, id: string, changes: ServerSettings): Promise<void> {
   const given = Object.keys(changes);
-  if (given.some((k) => !(KEYS as readonly string[]).includes(k))) throw new OperatorError('setting-unknown');
+  if (given.some((k) => !(SERVER_SETTING_KEYS as readonly string[]).includes(k))) throw new OperatorError('setting-unknown');
   if (given.length === 0) throw new OperatorError('nothing-to-set');
   const c = changes as Record<string, unknown>;
   const bool = (v: unknown): boolean => { if (typeof v !== 'boolean') throw new OperatorError('setting-invalid'); return v; };
