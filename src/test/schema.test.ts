@@ -85,6 +85,24 @@ describe('the database refuses', () => {
     await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
   });
 
+  // #30 item 7 (U14): both foreign keys of identity_suspensions hold. With either dropped, every other test stayed green.
+  it('a suspension of an id that is not an identity, or on a server that does not exist (U14)', async () => {
+    await testDb.$executeRawUnsafe(addServer('eu'));
+    await testDb.$executeRawUnsafe(`INSERT INTO identities (id) VALUES ('${ID}')`);
+    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID2}', 'eu')`, 'identity_suspensions_identity_id_fkey', '23503');
+    await refuses(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'nowhere')`, 'identity_suspensions_server_id_fkey', '23503');
+    expect(await testDb.identitySuspension.count()).toBe(0);
+  });
+
+  it('an identity or a server with a suspension cannot be deleted (U14: restrict, not cascade)', async () => {
+    await testDb.$executeRawUnsafe(addServer('eu'));
+    await testDb.$executeRawUnsafe(`INSERT INTO identities (id) VALUES ('${ID}')`);
+    await testDb.$executeRawUnsafe(`INSERT INTO identity_suspensions (identity_id, server_id) VALUES ('${ID}', 'eu')`);
+    await refuses(`DELETE FROM identities WHERE id = '${ID}'`, 'identity_suspensions_identity_id_fkey', '23503');
+    await refuses(`DELETE FROM servers WHERE id = 'eu'`, 'identity_suspensions_server_id_fkey', '23503');
+    expect(await testDb.identitySuspension.count()).toBe(1);
+  });
+
   it('a second feed_state row', async () => {
     await refuses(`INSERT INTO feed_state (id) VALUES (2)`, 'chk_feed_state_single');
     await refuses(`INSERT INTO feed_state (id) VALUES (1)`, 'feed_state_pkey');
@@ -147,7 +165,7 @@ describe('the seed', () => {
       }
       const feed = await client.query('SELECT id, last_seq::text, prefix_length FROM feed_state');
       expect(feed.rows).toEqual([{ id: 1, last_seq: '0', prefix_length: 0 }]);
-      const rows = (await client.query('SELECT * FROM handles ORDER BY name')).rows;
+      const rows = (await client.query('SELECT * FROM handles ORDER BY name COLLATE "C"')).rows;
       expect(rows.map((r) => r.name)).toEqual([...SEED_RESERVED_WORDS].sort());
       for (const r of rows) {
         expect(r.state).toBe('reserved');

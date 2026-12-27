@@ -22,7 +22,7 @@ export async function rotateRegistryKey(db: PrismaClient, input: { kid: string; 
     if (old) await tx.registryKey.update({ where: { kid: old.kid }, data: { state: 'verify_only' } });
     await tx.registryKey.update({ where: { kid: next.kid }, data: { state: 'current' } });
     const retired = old?.kid ?? null;
-    await recordOperatorEvent(tx, { actor: input.actor, action: 'registry_key.rotate', targetKind: 'registry_key', target: next.kid, detail: { retired } });
+    await recordOperatorEvent(tx, { actor: input.actor, action: 'registry-key-rotate', targetKind: 'registry_key', target: next.kid, detail: { retired } });
     return { kid: next.kid, retired };
   });
 }

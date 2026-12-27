@@ -85,7 +85,7 @@ function parseJwk(text: string | undefined): PrivateP256 | null {
 
 /**
  * The variables the signer needs that are missing or wrong, judged whatever else is wrong: `KMS_KEY_ID` for `kms`; for
- * `software` a valid P-256 private JWK, and only with `NODE_ENV` exactly `development` or `test` (A7: production refuses
+ * `software` a valid P-256 private JWK, and only with `NODE_ENV` `development` or `test` after trimming (A7: production refuses
  * the software signer; an allow-list, so `Production`, `prod` and an unset `NODE_ENV` count as production).
  */
 function signerProblems(present: Record<string, string>): string[] {

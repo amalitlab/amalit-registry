@@ -174,7 +174,7 @@ describe('GET /.well-known/jwks.json', () => {
     expect(quiet.filter((l) => l.includes('jwks.row_unreadable'))).toEqual([]);
   });
 
-  it('a damaged row is logged once per row per process, not once per request, and another damaged row is logged again (#42 item 4)', async () => {
+  it('a damaged row is logged once a day per row, not once per request, and another damaged row is logged again (#42 item 4)', async () => {
     await seed();
     const damage = async () => {
       const jwk = newP256Jwk();

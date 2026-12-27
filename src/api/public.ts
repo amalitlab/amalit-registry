@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs';
 import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
+import { createDamagedRowLog } from '../lib/damagedRowLog.js';
 import { log } from '../lib/log.js';
 import { publicP256Of } from '../lib/p256Jwk.js';
 import { asyncRoute, sendError } from './respond.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
-/** The kids of the damaged rows already logged (memory only, never written out), and the most it holds. */
-const unreadableLogged = new Set<string>();
-const MAX_UNREADABLE_LOGGED = 1000;
+/** The damaged-row line: at most once a day per kid, 1,000 kids remembered (memory only; `damagedRowLog.ts`). */
+const noteUnreadable = createDamagedRowLog({ cap: 1000, intervalMs: 24 * 60 * 60 * 1000, now: Date.now, emit: (line) => log.warn(line) });
 
 export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router {
   const router = Router();
@@ -49,12 +49,9 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
     const keys = rows.flatMap((row) => {
       const jwk = publicP256Of(row.publicJwk);
       if (!jwk) {
-        // A damaged row is left out, and seen: one line with no kid and no key (U4, U5), once per row per process, so a
-        // public route cannot fill the log. The kid is kept in memory only. The boot check refuses one that is `current`.
-        if (!unreadableLogged.has(row.kid) && unreadableLogged.size < MAX_UNREADABLE_LOGGED) {
-          unreadableLogged.add(row.kid);
-          log.warn('jwks.row_unreadable');
-        }
+        // A damaged row is left out, and seen: a line with no kid and no key (U4, U5), bounded so that a public route
+        // cannot fill the log. The boot check refuses one that is `current`.
+        noteUnreadable(row.kid);
         return [];
       }
       return [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }];
