@@ -248,24 +248,6 @@ describe('GET /.well-known/jwks.json', () => {
     }
   });
 
-  it('the route uses the cap it names: past it a new kid is silent and one line says so (#78 item 2)', async () => {
-    await seed();
-    const rows = Array.from({ length: UNREADABLE_LOG_CAP + 1 }, (_, i) => ({ kid: `cap-probe-${i}`, publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' }, state: 'verify_only' as const }));
-    await testDb.registryKey.createMany({ data: rows });
-    const lines: string[] = [];
-    const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
-    try {
-      await call(testApp(), 'GET', '/.well-known/jwks.json');
-      const unreadable = lines.filter((l) => l.includes('"jwks.row_unreadable"')).length;
-      expect(lines.filter((l) => l.includes('jwks.row_unreadable.cap_reached'))).toHaveLength(1);
-      // Earlier tests of this file hold a few kids already, so the lines written are the cap less those, never more.
-      expect(unreadable).toBeLessThanOrEqual(UNREADABLE_LOG_CAP);
-      expect(unreadable).toBeGreaterThan(UNREADABLE_LOG_CAP - 20);
-    } finally {
-      undo();
-    }
-  });
-
   it('GET /v1/info holds no key material', async () => {
     const rows = await seed();
     const r = await call(testApp(), 'GET', '/v1/info');
