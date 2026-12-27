@@ -129,6 +129,61 @@ describe('addServer', () => {
     });
   });
 
+  describe('the address is stored in one spelling (amalit-registry#37)', () => {
+    it.each([
+      ['https://u:pw@d.example.test', 'credentials'],
+      ['https://u@d.example.test', 'a user'],
+      ['https://d.example.test/?q=1', 'a query'],
+      ['https://d.example.test/?', 'a bare ?'],
+      ['https://d.example.test/#f', 'a fragment'],
+      ['https://d.example.test/#', 'a bare #'],
+      ['https://d.example.test/a?b#c', 'both'],
+      ['ftp://d.example.test', 'another scheme'],
+      ['https://', 'no host'],
+    ])('refuses a base_url with %s (%s): url-invalid', async (baseUrl) => {
+      expect(await reasonOf(add({ baseUrl }))).toBe('url-invalid');
+      expect(await testDb.server.count()).toBe(0);
+    });
+
+    it.each([
+      ['https://u:pw@d.example.test/p', 'credentials'],
+      ['https://d.example.test/p?q=1', 'a query'],
+      ['https://d.example.test/p?', 'a bare ?'],
+      ['https://d.example.test/p#f', 'a fragment'],
+      ['https://d.example.test/p#', 'a bare #'],
+    ])('refuses a push_url with %s (%s): url-invalid, on add and on set', async (pushUrl) => {
+      expect(await reasonOf(add({ pushUrl }))).toBe('url-invalid');
+      await seedServer(testDb, 'z', 'joined');
+      expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'z', { pushUrl })))).toBe('url-invalid');
+    });
+
+    it('stores base_url with a lower-case host, no default port and no trailing slash; the path is kept', async () => {
+      await add({ baseUrl: 'HTTPS://EU.Example.TEST:443/' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).baseUrl).toBe('https://eu.example.test');
+      await add({ id: 'p', prefixCode: 'pp', publicJwk: newPublicJwk(), baseUrl: 'https://p.example.test:8443/api/v1//' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'p' } })).baseUrl).toBe('https://p.example.test:8443/api/v1');
+      await add({ id: 'h', prefixCode: 'hh', publicJwk: newPublicJwk(), baseUrl: 'http://H.example.test:80' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'h' } })).baseUrl).toBe('http://h.example.test');
+    });
+
+    it('two spellings of one address are one server: server-exists', async () => {
+      await add({ baseUrl: 'https://eu.example.test' });
+      for (const [i, spelling] of ['https://eu.example.test/', 'https://EU.example.test', 'https://eu.example.test:443', 'HTTPS://Eu.Example.Test:443/'].entries()) {
+        expect(await reasonOf(add({ id: `x${i}`, prefixCode: `x${i}`, publicJwk: newPublicJwk(), baseUrl: spelling }))).toBe('server-exists');
+      }
+      expect(await testDb.server.count()).toBe(1);
+    });
+
+    it('keeps the trailing slash of push_url (it is a route), on add and on set; lower-cases the host and drops a default port', async () => {
+      await add({ pushUrl: 'https://EU.example.test:443/registry/changes/' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/registry/changes/');
+      await testDb.$transaction((t) => setServer(t, 'eu', { pushUrl: 'https://eu.example.test/registry/changes' }));
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/registry/changes');
+      await testDb.$transaction((t) => setServer(t, 'eu', { pushUrl: 'https://EU.example.test:443/p/' }));
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/p/');
+    });
+  });
+
   it('a refused add writes nothing (the failed insert leaves no server or key)', async () => {
     await add();
     await reasonOf(add({ id: 'x', baseUrl: 'https://x.example.test', prefixCode: 'eu' }));
@@ -299,6 +354,58 @@ describe('revokeServer', () => {
     } finally {
       held.release();
       await c.$disconnect();
+    }
+  });
+
+  it('refreshes the ids in id order, whatever order the suspensions are stored in (the sort in revokeServer, with the rows of its query turned round)', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const ids = ['c'.repeat(32), 'a'.repeat(32), 'b'.repeat(32)]; // stored c, a, b
+    for (const id of ids) {
+      await testDb.identity.create({ data: { id } });
+      await seedSuspension(testDb, id, 'a');
+    }
+    for (const id of [...ids].sort()) await testDb.$transaction((t) => refreshIdentityState(t, id)); // seq 1..3
+    // The database may hand the open suspensions back in any order (an index scan happens to give id order), so the
+    // query's result is turned round here: only the sort in revokeServer then puts the ids in order.
+    await testDb.$transaction((t) => {
+      const turned = new Proxy(t, {
+        get(target, prop) {
+          if (prop === '$queryRaw') {
+            return async (...args: unknown[]) => {
+              const rows = (await (target.$queryRaw as (...a: unknown[]) => Promise<unknown>)(...args)) as { identity_id?: string }[];
+              return rows.length > 1 && rows[0]?.identity_id !== undefined ? [...rows].reverse() : rows;
+            };
+          }
+          const v = Reflect.get(target, prop) as unknown;
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      });
+      return revokeServer(turned, 'a');
+    });
+    const lifted = await testDb.identityChange.findMany({ where: { change: 'lifted' }, orderBy: { seq: 'asc' } });
+    expect(lifted.map((c) => c.identityId)).toEqual([...ids].sort());
+  });
+
+  it('lock order (#37): it locks the identities BEFORE it writes the suspension rows, as a lifter does', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const id = await seedIdentity(testDb);
+    await seedSuspension(testDb, id, 'a');
+    await testDb.$transaction((t) => refreshIdentityState(t, id));
+    const held = await holdIdentityRow(id);
+    const c = newClient();
+    const probe = newClient();
+    try {
+      const revoke = c.$transaction((t) => revokeServer(t, 'a'), { timeout: 30_000 });
+      await waitForLockWait(testDb); // the revoke waits for the identity row
+      // The suspension row is still unlocked: a lifter that holds the identity and then asks for it cannot be in a cycle with it.
+      const free = await probe.$transaction((t) => t.$queryRaw`SELECT id FROM identity_suspensions WHERE server_id = 'a' FOR UPDATE NOWAIT`).then(() => true, () => false);
+      held.release();
+      await held.done;
+      await revoke;
+      expect(free).toBe(true);
+    } finally {
+      held.release();
+      await Promise.all([c.$disconnect(), probe.$disconnect()]);
     }
   });
 
