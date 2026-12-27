@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { SignedRoutes } from '../app.js';
 import { logRequest } from '../lib/log.js';
 import { testApp } from '../test/app.js';
+import { pathOf, serverOfLine } from './requestLog.js';
 import { asyncRoute } from './respond.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
@@ -160,6 +161,21 @@ describe('the request line names the calling server (R4, U4)', () => {
       ['/v1/names/test-echo', 'RATE_LIMITED'],
     ]);
     for (const line of lines) expect(line).not.toHaveProperty('server');
+  });
+
+  it('the name paths are found in an absolute-form target, after a prefix, in any case (PR #55 BLIND delta 2)', () => {
+    const eu = { serverId: 'eu', kid: 'k', canSuspend: false, claimLimitPerDay: 1 };
+    for (const url of [
+      'http://registry.test/v1/names/test-echo',
+      'https://registry.test//v1//Names/x?y=1',
+      '/api/v1/names/x',
+      '/v1/%6Eames/x',
+      '/v1/receipts',
+    ]) {
+      expect(serverOfLine('/x', url, eu)).toBeUndefined();
+    }
+    expect(serverOfLine('/v1/test/echo', 'http://registry.test/v1/test/echo', eu)).toBe('eu');
+    expect(pathOf('http://registry.test/v1/names/a?b=c')).toBe('/v1/names/a');
   });
 
   it('a request no route matched names no server, even one a signed check let through (condition 2)', async () => {

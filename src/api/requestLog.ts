@@ -14,12 +14,23 @@ import type { NextFunction, Request, Response } from 'express';
 import type { AuthenticatedServer } from '../lib/authenticateServer.js';
 import { logRequest } from '../lib/log.js';
 
-/** The paths whose lines never name the server, in any case. */
-const NAME_PATHS = /^\/+v1\/+(names|receipts)(\/|$)/i;
+/**
+ * The paths whose lines never name the server, in any case. Not anchored: a mount prefix in front of `/v1` (none
+ * today) or any other text before it still matches, which errs toward naming no server (PR #55, BLIND delta 2).
+ */
+const NAME_PATHS = /\/+v1\/+(names|receipts)(\/|$)/i;
 
-/** The request's path as received, percent-decoded where it can be: no query string. */
-function pathOf(originalUrl: string): string {
-  const raw = originalUrl.split('?')[0] ?? '';
+/**
+ * The request's path, percent-decoded where it can be: no query string, and the path alone when the request target
+ * is in absolute form (`POST http://host/v1/names/x`), which Express routes like the origin form (PR #55, BLIND delta 2).
+ */
+export function pathOf(originalUrl: string): string {
+  let raw: string;
+  try {
+    raw = new URL(originalUrl, 'http://request.invalid').pathname;
+  } catch {
+    raw = originalUrl.split('?')[0] ?? '';
+  }
   try {
     return decodeURIComponent(raw);
   } catch {

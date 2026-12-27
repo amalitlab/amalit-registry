@@ -133,8 +133,9 @@ describe('the rate limits', () => {
     const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '5' }) });
     const tokens = await Promise.all(Array.from({ length: 60 }, () => tokenFor(eu, ECHO, BODY, { method: 'PUT' })));
     const codes = await Promise.all(tokens.map(async (t) => codeOf(await sendSigned(app, ECHO, BODY, t, from('203.0.113.1')))));
-    expect(codes.filter((c) => c === 'REQUEST_SIGNATURE_INVALID').length).toBeLessThanOrEqual(5 * IN_FLIGHT_FACTOR);
-    expect(codes.filter((c) => c === 'RATE_LIMITED').length).toBeGreaterThanOrEqual(60 - 5 * IN_FLIGHT_FACTOR);
+    // Four times the limit of 5, written out: a test that read the constant would pass with any value of it.
+    expect(codes.filter((c) => c === 'REQUEST_SIGNATURE_INVALID').length).toBeLessThanOrEqual(20);
+    expect(codes.filter((c) => c === 'RATE_LIMITED').length).toBeGreaterThanOrEqual(40);
     // The minute is used up: the next one is refused before its check.
     expect(codeOf(await good(app, eu))).toBe('RATE_LIMITED');
   });
@@ -151,7 +152,8 @@ describe('the rate limits', () => {
     const limit = failedSignatureLimit(3);
     const req = { ip: '203.0.113.9' } as Request;
     const ends: ((refused: boolean) => Promise<void>)[] = [];
-    for (let i = 0; i < 3 * IN_FLIGHT_FACTOR; i++) ends.push((await limit.begin(req))!);
+    expect(IN_FLIGHT_FACTOR).toBe(4);
+    for (let i = 0; i < 12; i++) ends.push((await limit.begin(req))!);
     expect(await limit.begin(req)).toBeNull();
     for (const end of ends.splice(0)) await end(false);
     // Passed checks leave nothing counted.
