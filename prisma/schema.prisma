@@ -19,3 +19,210 @@ model RequestId {
 
   @@map("request_ids")
 }
+
+enum HandleState {
+  reserved
+  pending
+  active
+  retired
+
+  @@map("handle_state")
+}
+
+/// A name and its state, nothing else (D-2026-12-25-001: never linked to an identity). The primary key is the
+/// uniqueness guarantee across handles and org slugs. No timestamp, no kind, no server, no id (U2). A `reserved` row
+/// whose other three columns are empty is a reserved word. The checks live in the migration SQL.
+model Handle {
+  name                 String      @id
+  state                HandleState
+  reservationHash      Bytes?      @map("reservation_hash")
+  reservationExpiresAt DateTime?   @map("reservation_expires_at") @db.Timestamptz
+  confirmSeal          Bytes?      @map("confirm_seal")
+
+  @@index([reservationHash])
+  @@map("handles")
+}
+
+enum IdentityState {
+  active
+  suspended
+  deleted
+
+  @@map("identity_state")
+}
+
+/// An id and its state, nothing else (U1, U2). The partial index identities_blocked_idx is in the migration SQL.
+model Identity {
+  id    String        @id
+  state IdentityState @default(active)
+
+  operatorBlocks     OperatorBlock[]
+  identitySuspensions IdentitySuspension[]
+  identityChanges    IdentityChange[]
+
+  @@map("identities")
+}
+
+enum OperatorBlockKind {
+  suspended
+  deleted
+
+  @@map("operator_block_kind")
+}
+
+model OperatorBlock {
+  identityId String            @id @map("identity_id")
+  kind       OperatorBlockKind
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+
+  @@map("operator_blocks")
+}
+
+/// One open suspension per server and id: the partial unique index identity_suspensions_open_uniq (migration SQL;
+/// Prisma must not also declare it).
+model IdentitySuspension {
+  id         BigInt    @id @default(autoincrement())
+  identityId String    @map("identity_id")
+  serverId   String    @map("server_id")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  liftedAt   DateTime? @map("lifted_at") @db.Timestamptz
+
+  identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+  server   Server   @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@map("identity_suspensions")
+}
+
+enum IdentityChangeKind {
+  suspended
+  lifted
+
+  @@map("identity_change_kind")
+}
+
+/// The feed. `seq` is deliberately not a sequence: the writer assigns it, consecutive in commit order. No timestamp,
+/// no server.
+model IdentityChange {
+  seq        BigInt             @id
+  identityId String             @map("identity_id")
+  change     IdentityChangeKind
+
+  identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+
+  @@map("identity_changes")
+}
+
+/// Exactly one row, id = 1 (chk_feed_state_single).
+model FeedState {
+  id           Int    @id @db.SmallInt
+  lastSeq      BigInt @default(0) @map("last_seq")
+  prefixLength Int    @default(0) @map("prefix_length")
+
+  @@map("feed_state")
+}
+
+enum ServerState {
+  pending
+  joined
+  suspended
+  revoked
+
+  @@map("server_state")
+}
+
+model Server {
+  id               String      @id
+  displayName      String      @map("display_name")
+  baseUrl          String      @unique @map("base_url")
+  region           String
+  state            ServerState @default(pending)
+  listed           Boolean     @default(false)
+  canSuspend       Boolean     @default(false) @map("can_suspend")
+  claimLimitPerDay Int         @default(1000) @map("claim_limit_per_day")
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  approvedAt       DateTime?   @map("approved_at") @db.Timestamptz
+  revokedAt        DateTime?   @map("revoked_at") @db.Timestamptz
+  /// No contact details.
+  note             String?
+  pushUrl          String?     @map("push_url")
+  pushAckedSeq     BigInt      @default(0) @map("push_acked_seq")
+  pushFailingSince DateTime?   @map("push_failing_since") @db.Timestamptz
+  /// `tmp-<code>-`, set once, never changed or reassigned.
+  handlePrefix     String      @unique @map("handle_prefix")
+
+  keys                ServerKey[]
+  counters            ServerCounter[]
+  identitySuspensions IdentitySuspension[]
+
+  @@map("servers")
+}
+
+enum ServerKeyState {
+  active
+  retired
+  revoked
+
+  @@map("server_key_state")
+}
+
+/// Ed25519 public keys; `kid` is the RFC 7638 thumbprint.
+model ServerKey {
+  kid       String         @id
+  serverId  String         @map("server_id")
+  publicJwk Json           @map("public_jwk")
+  state     ServerKeyState
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  retiredAt DateTime?      @map("retired_at") @db.Timestamptz
+  revokedAt DateTime?      @map("revoked_at") @db.Timestamptz
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@index([serverId])
+  @@map("server_keys")
+}
+
+enum RegistryKeyState {
+  current
+  verify_only
+  reissue_only
+  revoked
+
+  @@map("registry_key_state")
+}
+
+/// P-256 public halves. One `current` key is a database fact: registry_keys_one_current (migration SQL).
+model RegistryKey {
+  kid       String           @id
+  publicJwk Json             @map("public_jwk")
+  state     RegistryKeyState
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("registry_keys")
+}
+
+/// Day totals only (U13): no name, no id, no moment.
+model ServerCounter {
+  serverId String   @map("server_id")
+  class    String
+  day      DateTime @db.Date
+  count    BigInt   @default(0)
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@id([serverId, class, day])
+  @@map("server_counters")
+}
+
+model OperatorEvent {
+  id         BigInt   @id @default(autoincrement())
+  actor      String
+  action     String
+  targetKind String   @map("target_kind")
+  target     String
+  detail     Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("operator_events")
+}

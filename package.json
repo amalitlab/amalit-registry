@@ -15,7 +15,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "admin:events": "tsx src/admin/events.ts"
   },
   "dependencies": {
     "@amalit/registry-client": "workspace:*",
