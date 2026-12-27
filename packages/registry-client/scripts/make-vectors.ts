@@ -175,6 +175,13 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-5-hop-revoked-key', 5, 'An old hop signed with a `revoked` key: a revoked key verifies nothing.', await lk([await hop({ iss: 'a', aud: 'b', rc, key: srv('a', 'revoked') }), await hop({ iss: 'b', aud: SELF, rc })]));
   const other = receiptHash(await receipt({ name: 'another' }));
   bad('bad-5-all-hops-other-receipt-hash', 5, 'Every hop names another receipt of the same person than the one the link carries.', await lk([await hop({ iss: 'a', aud: 'b', rc, rcpt: other }), await hop({ iss: 'b', aud: SELF, rc, rcpt: other })]));
+  // Check 5 is for EVERY hop: the same faults in the middle hop (and the last) of a three hop chain, so a check of the first hop alone fails.
+  const mid = async (middle: string): Promise<string> => link({ rc, iss: 'd', hops: [await hop({ iss: 'a', aud: 'b', rc }), middle, await hop({ iss: 'd', aud: SELF, rc })] });
+  bad('bad-5-middle-hop-other-sub', 5, 'The middle hop of three names another identity.', await mid(await hop({ iss: 'b', aud: 'd', rc, sub: OTHER_SUB })));
+  bad('bad-5-middle-hop-other-receipt-hash', 5, 'The middle hop of three names another receipt.', await mid(await hop({ iss: 'b', aud: 'd', rc, rcpt: other })));
+  bad('bad-5-middle-hop-bad-signature', 5, 'The middle hop of three has a signature that does not verify.', await mid(flip(await hop({ iss: 'b', aud: 'd', rc }))));
+  bad('bad-5-middle-hop-revoked-key', 5, 'The middle hop of three is signed with a `revoked` key.', await mid(await hop({ iss: 'b', aud: 'd', rc, key: srv('b', 'revoked') })));
+  bad('bad-5-last-hop-other-sub', 5, 'The last hop (the link issuer\'s own) names another identity.', await link({ rc, iss: 'd', hops: [await hop({ iss: 'a', aud: 'b', rc }), await hop({ iss: 'b', aud: 'd', rc }), await hop({ iss: 'd', aud: SELF, rc, sub: OTHER_SUB })] }));
   bad('bad-5-hop-bad-signature', 5, 'A hop whose signature does not verify.', await lk([flip(await hop({ iss: 'a', aud: 'b', rc })), await hop({ iss: 'b', aud: SELF, rc })]));
   bad('bad-5-hop-key-of-another-server', 5, 'A hop from `a` signed with a key that belongs to `d`: the key is looked up under the hop\'s own issuer.', await lk([await hop({ iss: 'a', aud: 'b', rc, key: srv('d') }), await hop({ iss: 'b', aud: SELF, rc })]));
 
@@ -203,6 +210,15 @@ export async function buildVectors(): Promise<Vector[]> {
   cbad('change-bad-signed-eddsa', 'A change signed EdDSA: a change is ES256 only.', await change({}, { key: srv('a'), alg: 'EdDSA' }));
   cbad('change-bad-revoked-key', 'A change under a `revoked` registry key.', await change({}, { key: reg.revoked }));
   cbad('change-bad-reissue-only-key', 'A change under a `reissue_only` registry key.', await change({}, { key: reg.reissue_only }));
+  const highS = (t: string): string => {
+    const p = t.split('.');
+    const sig = Buffer.from(p[2]!, 'base64url');
+    const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+    const s2 = N - BigInt('0x' + sig.subarray(32).toString('hex'));
+    p[2] = Buffer.concat([sig.subarray(0, 32), Buffer.from(s2.toString(16).padStart(64, '0'), 'hex')]).toString('base64url');
+    return p.join('.');
+  };
+  cbad('change-bad-high-s', 'The same change with the other form of its signature (S replaced by n - S): one token, one spelling.', highS(await change({})));
   cbad('change-bad-non-canonical-signature', 'A change whose signature segment is in a second base64url form.', nonCanonical(await change({})));
   cbad('change-bad-unknown-kid', 'A change whose `kid` is in no key at all: `unknownKid`, so a server fetches the directory once and tries again.', await change({}, { key: { ...reg.current, kid: srv('a').kid } as KeyEntry }), {}, true);
   cbad('change-bad-extra-claim', 'A change with a claim it does not have.', await change({ reason: 'x' }));

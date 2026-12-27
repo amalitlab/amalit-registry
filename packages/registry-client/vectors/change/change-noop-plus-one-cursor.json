@@ -1,7 +1,7 @@
 {
   "name": "change-noop-plus-one-cursor",
   "description": "`seqStep` for a no-op numbered 5 with the cursor at 4 is `gap`: a no-op carries the feed's last number, is never applied and never moves the cursor.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjUsImNoYW5nZSI6Im5vb3AifQ.L6SdNStOafHKoW4uRohIVHG73pSJiImvGOAqC7RJ3LFw6yARDkCjbPI1VSoFdu17nHNsvnOTut-h-Fks5MDKog",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjUsImNoYW5nZSI6Im5vb3AifQ.BAMRuG-vwP5GU6S6t4VLIsp726YrhEH-Xd-Y7VuS_2oFKZtpjutj3w-YzJ8aDEsqiVuqo-d1SPfAyvg-tfNZ1A",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RegistryClientError, seqStep, verifyChange } from './index.js';
+import { RegistryClientError, seqStep, stepOf, verifyChange } from './index.js';
 import { directoryOf, loadKeys, sign, TEST_REGISTRY, TEST_SUB } from '../scripts/kit.js';
 import type { KeyEntry } from '../scripts/kit.js';
 
@@ -62,6 +62,13 @@ describe('verifyChange: the kid is the key\'s thumbprint', () => {
     const listed = registryKeys.map((k) => (k.kid === keys.registry.current.kid ? { ...k, kid: FAKE } : k));
     await verifyChange(await change(), registryKeys);
     expect((await failure(verifyChange(await change({}, { ...keys.registry.current, kid: FAKE }), listed))).code).toBe('CHANGE_INVALID');
+  });
+});
+
+describe('stepOf', () => {
+  it('takes the verified change, so a no-op is never apply', () => {
+    expect(stepOf({ seq: 42, change: 'noop' }, 41)).toBe('gap');
+    expect(stepOf({ seq: 42, id: 'x'.repeat(26), change: 'suspended' } as never, 41)).toBe('apply');
   });
 });
 

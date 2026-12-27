@@ -32,6 +32,12 @@ A **change** vector has `token`, `registryKeys` (the directory's registry keys),
 "unknownKid"? }`), and for the `seq` ones a `cursor` and the `step` that `seqStep(seq, cursor, { noop })` must give (`noop` is true when the change is a no-op: it is never applied and never moves the cursor). Run
 `verifyChange(token, registryKeys, { issuer: registry })`.
 
+## Notes for implementers
+
+- **A no-op is never applied** and never moves the cursor: use `stepOf(verified, cursor)`, not `seqStep` alone.
+- **A retired key still verifies old hops, whatever their `iat`** (by design: old links stay checkable). A leaked retired key of an intermediate server can sign hops for any receipt its holder has; only the link's issuer must sign with an active key. Treat a retired key as retired, not as harmless.
+- **ES256 tokens (receipt, change) have one spelling**: canonical base64url and a low S.
+
 ## What is not here yet
 
 `bind` (the proof of the same person), its digest and check 8 wait for Holger's answer to QAIK. Their vectors arrive with them. A link

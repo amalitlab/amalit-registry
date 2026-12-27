@@ -7,7 +7,7 @@ import { RegistryClientError } from './errors.js';
 import type { RegistryKeyView } from './receipt.js';
 import { changeClaimsSchema } from './schemas.js';
 import { TYP } from './typ.js';
-import { COMPACT, isCanonicalSignature64, MAX_CHANGE_TOKEN, publicP256, readHeader, readPayload, verifySignature } from './tokens.js';
+import { COMPACT, isCanonicalSignature64, isLowS, MAX_CHANGE_TOKEN, publicP256, readHeader, readPayload, verifySignature } from './tokens.js';
 
 /** A real change names an identity; the no-op kind (see `schemas.ts`) names none and applies nothing. */
 export type VerifiedChange = { seq: number; id: string; change: 'suspended' | 'lifted' } | { seq: number; change: 'noop' };
@@ -27,7 +27,8 @@ export async function verifyChange(token: string, registryKeys: readonly Registr
   let kid: string;
   try {
     if (typeof token !== 'string' || token.length > MAX_CHANGE_TOKEN || !COMPACT.test(token)) throw new Error('shape');
-    if (!isCanonicalSignature64(token.split('.')[2]!)) throw new Error('signature');
+    const segment = token.split('.')[2]!;
+    if (!isCanonicalSignature64(segment) || !isLowS(segment)) throw new Error('signature');
     kid = readHeader(token, TYP.change, 'ES256');
   } catch {
     throw new RegistryClientError('CHANGE_INVALID');
@@ -55,9 +56,15 @@ export async function verifyChange(token: string, registryKeys: readonly Registr
  * own: a server at cursor 41 that missed change 42 and then receives a no-op numbered 42 has not seen 42, and `apply` would make it
  * set its cursor to 42 and lose a suspension. So for a no-op the answer is `skip` at or below the cursor and `gap` above it, and the
  * caller applies nothing either way. Pass `{ noop: true }` when `verifyChange` answered `change: 'noop'`.
+ * Prefer {@link stepOf}, which takes the `verifyChange` answer and so cannot forget the no-op.
  */
 export function seqStep(seq: number, cursor: number, opts: { noop?: boolean } = {}): 'skip' | 'apply' | 'gap' {
   if (seq <= cursor) return 'skip';
   if (opts.noop) return 'gap';
   return seq === cursor + 1 ? 'apply' : 'gap';
+}
+
+/** {@link seqStep} for a verified change: the safe call, a no-op is never `apply`. */
+export function stepOf(change: VerifiedChange, cursor: number): 'skip' | 'apply' | 'gap' {
+  return seqStep(change.seq, cursor, { noop: change.change === 'noop' });
 }

@@ -37,7 +37,9 @@ export interface VerifyLinkContext {
   directoryFetchedAt: Date;
   now: Date;
   /**
-   * True if this `jti` was not seen before; it records it, until `exp`. Called once, in check 2, after every other part of checks 1
+   * True if this `jti` was not seen before. Key the store by `(iss, jti)` rather than `jti` alone, and cap what one issuer may hold: every
+   * link that passes checks 1 and 2 stores a `jti` until `exp`, and a joined server could otherwise fill the store or burn another's `jti`.
+   * It records the `jti` until `exp`. Called once, in check 2, after every other part of checks 1
    * and 2 passed. An error it throws passes through unchanged, as `fetchBlocked`'s does; whether the `jti` was recorded is then the
    * store's to say, and the caller treats the link as used up. **It records the link as used before checks 3 to 7 run:** a link refused later, and a link whose prefix query
    * failed, is used up, and the person needs a new link.
@@ -46,7 +48,9 @@ export interface VerifyLinkContext {
   /**
    * The caller's prefix query for `id`: the ids of the answer. Called once, only after checks 1 to 6 passed, so a forged link makes
    * a server send nothing to the registry. An error it throws passes through unchanged (the caller turns it into
-   * `REGISTRY_UNAVAILABLE`); the link is then used up (see `claimJti`). It must answer an array: anything else is refused (check 7).
+   * `REGISTRY_UNAVAILABLE`); the link is then used up (see `claimJti`). It must answer an array: anything else is refused (check 7). A validly signed link from a joined server
+   * holding a receipt passes checks 1 to 6 and so sends one query per fresh `jti`: the caller limits `fetchBlocked` per issuer, and wraps the
+   * errors of both functions before it logs them (U5: a fetch error may carry the request URL, hence the id prefix).
    */
   fetchBlocked(id: string): Promise<readonly string[]>;
 }

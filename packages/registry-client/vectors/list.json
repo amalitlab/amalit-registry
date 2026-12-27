@@ -335,6 +335,46 @@
     }
   },
   {
+    "name": "bad-5-middle-hop-other-sub",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-middle-hop-other-receipt-hash",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-middle-hop-bad-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-middle-hop-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-last-hop-other-sub",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
     "name": "bad-5-hop-bad-signature",
     "kind": "link",
     "expect": {
@@ -417,6 +457,13 @@
   },
   {
     "name": "change-bad-reissue-only-key",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
+    "name": "change-bad-high-s",
     "kind": "change",
     "expect": {
       "code": "CHANGE_INVALID"

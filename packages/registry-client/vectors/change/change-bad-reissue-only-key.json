@@ -1,7 +1,7 @@
 {
   "name": "change-bad-reissue-only-key",
   "description": "A change under a `reissue_only` registry key.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IlBPLTUwellCUldDM1ppcW5ubjRTR1Y4czRvcHljUjN5aUt1S3UxWm1KLUUiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.HgbZqm_n_s_J0J5V5bw8nR9zUeB_u2I4WwjA8P7C5bdYaisYz4QnPttJOItf1YLuhJZX-qS9vfeIsOu7FESk3A",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IlBPLTUwellCUldDM1ppcW5ubjRTR1Y4czRvcHljUjN5aUt1S3UxWm1KLUUiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.3lbH-Wu1G0Sx6lWJGy2P2kCt0ptfJdzz11d8-gdRk49M1VQL5W66yAHEWhIgyZFO8SUw9WJYXyiWejouQHNf_w",
   "expect": {
     "code": "CHANGE_INVALID"
   },

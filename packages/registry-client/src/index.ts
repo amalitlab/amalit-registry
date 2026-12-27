@@ -21,6 +21,6 @@ export type {
 export { buildHop, type BuildHopInput } from './hop.js';
 export { buildLink, LINK_LIFETIME_SECONDS, MAX_HOPS, type BuildLinkInput } from './link.js';
 export { COPY_MAX_AGE_SECONDS, IAT_SKEW_SECONDS, verifyChain, verifyLink, type VerifiedLink, type VerifyLinkContext } from './verifyLink.js';
-export { seqStep, verifyChange, type VerifiedChange } from './change.js';
+export { seqStep, stepOf, verifyChange, type VerifiedChange } from './change.js';
 export { changeClaimsSchema, hopClaimsSchema, linkClaimsSchema, receiptClaimsSchema, type ChangeClaims, type HopClaims, type LinkClaims } from './schemas.js';
 export { type RegistryClientErrorExtra } from './errors.js';

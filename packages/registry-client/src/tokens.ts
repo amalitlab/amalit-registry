@@ -64,3 +64,11 @@ export async function verifySignature(token: string, jwk: JWK, kid: string, alg:
   const key = await importJWK(jwk, alg);
   await compactVerify(token, key, { algorithms: [alg] });
 }
+
+/** Half the order of P-256: an ES256 signature with S above it is the other form of one with the low S. */
+const HALF_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n / 2n;
+
+/** True if the (canonical, 64 byte) ES256 signature segment has a low S: a token then has one spelling only. */
+export function isLowS(segment: string): boolean {
+  return BigInt(`0x${Buffer.from(segment, 'base64url').subarray(32).toString('hex')}`) <= HALF_N;
+}

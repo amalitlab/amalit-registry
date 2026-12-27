@@ -1,7 +1,7 @@
 {
   "name": "change-bad-wrong-typ",
   "description": "A change with the `typ` of a receipt.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtcmVjZWlwdCtqd3QifQ.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.u1c5umIkdGRMTTRn1ONuf64vqlqWagCfWRI61wR7LCZ8aKH_awhmwE-KgTj1vRFtos0jeo95zWB80Ok20OsJHQ",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtcmVjZWlwdCtqd3QifQ.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.CTqMIzxA-nQ7pJ0By72gH8CS8uwGRk-grj3QoRQ9XZJsrpX9EolypCFdSbPY9o_9beSul8MQdE-I_UyC6sBBVw",
   "expect": {
     "code": "CHANGE_INVALID"
   },
