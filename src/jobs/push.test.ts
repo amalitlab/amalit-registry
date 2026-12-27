@@ -189,8 +189,8 @@ describe('the push: failure and retry', () => {
     await addChanges(1);
     f.answer((_c, res) => void res.writeHead(500).end());
     await until(() => f.calls.length >= 6, 3000);
-    const afterSuccess = f.calls.slice(4).map((c, i) => c.at - f.calls.slice(3)[i]!.at);
-    expect(afterSuccess[0]!).toBeLessThan(200); // 40 ms again, not 320
+    // Call 3 was the success; calls 4 and 5 failed: the pause between them is the base again (40 ms), not the 320 ms it had grown to.
+    expect(f.calls[5]!.at - f.calls[4]!.at).toBeLessThan(200);
   });
 
   it('it never gives up while the server is joined: many failures, and it still tries', async () => {
@@ -316,6 +316,23 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     expect(b.postsWithoutLock()).toBe(0);
     await until(async () => (await ackedOf('a')) === 2);
     expect(new Set(f.seqs())).toEqual(new Set([1, 2]));
+  });
+
+  it('a lost lock session stops a loop that is backing off: no post until the lock is held again', async () => {
+    const f = await fake((_c, res) => void res.writeHead(500).end());
+    await joined('a', f);
+    await addChanges(1);
+    const a = await host({ own: true, intervalMs: 1500, baseMs: 20, capMs: 40 });
+    await until(() => f.calls.length >= 3);
+    await testDb.$executeRaw`
+      SELECT pg_terminate_backend(pid) FROM pg_locks
+      WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid() AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle')`;
+    await until(() => !a.handle.holding(), 1000);
+    await settle(100); // a round already in the air may finish
+    const at = f.calls.length;
+    await settle(400); // shorter than the 1.5 s interval: the lock is not taken again yet
+    expect(f.calls.length).toBe(at);
+    expect(a.postsWithoutLock()).toBe(0);
   });
 
   it('stop ends the loops and releases the lock: a later host takes it', async () => {
