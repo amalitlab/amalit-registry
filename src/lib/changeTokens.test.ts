@@ -96,8 +96,8 @@ describe('ChangeTokens', () => {
 
   it('the table refuses a token for a change that is not in the feed, and a second token for one', async () => {
     const [c] = await feedOf(1);
-    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (99, 'x')`).rejects.toThrow(/change_tokens_seq_fkey/);
+    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (99, 'x')`).rejects.toThrow(/23503.*change_tokens_seq_fkey/s);
     await testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'x')`;
-    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'y')`).rejects.toThrow(/change_tokens_pkey|Unique constraint|duplicate key/);
+    await expect(testDb.$executeRaw`INSERT INTO change_tokens (seq, token) VALUES (${c!.seq}, 'y')`).rejects.toThrow(/23505/);
   });
 });
