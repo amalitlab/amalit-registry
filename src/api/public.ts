@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
+import { log } from '../lib/log.js';
 import { publicP256Of } from '../lib/p256Jwk.js';
 import { asyncRoute, sendError } from './respond.js';
 
@@ -43,7 +44,12 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
     });
     const keys = rows.flatMap((row) => {
       const jwk = publicP256Of(row.publicJwk);
-      return jwk ? [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }] : [];
+      if (!jwk) {
+        // A damaged row is left out, and seen: one line with no kid and no key (U4, U5). The boot check refuses one that is `current`.
+        log.warn('jwks.row_unreadable');
+        return [];
+      }
+      return [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }];
     });
     res.set('Cache-Control', 'public, max-age=300').json({ keys });
   }));
