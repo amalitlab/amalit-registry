@@ -78,7 +78,8 @@ export function nameRoutes(deps: {
       made = await reserveName(deps.db, name, deps.config.reservationTtlSeconds);
     } catch (err) {
       // A refused reserve (name taken, invalid, reserved) is not a claim. An error after the row committed (a dropped reply) is not counted
-      // either: the row lapses by itself, the window is tiny, and the next reserve of the name takes it over (decided with the gate of #91).
+      // either (decided with the gate of #91): that reservation lapses when its reservation TTL ends (up to an hour), the name answers as taken
+      // until then, and a later reserve takes the expired row over. The count is neither added nor given back for it.
       slot.release();
       throw err;
     }

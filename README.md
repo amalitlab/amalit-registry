@@ -149,7 +149,7 @@ A name is claimed in three signed calls: `POST /v1/names/reserve` (a reservation
 `{ reservation, kind }` (the name becomes `pending`; a `user` claim learns its identity `id`; no receipt yet), and
 `POST /v1/names/commit` `{ reservation }` (the name becomes `active` and the answer is the signed receipt). Each of the last two
 can be repeated for `COMMIT_WINDOW_SECONDS` if its answer is lost: a repeated confirm answers the same `id`, a repeated commit
-the same receipt, byte for byte, from any host. The window starts at the confirm (for a repeated confirm) and again at the commit (for a repeated commit); a repeat does not start it anew. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
+the same receipt, byte for byte, from any host. The row has one window: the confirm sets it to `COMMIT_WINDOW_SECONDS` from then, the commit sets it again from the commit, and every repeat (of either call) is answered until that window ends and does not move it. So a repeated confirm after the commit is bounded by the commit's window. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
 `handles` row sealed with a key derived from the reservation token (`src/lib/seal.ts`), so a copy of the table cannot read it.
 
 The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
