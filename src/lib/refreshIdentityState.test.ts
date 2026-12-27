@@ -36,20 +36,20 @@ describe('refreshIdentityState', () => {
     await seedSuspension(testDb, id, 'a');
     await seedSuspension(testDb, id, 'b');
     await refresh(id);
-    await testDb.identitySuspension.updateMany({ where: { serverId: 'a' }, data: { liftedAt: new Date() } });
+    await testDb.identitySuspension.deleteMany({ where: { serverId: 'a' } });
     expect(await refresh(id)).toBe('suspended');
-    await testDb.identitySuspension.updateMany({ where: { serverId: 'b' }, data: { liftedAt: new Date() } });
+    await testDb.identitySuspension.deleteMany({ where: { serverId: 'b' } });
     expect(await refresh(id)).toBe('active');
     expect(await feed()).toEqual({ lastSeq: 2, changes: [{ seq: 1, change: 'suspended' }, { seq: 2, change: 'lifted' }] });
   });
 
-  it('an operator block suspends; a lifted suspension does not lift it', async () => {
+  it('an operator block suspends; a lifted suspension (its row deleted) does not lift it', async () => {
     const id = await seedIdentity(testDb);
     await seedServer(testDb, 'a');
     await seedSuspension(testDb, id, 'a');
     await seedBlock(testDb, id, 'suspended');
     await refresh(id);
-    await testDb.identitySuspension.updateMany({ where: { serverId: 'a' }, data: { liftedAt: new Date() } });
+    await testDb.identitySuspension.deleteMany({ where: { serverId: 'a' } });
     expect(await refresh(id)).toBe('suspended');
     await testDb.operatorBlock.delete({ where: { identityId: id } });
     expect(await refresh(id)).toBe('active');
@@ -61,7 +61,7 @@ describe('refreshIdentityState', () => {
     await seedBlock(testDb, id, 'deleted');
     await seedSuspension(testDb, id, 'a');
     expect(await refresh(id)).toBe('deleted');
-    await testDb.identitySuspension.updateMany({ where: { serverId: 'a' }, data: { liftedAt: new Date() } });
+    await testDb.identitySuspension.deleteMany({ where: { serverId: 'a' } });
     expect(await refresh(id)).toBe('deleted');
     expect((await feed()).changes).toEqual([{ seq: 1, change: 'suspended' }]);
   });

@@ -51,7 +51,7 @@ describe('operator blocks', () => {
     await suspend(id, 'eu');
     expect(await unblock(id)).toEqual({ state: 'suspended' });
     expect(await feed()).toEqual({ lastSeq: 1, changes: [{ seq: 1, change: 'suspended' }] });
-    expect(await testDb.identitySuspension.count({ where: { identityId: id, liftedAt: null } })).toBe(1);
+    expect(await testDb.identitySuspension.count({ where: { identityId: id } })).toBe(1);
   });
 
   it('unblocking the only block writes lifted', async () => {
@@ -66,7 +66,7 @@ describe('operator blocks', () => {
     await suspend(id, 'eu');
     await block(id, 'suspended');
     await unblock(id);
-    expect(await testDb.identitySuspension.count({ where: { identityId: id, liftedAt: null } })).toBe(1);
+    expect(await testDb.identitySuspension.count({ where: { identityId: id } })).toBe(1);
     expect(await stateOf(id)).toBe('suspended');
   });
 

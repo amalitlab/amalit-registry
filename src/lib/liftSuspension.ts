@@ -10,6 +10,6 @@ import { lockIdentityOrThrow, refreshIdentityState, type IdentityStateName } fro
 export async function liftSuspension(tx: Prisma.TransactionClient, input: { identityId: string; serverId: string }): Promise<{ state: IdentityStateName }> {
   await lockJoinedServer(tx, input.serverId);
   await lockIdentityOrThrow(tx, input.identityId);
-  await tx.$executeRaw`DELETE FROM identity_suspensions WHERE identity_id = ${input.identityId} AND server_id = ${input.serverId} AND lifted_at IS NULL`;
+  await tx.$executeRaw`DELETE FROM identity_suspensions WHERE identity_id = ${input.identityId} AND server_id = ${input.serverId}`;
   return { state: await refreshIdentityState(tx, input.identityId) };
 }

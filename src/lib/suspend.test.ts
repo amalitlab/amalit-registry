@@ -14,7 +14,7 @@ afterAll(() => testDb.$disconnect());
 const suspend = (identityId: string, serverId: string) => testDb.$transaction((tx) => suspendIdentity(tx, { identityId, serverId }));
 const lift = (identityId: string, serverId: string) => testDb.$transaction((tx) => liftSuspension(tx, { identityId, serverId }));
 const allow = (id: string, canSuspend = true) => testDb.server.update({ where: { id }, data: { canSuspend } });
-const open = (identityId: string) => testDb.identitySuspension.findMany({ where: { identityId, liftedAt: null }, orderBy: { serverId: 'asc' } });
+const open = (identityId: string) => testDb.identitySuspension.findMany({ where: { identityId }, orderBy: { serverId: 'asc' } });
 const codeOf = async (p: Promise<unknown>): Promise<string> => p.then(() => 'none', (e: unknown) => (e instanceof RegistryError ? e.code : `OTHER:${String(e).slice(0, 80)}`));
 
 async function twoServers(): Promise<void> {

@@ -42,7 +42,7 @@ export async function refreshIdentityState(tx: Prisma.TransactionClient, identit
     SELECT
       EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId} AND kind = 'deleted') AS deleted,
       EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId}) AS blocked,
-      EXISTS (SELECT 1 FROM identity_suspensions WHERE identity_id = ${identityId} AND lifted_at IS NULL) AS open`;
+      EXISTS (SELECT 1 FROM identity_suspensions WHERE identity_id = ${identityId}) AS open`;
   const next: IdentityStateName = deleted ? 'deleted' : blocked || open ? 'suspended' : 'active';
   if (next === current) return current;
 

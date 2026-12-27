@@ -478,9 +478,9 @@ describe('revokeServer', () => {
     expect(await stateOf(shared)).toBe('suspended');
     expect(await stateOf(blocked)).toBe('suspended');
     expect(await stateOf(deleted)).toBe('deleted');
-    const open = await testDb.identitySuspension.findMany({ where: { liftedAt: null } });
-    expect(open.map((s) => [s.identityId, s.serverId])).toEqual([[shared, 'b']]);
-    expect((await testDb.identitySuspension.findMany({ where: { serverId: 'a' } })).every((s) => s.liftedAt instanceof Date)).toBe(true);
+    // The revoke deleted every suspension row of server a (a lift deletes the row, #111); only b's remains.
+    const rows = await testDb.identitySuspension.findMany();
+    expect(rows.map((s) => [s.identityId, s.serverId])).toEqual([[shared, 'b']]);
     // Only `only` went from blocked to active: one `lifted`, numbered after the four earlier changes.
     const after = await feed();
     expect(after.changes.slice(before.changes.length)).toEqual([{ seq: before.lastSeq + 1, change: 'lifted' }]);
@@ -595,7 +595,7 @@ describe('revokeServer', () => {
       held.release();
       await held.done;
       await revoke;
-      expect(await testDb.identitySuspension.count({ where: { liftedAt: null } })).toBe(0);
+      expect(await testDb.identitySuspension.count()).toBe(0);
       expect(await stateOf(x)).toBe('active');
       expect(await stateOf(y)).toBe('active');
     } finally {
@@ -617,7 +617,7 @@ describe('revokeServer', () => {
     ids.sort();
     for (let round = 0; round < 5; round++) {
       await testDb.$executeRaw`UPDATE servers SET state = 'joined', revoked_at = NULL WHERE id = 'a'`;
-      await testDb.$executeRaw`UPDATE identity_suspensions SET lifted_at = NULL WHERE server_id = 'a'`;
+      await testDb.$executeRaw`INSERT INTO identity_suspensions (identity_id, server_id) SELECT unnest(${ids}::text[]), 'a' ON CONFLICT DO NOTHING`;
       await testDb.$executeRaw`DELETE FROM identity_suspensions WHERE server_id = 'b'`;
       const c1 = newClient();
       const c2 = newClient();
