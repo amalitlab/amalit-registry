@@ -493,7 +493,7 @@ export class FakeRegistry {
       if (!(err instanceof Refusal)) throw err;
       answer = {
         status: STATUS[err.code] ?? 500, body: { error: { code: err.code } },
-        ...(err.code === 'CLAIM_LIMIT_REACHED' ? { headers: { 'retry-after': '3600' } } : err.retryAfter === undefined ? {} : { headers: { 'retry-after': String(err.retryAfter) } }),
+        ...(err.retryAfter === undefined ? {} : { headers: { 'retry-after': String(err.retryAfter) } }),
       };
     }
     if (fault === 'drop-answer') throw new TypeError('fetch failed');

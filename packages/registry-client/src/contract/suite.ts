@@ -131,6 +131,13 @@ export function registryContract(describeTarget: () => Promise<ContractTarget>):
       expect((await b.reserve(name('lapse-confirmed'))).reservation).toBeTruthy();
     }, 30_000);
 
+    it('release after the commit changes nothing: the name stays active and a repeated commit still returns the receipt', async () => {
+      const { reservation, receipt } = await claim(a, name('rel-final'));
+      await a.release(reservation);
+      expect(await stateOf(b, name('rel-final'))).toBe('active');
+      expect((await a.commit(reservation)).receipt).toBe(receipt);
+    }, 30_000);
+
     it('an organization claim returns no id, and its receipt has no sub', async () => {
       const claimed = await claim(a, name('org'), 'org');
       expect(claimed.id).toBeUndefined();
