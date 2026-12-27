@@ -4,6 +4,7 @@ import { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from '../lib/errors.js';
 import { redirectLogOutput } from '../lib/log.js';
 import { asyncRoute } from './respond.js';
+import { UNREADABLE_LOG_CAP, UNREADABLE_LOG_INTERVAL_MS } from './public.js';
 import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
@@ -190,6 +191,32 @@ describe('GET /.well-known/jwks.json', () => {
       expect(seen()).toBe(1);
       await damage();
       for (let i = 0; i < 3; i++) await call(testApp(), 'GET', '/.well-known/jwks.json');
+      expect(seen()).toBe(2);
+    } finally {
+      undo();
+    }
+  });
+
+  it('the wired interval is one day, well under the 14 days a log is kept, and the route\'s clock decides it (#58 item 1)', async () => {
+    expect(UNREADABLE_LOG_INTERVAL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(UNREADABLE_LOG_INTERVAL_MS).toBeLessThan(14 * 24 * 60 * 60 * 1000);
+    expect(UNREADABLE_LOG_CAP).toBe(1000);
+    await seed();
+    const jwk = newP256Jwk();
+    const signer = await createSoftwareSigner(jwk);
+    await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: 'AAAA' }, state: 'verify_only' } });
+    let now = 5_000_000_000_000;
+    const lines: string[] = [];
+    const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
+    const seen = () => lines.filter((l) => l.includes('jwks.row_unreadable')).length;
+    try {
+      const get = () => call(testApp({ now: () => now }), 'GET', '/.well-known/jwks.json');
+      await get();
+      now += UNREADABLE_LOG_INTERVAL_MS - 1;
+      await get();
+      expect(seen()).toBe(1);
+      now += 1;
+      await get();
       expect(seen()).toBe(2);
     } finally {
       undo();

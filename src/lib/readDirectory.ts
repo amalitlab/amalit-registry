@@ -18,7 +18,6 @@ import { publicP256Of } from './p256Jwk.js';
 const noteUnreadable = createDamagedRowLog({
   cap: 1000,
   intervalMs: 24 * 60 * 60 * 1000,
-  now: Date.now,
   emit: (line) => log.warn(line),
   unreadableLine: 'directory.row_unreadable',
   capLine: 'directory.row_unreadable.cap_reached',
@@ -67,7 +66,7 @@ export async function readDirectory(db: PrismaClient): Promise<Directory> {
     if (row.kid === null || row.key_state === null) continue;
     const publicJwk = publicEd25519Of(row.public_jwk);
     if (!publicJwk) {
-      noteUnreadable(row.kid);
+      noteUnreadable(row.kid, Date.now());
       continue;
     }
     server.keys.push({ kid: row.kid, publicJwk, state: row.key_state });
@@ -77,7 +76,7 @@ export async function readDirectory(db: PrismaClient): Promise<Directory> {
   for (const row of registryRows) {
     const publicJwk = publicP256Of(row.public_jwk);
     if (!publicJwk) {
-      noteUnreadable(row.kid);
+      noteUnreadable(row.kid, Date.now());
       continue;
     }
     registryKeys.push({ kid: row.kid, publicJwk, state: row.state });

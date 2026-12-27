@@ -24,11 +24,12 @@ export interface SignedRoutes {
 
 /**
  * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
+ * @param deps.now for tests only: the host clock the damaged-row log of `jwks.json` reads (default: `Date.now`; a log interval is not a window, B12).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
  *   through the same request line and error handler; given the app's `requireServer` for signed test routes.
  */
 export function buildApp(
-  deps: { config: Config; db: PrismaClient; clock?: Clock },
+  deps: { config: Config; db: PrismaClient; clock?: Clock; now?: () => number },
   testRoutes?: (router: Router, signed: SignedRoutes) => void,
 ): Express {
   const app = express();
