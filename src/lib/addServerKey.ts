@@ -6,7 +6,7 @@
  * remedies, and `retireServerKey` only takes a key out of use. `callerKid`, if given, must still be an
  * `active` key of this server (`KEY_NOT_ACTIVE`); the JWK is checked as `addServer` checks it (`BAD_REQUEST`); two `active` keys
  * already: `KEY_LIMIT_REACHED`; a `kid` that exists in any state, for any server: `BAD_REQUEST`. `maxPerDay`, if given, bounds how many keys
- * the server may have created in the last 24 hours (by `created_at`, the database's clock, whoever added them): at the ceiling,
+ * the server may have created in the last 24 hours (by `created_at`, whoever added them; the registry host stamps `created_at` when it inserts the row and the count compares it with the database's `now()`, so a host whose clock is far off shifts the window): at the ceiling,
  * `RATE_LIMITED`. It is counted under the server's lock from the stored rows, so a restart or another host changes nothing, and a
  * refused call creates no row and so uses no place. A retired key stays in the directory for good, which is why adding is bounded.
  */
