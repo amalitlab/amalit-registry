@@ -108,5 +108,7 @@ describe('liftSuspensionByOperator', () => {
       await a.$disconnect();
       await b.$disconnect();
     }
-  });
+    // 20 rounds of reset, seed and two parallel transactions: about 1 s alone, over the 5 s default on a loaded CI runner
+    // (it timed out there on amalit-registry#59, a PR that does not touch it). A deadlock is not slow: it rejects with 40P01.
+  }, 60_000);
 });
