@@ -13,12 +13,14 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "vectors"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "vectors:check": "tsx scripts/make-vectors.ts --check"
   },
   "dependencies": {
     "jose": "^6.1.3",

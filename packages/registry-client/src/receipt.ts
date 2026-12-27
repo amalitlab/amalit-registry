@@ -5,8 +5,8 @@
  */
 import { createHash } from 'node:crypto';
 import { calculateJwkThumbprint, compactVerify, decodeProtectedHeader, importJWK, type JWK } from 'jose';
-import { z } from 'zod';
 import { RegistryClientError } from './errors.js';
+import { receiptClaimsSchema } from './schemas.js';
 import { TYP } from './typ.js';
 
 export interface RegistryKeyView {
@@ -28,22 +28,7 @@ export interface ReceiptClaims {
 const COMPACT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const MAX_TOKEN = 4096;
 
-/** The root pattern of a name (`chk_handles_name_root`), and the shape of an identity id (`chk_identities_id`). */
-const NAME_ROOT = /^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$/;
-const ID = /^[0-9a-f]{32}$/;
-/** A server's id (`chk_servers_id`) and a key id: an RFC 7638 SHA-256 thumbprint in base64url. */
-const SERVER_ID = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
-const KID = /^[A-Za-z0-9_-]{43}$/;
-
-// The name is judged by its shape only (settled at the gate of #4): the rules for taking a name, reserved words and
-// `tmp-`, do not apply to a name already held.
-const name = z.string().regex(NAME_ROOT).refine((v) => !ID.test(v));
-const holder = z.strictObject({ server: z.string().regex(SERVER_ID), kid: z.string().regex(KID) });
-const base = { v: z.literal(1), iss: z.string().min(1), name, holder };
-const claimsSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ ...base, kind: z.literal('user'), sub: z.string().regex(ID) }),
-  z.strictObject({ ...base, kind: z.literal('org') }),
-]);
+const claimsSchema = receiptClaimsSchema;
 
 const HEADER_MEMBERS = 'alg,kid,typ';
 /** Half the order of P-256: an S above it is the other form of a signature with the low S, and is refused. */

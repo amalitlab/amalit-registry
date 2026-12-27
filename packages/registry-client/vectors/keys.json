@@ -1,0 +1,379 @@
+{
+  "_comment": "PUBLIC TEST MATERIAL. These keys exist only to build the published test vectors of @amalit/registry-client. They protect nothing: never use them anywhere else, and no scanner should treat them as a leak.",
+  "registry": {
+    "current": {
+      "kid": "JMR0zDLbOhJVthjCJzWK8JzcIf4ufhEdffVrisSkl7Y",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "oNLo8eWQHWrP6lTDHSzNxi5fRs58rP0zODpUzbmxY4k",
+        "y": "2UUfWO8xpWBNiSLcJhiBJgrTfRe_9q9bQs5y03OIk_E",
+        "crv": "P-256"
+      },
+      "privateJwk": {
+        "kty": "EC",
+        "x": "oNLo8eWQHWrP6lTDHSzNxi5fRs58rP0zODpUzbmxY4k",
+        "y": "2UUfWO8xpWBNiSLcJhiBJgrTfRe_9q9bQs5y03OIk_E",
+        "crv": "P-256",
+        "d": "qqMZsvHirNxdAI37oLxs2xKKYPsYeQACgirT7BmfT1s"
+      }
+    },
+    "verify_only": {
+      "kid": "x_Rlx_tajax0-NUDwPA2svkSO19bpdiMkFkh9z_qUpI",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "Wy7JjwLfiBQctzz5eIR-XtcmZAOe85XyN1FNg0zMOrY",
+        "y": "z-RsZfsiW7n4L325gnQd2GENQF8AFnz3bdoOB-vpbUY",
+        "crv": "P-256"
+      },
+      "privateJwk": {
+        "kty": "EC",
+        "x": "Wy7JjwLfiBQctzz5eIR-XtcmZAOe85XyN1FNg0zMOrY",
+        "y": "z-RsZfsiW7n4L325gnQd2GENQF8AFnz3bdoOB-vpbUY",
+        "crv": "P-256",
+        "d": "rt_FgP_CbXEWCtgtHcoEmYDixPVuIRPlon7qhR4b1XY"
+      }
+    },
+    "reissue_only": {
+      "kid": "PO-50zYBRWC3Ziqnnn4SGV8s4opycR3yiKuKu1ZmJ-E",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "vvuW9RAOTUSmVP_lXXttT-CI5kQf6gv_wKS2G7U40IA",
+        "y": "-NWp-zNwvE5XZUGrcJL4aEOcK-znwcvVGHHISDsM654",
+        "crv": "P-256"
+      },
+      "privateJwk": {
+        "kty": "EC",
+        "x": "vvuW9RAOTUSmVP_lXXttT-CI5kQf6gv_wKS2G7U40IA",
+        "y": "-NWp-zNwvE5XZUGrcJL4aEOcK-znwcvVGHHISDsM654",
+        "crv": "P-256",
+        "d": "hhxs_SolcbV-Xi-HQPwBpi0YeOKXqSlPKgQ_CsOzcAA"
+      }
+    },
+    "revoked": {
+      "kid": "rSSdlgxUqbysSc9Yk7LT1NlrdaRANZ5D1UOVDiLCJAU",
+      "publicJwk": {
+        "kty": "EC",
+        "x": "Zc1AhMHi74yOkgVf-MQTSEoGLRZlj5hQyuD1ragy__o",
+        "y": "30-gILj7qZ2CsmPcxkmBp3I8SYbquy9kzeRCiJyE3iU",
+        "crv": "P-256"
+      },
+      "privateJwk": {
+        "kty": "EC",
+        "x": "Zc1AhMHi74yOkgVf-MQTSEoGLRZlj5hQyuD1ragy__o",
+        "y": "30-gILj7qZ2CsmPcxkmBp3I8SYbquy9kzeRCiJyE3iU",
+        "crv": "P-256",
+        "d": "ai-BsrZqQM-d-1zbHNY-OJou8hhosGU9bpwiyAsEYW8"
+      }
+    }
+  },
+  "servers": {
+    "a": {
+      "active": {
+        "kid": "9iQiRMhmN7OfUTZxBom-vDJ7M3y5xN2_AQrNLF-la7w",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "icqjJL-B_kB1iUZFOxAnqwP0QNqLzmgTai75sJHSVJU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "4NyEAvzKrDq_1Q8D8u4UWwQ6s4UBFDI-LEeFY-vz-yI",
+          "x": "icqjJL-B_kB1iUZFOxAnqwP0QNqLzmgTai75sJHSVJU",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "VBKuY3SQzSPsEMEQe3ql1cgVUDDxGJBs6_dVVMTcb-c",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "GraKzaZsDZPGL2lBADLJoKR1z6fSg1mJ9xVkkQ_K63M",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "UHA0CCjP55TP0cnVsZ0iBnfrYVt-5gR0lA3ovS11Vmk",
+          "x": "GraKzaZsDZPGL2lBADLJoKR1z6fSg1mJ9xVkkQ_K63M",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "ZKtv_ijRneyEPS41uAvh9dQDuEAEaIU85ZLCtKJ_DeA",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "w1o0_bvSuW9HMHvWABl9o0pLAG3KYFoxSKZNjUF8BCc",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "NZ3WYLCjEwyo0NPzR3RLfTvubXTdF2niub7ZeZcsVDY",
+          "x": "w1o0_bvSuW9HMHvWABl9o0pLAG3KYFoxSKZNjUF8BCc",
+          "kty": "OKP"
+        }
+      }
+    },
+    "b": {
+      "active": {
+        "kid": "NSEb7sWGnq95_n7XA6-cE1-4YP294-CceEfPjZg3LaY",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "xBYl_1VH77mrAxg8ANDJAX6AxCTrNvGfe3SaFygQNkU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "JXH3zMKmUIu2AVN0tTnmIMj3FAlnDS3ES8K5b6h7P2U",
+          "x": "xBYl_1VH77mrAxg8ANDJAX6AxCTrNvGfe3SaFygQNkU",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "k44lKaaXJFEJhwRr5WIZRciP49Ab0wcaceesVs85Zro",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "hdz9Vu_t9fmfrlWtSidqyk1G6-0lmfPN1nHZ_lUOiuo",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "qZ4-gzdqtQTM4D6paC18TjzK8mIEYBxfCaxB7Mi9D2I",
+          "x": "hdz9Vu_t9fmfrlWtSidqyk1G6-0lmfPN1nHZ_lUOiuo",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "86BPJJSp2eJbiP4So-gSe8p1RA2t1S9f6wpTSinm0DM",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "PXqXzXf90xI1pJHL7NqK6PemezGkJ3DAAfHgavSy7-k",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "VcAUpdTZeBbaNhIFAE12RQCJ1Q92espGjQTvEBNJlUA",
+          "x": "PXqXzXf90xI1pJHL7NqK6PemezGkJ3DAAfHgavSy7-k",
+          "kty": "OKP"
+        }
+      }
+    },
+    "c": {
+      "active": {
+        "kid": "QZ8VO6_NmHdaZ1m7UB7XpJTy432k00obzOaIQGkgT8k",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "29DErSU4agPJKV2su1vkFNmvMtlGRhfHfDyd4CW5_6w",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "wQOSOdxbzeN3PZ6iKF03ZXoJ0d9_w8YX__svRYnL1PA",
+          "x": "29DErSU4agPJKV2su1vkFNmvMtlGRhfHfDyd4CW5_6w",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "ei__5YYOIncdEvtJdhMN1CUb8ILqE5yJdvThUn6wnEE",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "EhgHj_g6X8aNyYKrEJZqXuRkLrJqtMOaJMraZBuO_2A",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "atdGtHgvFJt6wySzJlxxC8DydJ4QegFgN_0pmNfZSgo",
+          "x": "EhgHj_g6X8aNyYKrEJZqXuRkLrJqtMOaJMraZBuO_2A",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "entoAoI2KNZN2Hb0Ca8qHIpCrc5OCv4qVvhHJrpc9jM",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "Ig4V1OaTvQjAW22MTg9KoJ2pedFMa2YvE2kiw8PjRUU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "bbcL4jaQxLjNByq5lpn9q_Wbz-fYLocj1moG0rPUg4o",
+          "x": "Ig4V1OaTvQjAW22MTg9KoJ2pedFMa2YvE2kiw8PjRUU",
+          "kty": "OKP"
+        }
+      }
+    },
+    "d": {
+      "active": {
+        "kid": "TBxjKovyHYRIG_-W_chj0QKxfGQzWwIM0lWyoOoXhWk",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "wFtmEzQveb99Er5dsrE9JEoFotJngMKwjqg6-LTuHTU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "2HszitvErEObpGC6zdOUPv09c6zfNmCUClq3ml8fjMQ",
+          "x": "wFtmEzQveb99Er5dsrE9JEoFotJngMKwjqg6-LTuHTU",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "GvwLvlVsTDjLcEqLwvc4GWYcIrdCTBjmZVF8P5jHFo4",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "oeJ9jfS7YlTPd64nYzVPbVQlVq-nJwyefijkwbnxZPk",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "rDv9o2ucIpl2Ngk04nBg6A0nC0TyXQCZLMaVm_Ecptg",
+          "x": "oeJ9jfS7YlTPd64nYzVPbVQlVq-nJwyefijkwbnxZPk",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "5Q3MWOk5PNt4c_T6TINjfCS5wLz98otmKCTsvL9kjvE",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "xoteg5gH4bINXWE6JyRz0Z3X3XZOfDe5GOR46iCWBWI",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "e5O0fTJjDUZJEz_-KBqqH4dsEJWyXFMx0gP_wdlqD68",
+          "x": "xoteg5gH4bINXWE6JyRz0Z3X3XZOfDe5GOR46iCWBWI",
+          "kty": "OKP"
+        }
+      }
+    },
+    "s": {
+      "active": {
+        "kid": "CrbyOHoInAui7LM2J97vdvyR9isXMmjeIgxTTlQGEe4",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "Z8ana_Ti2RaXs105tRB9Cebk2aGwM1bal_oxnFhUxX4",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "OMYoc6mp1JygWPEBgyHo6UCBL7E7H3PlyBUZfKsBApM",
+          "x": "Z8ana_Ti2RaXs105tRB9Cebk2aGwM1bal_oxnFhUxX4",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "niBJwgo9fARM5_mtxb8eQ_xMmIo7oyGsYU7IRyu6Kmk",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "T88xzNt11H5LXJH-DxbtVcadezE8ZvrtGvIs9mSD9Zo",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "9TSkRaUu01arDjM_G8TmcPNUbrY1ltLMtfXkp7HwB8Q",
+          "x": "T88xzNt11H5LXJH-DxbtVcadezE8ZvrtGvIs9mSD9Zo",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "PDtSpOJkQsxdpUv2k8Wqzn6Zcisx6RR4i6jvnFwScic",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "y4YwfOgIaIeLitRio5CR97DsGLaiLYLZEgzGctdyWKA",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "7uA5hCgBViUdW1BgFvanQjyTMfVKBaF95OQP77ceIos",
+          "x": "y4YwfOgIaIeLitRio5CR97DsGLaiLYLZEgzGctdyWKA",
+          "kty": "OKP"
+        }
+      }
+    },
+    "r": {
+      "active": {
+        "kid": "SVc5xJFhT8qhRpNyF3avvaG8WQcVJdEBhf9Kv1VfsJE",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "jrQfN2W_MWFsyNmGBcVyRiY3ig_SVI-W1fVMEqJbQ7Y",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "CD4oivFTcz2I1jzfn2JukX9VcyUpFtsM57-DEd9g6Wc",
+          "x": "jrQfN2W_MWFsyNmGBcVyRiY3ig_SVI-W1fVMEqJbQ7Y",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "Wdlhv0IDzYy3XWd_1cOimBPHLdZUzFGjGclkonQASdk",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "tZjQvAGQ9THH8jYhaPyrLL33MsvF8M_Z-t-66RwfaI4",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "HXyrXkViZhQh1bFppY6Ii6BjmzYaWaNrBim-rDOd6JA",
+          "x": "tZjQvAGQ9THH8jYhaPyrLL33MsvF8M_Z-t-66RwfaI4",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "YERXMUOiL_ZiYKTJLYvznDB5remHjaCd5kIL3zRksN4",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "hty0bljYDB92XO__vwDqzTm6-ooZ4SUwEkITDRwQHgU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "2FIBP5Tr0a7QSGwfRxebidDRCpV4EiPVXmz1zKx67LY",
+          "x": "hty0bljYDB92XO__vwDqzTm6-ooZ4SUwEkITDRwQHgU",
+          "kty": "OKP"
+        }
+      }
+    },
+    "u": {
+      "active": {
+        "kid": "bEynWE-ujZ0GG3FzBXjZMKUjtk-L-h3FOk_S3PiPZY8",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "YvXk--1Jp2GkIH7Wr0tlRzkfxOGLJnYdGwBpag1IQWA",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "WC1SNAKCuWFnisSiN8acwRJNJxIUM7NXsEWX21CCrLE",
+          "x": "YvXk--1Jp2GkIH7Wr0tlRzkfxOGLJnYdGwBpag1IQWA",
+          "kty": "OKP"
+        }
+      },
+      "retired": {
+        "kid": "471Ot9foZQWLVcwUgdNWthVhrHtMehhS0F-FWIUiXjE",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "cr6t92cOKXa3M0UkXuHZxxi8RhQozAi_u3GOk85DrEU",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "UQs7A-20LJxNbWwwyE6eV6-2Z1JY8zN4_etWrSdfiKY",
+          "x": "cr6t92cOKXa3M0UkXuHZxxi8RhQozAi_u3GOk85DrEU",
+          "kty": "OKP"
+        }
+      },
+      "revoked": {
+        "kid": "2OVffDtG4fL65R8ofg2vlK7zFf0zEtRR5ozp3ZeG6rY",
+        "publicJwk": {
+          "crv": "Ed25519",
+          "x": "oRCNsrVUUq68KuPbb1UtsHFWx4oUCn9F8M__TD7P6nM",
+          "kty": "OKP"
+        },
+        "privateJwk": {
+          "crv": "Ed25519",
+          "d": "Y3EEB5QFkpf_fO2GzNU6fpw7Z_VlYdz-nEn5JSvu55o",
+          "x": "oRCNsrVUUq68KuPbb1UtsHFWx4oUCn9F8M__TD7P6nM",
+          "kty": "OKP"
+        }
+      }
+    }
+  }
+}
