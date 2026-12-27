@@ -217,6 +217,25 @@ describe('the daily claim limit counts when the reservation is made (D-009 as am
     expect(counter.total('eu')).toBe(1);
   });
 
+  // A reserve's slot becomes a claim: it reaches the stored count at the flush, and the total does not count it twice (a hold that was never
+  // turned into a claim would count for ever in `total()` and never be flushed).
+  it('a reserve is flushed to the stored count as one claim, and the total after the flush is still one', async () => {
+    const server = await seedSigningServer('eu');
+    const counter = new ClaimCounter();
+    const app = testApp({ claimCounter: counter });
+    expect((await post(app, server, '/v1/names/reserve', { name: 'holger' })).status).toBe(200);
+    expect(counter.total('eu')).toBe(1);
+    await counter.flush(testDb);
+    const stored = await testDb.$queryRaw<{ count: bigint }[]>`SELECT count FROM server_counters WHERE server_id = 'eu' AND class = 'claim'`;
+    expect(stored.map((r) => Number(r.count))).toEqual([1]);
+    expect(counter.total('eu')).toBe(1);
+    // Nothing was left held: a second reserve is one more claim, not two.
+    expect((await post(app, server, '/v1/names/reserve', { name: 'second' })).status).toBe(200);
+    await counter.flush(testDb);
+    expect(counter.total('eu')).toBe(2);
+    expect((await testDb.$queryRaw<{ count: bigint }[]>`SELECT count FROM server_counters WHERE server_id = 'eu' AND class = 'claim'`).map((r) => Number(r.count))).toEqual([2]);
+  });
+
   // The check and the count were two steps with an await between them: a burst passed the check together and overshot the limit.
   it('a burst of reserves at once cannot pass the limit: exactly the limit is reserved, the rest are CLAIM_LIMIT_REACHED', async () => {
     const server = await seedSigningServer('eu');
