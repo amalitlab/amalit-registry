@@ -1,22 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { buildHop, buildLink, MAX_HOPS, receiptHash, RegistryClientError, verifyLink } from './index.js';
-import { directoryOf, loadKeys, privateKeyOf, sign, TEST_NOW, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
+import { bindDigest, buildHop, buildLink, MAX_HOPS, receiptHash, RegistryClientError, verifyLink } from './index.js';
+import { directoryOf, loadKeys, privateKeyOf, sign, TEST_ACCEPTS, TEST_NOW, TEST_PROOF, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
 
 const keys = loadKeys();
 const srv = (id: string) => keys.servers[id]!.active!;
 const decode = (token: string): Record<string, unknown> => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>;
 const header = (token: string): Record<string, unknown> => JSON.parse(Buffer.from(token.split('.')[0]!, 'base64url').toString()) as Record<string, unknown>;
 
-async function link(over: { issuer?: string; audience?: string; receipt?: string; earlierHops?: string[]; now?: Date } = {}) {
+async function link(over: { issuer?: string; audience?: string; receipt?: string; earlierHops?: string[]; now?: Date; proof?: { m: string; value: string; team?: string } } = {}) {
   const issuer = over.issuer ?? 'a';
-  return buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: over.audience ?? 'c', receipt: over.receipt ?? (await testReceipt(keys)), earlierHops: over.earlierHops ?? [], now: over.now ?? TEST_NOW });
+  return buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: over.audience ?? 'c', receipt: over.receipt ?? (await testReceipt(keys)), earlierHops: over.earlierHops ?? [], proof: (over.proof ?? TEST_PROOF) as never, now: over.now ?? TEST_NOW });
 }
 
 describe('buildLink', () => {
-  it('the token holds the claims of a link and nothing else: no bind, no proof, no person but the identity id', async () => {
+  it('the token holds the claims of a link and one bind entry, and nothing else', async () => {
     const { token } = await link();
     expect(header(token)).toEqual({ alg: 'EdDSA', typ: 'amalit-link+jwt', kid: srv('a').kid });
-    expect(Object.keys(decode(token)).sort()).toEqual(['aud', 'exp', 'hops', 'iat', 'iss', 'jti', 'receipt', 'v']);
+    expect(Object.keys(decode(token)).sort()).toEqual(['aud', 'bind', 'exp', 'hops', 'iat', 'iss', 'jti', 'receipt', 'v']);
+  });
+
+  it('one bind entry: the one picked, with the digest of the link\'s own jti', async () => {
+    const { token, jti } = await link({ proof: { m: 'github', value: '12345' } });
+    expect(decode(token).bind).toEqual({ m: 'github', d: bindDigest({ jti, m: 'github', value: '12345' }) });
+  });
+
+  it('an apple proof carries the issuer\'s developer team, and only apple does', async () => {
+    const { token, jti } = await link({ proof: { m: 'apple', value: 'apple-sub-1', team: 'TEAM123456' } });
+    expect(decode(token).bind).toEqual({ m: 'apple', d: bindDigest({ jti, m: 'apple', value: 'apple-sub-1' }), team: 'TEAM123456' });
+    await expect(link({ proof: { m: 'apple', value: 'apple-sub-1' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
+    await expect(link({ proof: { m: 'google', value: '1', team: 'TEAM123456' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
+  });
+
+  it('the token holds no email address and no provider account id in the clear: not in the link, not in any hop', async () => {
+    const canary = 'canary-person@example.test';
+    const earlier = await buildHop({ issuer: 'b', kid: srv('b').kid, privateKey: await privateKeyOf(srv('b')), audience: 'a', sub: TEST_SUB, receipt: await testReceipt(keys), now: TEST_NOW });
+    for (const proof of [{ m: 'email', value: canary }, { m: 'github', value: 'canary-account-98765' }]) {
+      const { token } = await link({ proof, earlierHops: [earlier] });
+      const everything = [token, ...token.split('.').map((p) => Buffer.from(p, 'base64url').toString()), ...(decode(token) as { hops: string[] }).hops.flatMap((h) => [h, ...h.split('.').map((p) => Buffer.from(p, 'base64url').toString())])].join('\n');
+      for (const part of [proof.value, ...proof.value.split(/[@.-]/).filter((p) => p.length > 5)]) expect(everything.includes(part), part).toBe(false);
+    }
+  });
+
+  it('refuses a proof it cannot build with LINK_INPUT_INVALID: an unknown method, an empty value', async () => {
+    await expect(link({ proof: { m: 'twitter', value: 'x' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
+    await expect(link({ proof: { m: 'email', value: '  ' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
   });
 
   it('exp is iat + 300, the jti is 16 random bytes, and two links differ', async () => {

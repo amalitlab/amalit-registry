@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
-import { directoryOf, loadKeys, privateKeyOf, sign, TEST_NOW, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
+import { bindDigest, buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
+import { directoryOf, loadKeys, privateKeyOf, sign, TEST_ACCEPTS, TEST_NOW, TEST_PROOF, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
 import type { LinkVector } from '../scripts/make-vectors.js';
 
 const keys = loadKeys();
@@ -20,10 +20,10 @@ async function receiptAndHops(path: string[]): Promise<{ rc: string; hops: strin
 }
 
 /** A good link from `a` (alone) or from the last server of `path`, built by the package. */
-async function good(path: string[] = ['a'], now = new Date(TEST_NOW.getTime() - 5_000)): Promise<{ token: string; jti: string; exp: number; rc: string }> {
+async function good(path: string[] = ['a'], now = new Date(TEST_NOW.getTime() - 5_000), proof?: { m: string; value: string; team?: string } | undefined): Promise<{ token: string; jti: string; exp: number; rc: string }> {
   const { rc, hops } = await receiptAndHops(path);
   const issuer = path[path.length - 1]!;
-  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, now });
+  const built = await buildLink({ issuer, kid: srv(issuer).kid, privateKey: await privateKeyOf(srv(issuer)), audience: SELF, receipt: rc, earlierHops: hops, proof: proof ?? TEST_PROOF, now });
   return { ...built, rc };
 }
 
@@ -36,6 +36,7 @@ function ctx(over: Partial<VerifyLinkContext> = {}): VerifyLinkContext & { claim
     now: TEST_NOW,
     claimJti: vi.fn(async () => true),
     fetchBlocked: vi.fn(async () => []),
+    accepts: TEST_ACCEPTS,
     ...over,
   } as never;
 }
@@ -149,12 +150,10 @@ describe('verifyLink', () => {
     expect((await failure(verifyLink(await mk([{ iss: 'a', aud: 'r', sub: 'f'.repeat(32) }, { iss: 'r', aud: 'b' }, { iss: 'b', aud: SELF }], 'b'), ctx()))).check).toBe(5);
   });
 
-  it('a link that carries a bind claim is refused: that claim waits for QAIK and the schema is strict', async () => {
-    const rc = await testReceipt(keys);
-    const hop = await buildHop({ issuer: 'a', kid: srv('a').kid, privateKey: await privateKeyOf(srv('a')), audience: SELF, sub: TEST_SUB, receipt: rc, now: TEST_NOW });
-    const payload = { v: 1, iss: 'a', aud: SELF, iat: TEST_NOW.getTime() / 1000 - 5, exp: TEST_NOW.getTime() / 1000 + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], bind: { m: 'google', d: 'x'.repeat(43) } };
-    const token = await sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
-    expect((await failure(verifyLink(token, ctx()))).check).toBe(1);
+  it('the bind of a good link is returned, with the digest of its jti (check 8 passes)', async () => {
+    const { token, jti } = await good(['a'], undefined, { m: 'github', value: '12345' });
+    const v = await verifyLink(token, ctx());
+    expect(v.bind).toEqual({ m: 'github', d: bindDigest({ jti, m: 'github', value: '12345' }) });
   });
 
   it('a failure holds a code and a check number, never a name, an id or a token (U5)', async () => {
@@ -168,6 +167,60 @@ describe('verifyLink', () => {
       expect(err.message, v.name).toBe(err.code);
       for (const secret of [TEST_SUB, 'holger', ...v.token.split('.').filter((p) => p.length > 20)]) expect(seen.includes(secret), `${v.name}: ${secret.slice(0, 8)}`).toBe(false);
     }
+  });
+});
+
+describe('check 8: bind is one entry, of a kind this server accepts', () => {
+  /** A link whose bind claim is `bind` (any shape), built by hand around a good one-hop chain. */
+  const withBind = async (bind: unknown, omit = false): Promise<string> => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const hop = await buildHop({ issuer: 'a', kid: srv('a').kid, privateKey: await privateKeyOf(srv('a')), audience: SELF, sub: TEST_SUB, receipt: rc, now: TEST_NOW });
+    const payload = { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop], ...(omit ? {} : { bind }) };
+    return sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, payload);
+  };
+  const D = 'x'.repeat(43);
+  const refused = async (token: string, over: Partial<VerifyLinkContext> = {}): Promise<number | undefined> => (await failure(verifyLink(token, ctx(over)))).check;
+
+  it('refuses a missing bind, two entries, an unknown method, a bad digest and an extra member', async () => {
+    expect(await refused(await withBind(undefined, true))).toBe(8);
+    expect(await refused(await withBind([{ m: 'google', d: D }, { m: 'github', d: D }]))).toBe(8);
+    expect(await refused(await withBind({ m: 'twitter', d: D }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: 'x'.repeat(42) }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: `${'x'.repeat(42)}=` }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: D, extra: 1 }))).toBe(8);
+    expect(await refused(await withBind({ m: 'google', d: D, team: 'TEAM123456' }))).toBe(8);
+    expect(await refused(await withBind(null))).toBe(8);
+  });
+
+  it('a method this server does not accept is refused, one it accepts passes', async () => {
+    const t = await withBind({ m: 'email', d: D });
+    expect(await refused(t, { accepts: { ...TEST_ACCEPTS, email: false } })).toBe(8);
+    await verifyLink(t, ctx());
+    expect(await refused(await withBind({ m: 'google', d: D }), { accepts: { ...TEST_ACCEPTS, google: false } })).toBe(8);
+    expect(await refused(await withBind({ m: 'github', d: D }), { accepts: { ...TEST_ACCEPTS, github: false } })).toBe(8);
+  });
+
+  it('apple passes only for the one developer team this server accepts', async () => {
+    const t = await withBind({ m: 'apple', d: D, team: 'TEAM123456' });
+    await verifyLink(t, ctx());
+    expect(await refused(await withBind({ m: 'apple', d: D, team: 'OTHERTEAM1' }))).toBe(8);
+    expect(await refused(await withBind({ m: 'apple', d: D }))).toBe(8);
+    const { appleTeam: _t, ...noApple } = TEST_ACCEPTS;
+    expect(await refused(t, { accepts: noApple })).toBe(8);
+  });
+
+  it('comes last: after the prefix query, and a bind that is bad does not hide a blocked id', async () => {
+    const c = ctx();
+    await failure(verifyLink(await withBind({ m: 'twitter', d: D }), c));
+    expect(c.fetchBlocked).toHaveBeenCalledTimes(1);
+    const blocked = ctx({ fetchBlocked: vi.fn(async () => [TEST_SUB]) as never });
+    expect((await failure(verifyLink(await withBind({ m: 'twitter', d: D }), blocked))).check).toBe(7);
+  });
+
+  it('the failure holds no part of the bind claim (U5)', async () => {
+    const err = await failure(verifyLink(await withBind({ m: 'twitter', d: 'secret-digest-0123456789012345678901234567' }), ctx()));
+    expect(`${err.message} ${JSON.stringify(err)} ${err.stack ?? ''}`).not.toMatch(/twitter|secret-digest/);
   });
 });
 
