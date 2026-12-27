@@ -322,8 +322,24 @@ describe('POST /v1/server/keys and /v1/server/keys/retire (R13)', () => {
     expect(codeOf(await add((await newKey()).publicJwk, k3.server, limited))).toBe('RATE_LIMITED');
   });
 
-  it('an x of another length is BAD_REQUEST before anything is looked up', async () => {
-    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(44) }))).toBe('BAD_REQUEST');
-    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(100_000) }))).toBe('BAD_REQUEST');
+  it('an x of another length is refused by the route before any transaction opens (the route\'s own check, not addServerKey\'s)', async () => {
+    let opened = 0;
+    const counting = new Proxy(testDb, {
+      get(target, prop, receiver) {
+        if (prop !== '$transaction') return Reflect.get(target, prop, receiver);
+        return (...args: unknown[]) => {
+          opened++;
+          return (target.$transaction as (...a: unknown[]) => unknown)(...args);
+        };
+      },
+    });
+    const counted = testApp({ db: counting, routes: sampleRoutes });
+    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(44) }, k1, counted))).toBe('BAD_REQUEST');
+    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(42) }, k1, counted))).toBe('BAD_REQUEST');
+    expect(codeOf(await add({ kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(100_000) }, k1, counted))).toBe('BAD_REQUEST');
+    expect(opened).toBe(0);
+    // The control: a well-formed key does open one, so the counter is wired to the route's transaction.
+    expect((await add((await newKey()).publicJwk, k1, counted)).status).toBe(200);
+    expect(opened).toBe(1);
   });
 });

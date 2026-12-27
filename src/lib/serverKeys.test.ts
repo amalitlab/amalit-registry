@@ -106,6 +106,22 @@ describe('addServerKey', () => {
     }
   });
 
+  it('the day\'s count is taken under the server\'s lock: two adds at the ceiling, commit order forced, the second is RATE_LIMITED', async () => {
+    // A server with no key at all, so the key limit (two active) cannot answer: only the day's count can refuse the second add.
+    await seedServer(testDb, 'eu', 'joined');
+    await testDb.serverKey.deleteMany({ where: { serverId: 'eu' } });
+    const a = newClient();
+    const b = newClient();
+    try {
+      const add1 = (t: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk(), maxPerDay: 1 });
+      expect(await commitInOrder(a, add1, b, add1)).toEqual(['ok', 'RATE_LIMITED']);
+      expect((await testDb.serverKey.count({ where: { serverId: 'eu' } }))).toBe(1);
+    } finally {
+      await a.$disconnect();
+      await b.$disconnect();
+    }
+  });
+
   it('a kid that exists already, in any state and on any server, is refused with BAD_REQUEST', async () => {
     const k1 = await realServer();
     await realServer('us');

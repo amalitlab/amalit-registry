@@ -40,7 +40,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `LIMIT_SUSPEND_PER_HOUR` | `60` | `identities/suspend` calls an hour, by server (R8a) |
 | `LIMIT_SUSPENDED_PER_MINUTE` | `120` | `identities/suspended` calls a minute, by server (R8a) |
 | `LIMIT_CHANGES_PER_MINUTE` | `60` | `identities/changes` calls a minute, by server (R8a) |
-| `LIMIT_KEYS_PER_DAY` | `5` | Keys that may be created for one server in 24 hours, checked by `POST /v1/server/keys` (R13): counted from the stored keys (`created_at`, the database's clock, whoever added them), so a restart or another host changes nothing; a refused call uses no place. Not a per-minute limit: no `Retry-After` but `86400` |
+| `LIMIT_KEYS_PER_DAY` | `5` | Keys that may be created for one server in 24 hours, checked by `POST /v1/server/keys` (R13). Counted from the stored keys (`created_at`), so a restart or another host changes nothing; a refused call uses no place. The registry host stamps `created_at`, and the count compares it with the database's `now()`. Keys the operator adds with `admin:server-add` or `admin:server-key-replace` count too, so they can leave fewer rotations, or none, for that day. Not a per-minute limit: no `Retry-After` but `86400` |
 
 A missing or malformed variable stops the boot with `config.invalid: <names>` on stderr and exit code 1. It names the
 variables, never a value.
