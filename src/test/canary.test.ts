@@ -2,10 +2,14 @@ import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { reportError } from '../lib/errorReport.js';
 import { log, serializeError, serializeErrorsIn } from '../lib/log.js';
-import { testApp } from './app.js';
+import { testApp, testConfig } from './app.js';
 import { captureOutput, expectNoMarkers, markerForms } from './canary.js';
-import { testDb } from './db.js';
+import { resetDb, testDb } from './db.js';
 import { call } from './http.js';
+import { newP256Jwk, publicOf } from './keys.js';
+import { createSigner } from '../lib/signer.js';
+import { assertSignerIsCurrent } from '../lib/assertSignerIsCurrent.js';
+import { signReceipt } from '../lib/receipt.js';
 
 afterAll(() => testDb.$disconnect());
 
@@ -299,5 +303,27 @@ describe('the canary', () => {
     }
     expect(message).toMatch(/stderr/);
     expect(message).not.toContain(MARKER);
+  });
+});
+
+describe('the signing key (#4)', () => {
+  it('no private key appears in any log, and no receipt either', async () => {
+    const jwk = newP256Jwk();
+    const env = { SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) };
+    const config = testConfig(env);
+    let receipt = '';
+    const bodies: string[] = [];
+    await resetDb();
+    const captured = await captureOutput(async () => {
+      const signer = await createSigner(config);
+      await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: publicOf(jwk), state: 'current' } });
+      await assertSignerIsCurrent(testDb, signer);
+      receipt = await signReceipt(signer, config.publicUrl, { name: 'canary-name-1', kind: 'org', holder: { server: 'eu', kid: signer.kid } });
+      for (const path of ['/.well-known/jwks.json', '/v1/info']) bodies.push((await call(testApp({ env }), 'GET', path)).text);
+      log.info({ signer, config }, 'canary.objects');
+    });
+    expect(receipt.split('.')).toHaveLength(3);
+    expectNoMarkers(captured, [jwk.d!, receipt, 'canary-name-1']);
+    for (const body of bodies) for (const form of markerForms(jwk.d!)) expect(body).not.toContain(form);
   });
 });

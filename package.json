@@ -21,6 +21,8 @@
   "dependencies": {
     "@amalit/registry-client": "workspace:*",
     "@amalit/urn-lib-js": "0.1.0",
+    "@aws-sdk/client-kms": "^3.1197.0",
+    "@noble/curves": "^2.5.2",
     "@prisma/client": "^6.19.2",
     "express": "^4.21.0",
     "express-rate-limit": "^8.5.2",
