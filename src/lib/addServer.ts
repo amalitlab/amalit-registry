@@ -6,7 +6,7 @@
 import { calculateJwkThumbprint } from 'jose';
 import { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
-import { checkUrl } from './serverInput.js';
+import { normaliseBaseUrl, normalisePushUrl } from './serverInput.js';
 
 export interface AddServerInput {
   id: string;
@@ -40,12 +40,12 @@ export async function addServer(tx: Prisma.TransactionClient, input: AddServerIn
   if (!ID.test(input.id)) throw new OperatorError('id-invalid');
   if (!CODE.test(input.prefixCode)) throw new OperatorError('prefix-invalid');
   const key = publicKeyOf(input.publicJwk);
-  checkUrl(input.baseUrl);
-  if (input.pushUrl) checkUrl(input.pushUrl);
+  const baseUrl = normaliseBaseUrl(input.baseUrl);
+  const pushUrl = input.pushUrl ? normalisePushUrl(input.pushUrl) : null;
   const kid = await calculateJwkThumbprint(key);
   const handlePrefix = `tmp-${input.prefixCode}-`;
 
-  if ((await tx.server.count({ where: { OR: [{ id: input.id }, { baseUrl: input.baseUrl }] } })) > 0) throw new OperatorError('server-exists');
+  if ((await tx.server.count({ where: { OR: [{ id: input.id }, { baseUrl }] } })) > 0) throw new OperatorError('server-exists');
   if ((await tx.server.count({ where: { handlePrefix } })) > 0) throw new OperatorError('prefix-taken');
   if ((await tx.serverKey.count({ where: { kid } })) > 0) throw new OperatorError('key-known');
 
@@ -54,10 +54,10 @@ export async function addServer(tx: Prisma.TransactionClient, input: AddServerIn
       data: {
         id: input.id,
         displayName: input.displayName,
-        baseUrl: input.baseUrl,
+        baseUrl,
         region: input.region,
         handlePrefix,
-        pushUrl: input.pushUrl ?? null,
+        pushUrl,
         note: input.note ?? null,
       },
     });

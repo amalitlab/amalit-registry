@@ -13,8 +13,8 @@
  *
  * Contract for a writer of a suspension or a block row (R8a, amalit-registry#13) and for a lifter (R3b, #6): call
  * `lockIdentities` for the id BEFORE inserting or updating the row. The insert takes a key-share lock on the identity row
- * (foreign key); a refresh that then asks for FOR UPDATE can deadlock against another writer doing the same (two servers
- * suspending one id, 5 of 5 rounds in review). A lifter locks the identity first and only then updates the suspension row.
+ * (foreign key); a refresh that then asks for FOR UPDATE can deadlock against another writer doing the same. The test
+ * "a writer that does not lock the identity first deadlocks" in refreshIdentityState.test.ts shows it.
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';

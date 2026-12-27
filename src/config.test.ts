@@ -75,13 +75,13 @@ describe('loadConfig: the signer (#4)', () => {
 
   it('the software signer needs a P-256 private JWK in SOFTWARE_SIGNER_JWK', () => {
     const jwk = newP256Jwk();
-    const signer = loadConfig({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) }).signer;
+    const signer = loadConfig({ ...BASE, NODE_ENV: 'test', SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) }).signer;
     expect(signer.kind === 'software' && signer.privateJwk).toEqual(jwk);
     // The private key is not an enumerable member: JSON, a log line or a spread of the config does not carry it.
     expect(JSON.stringify(signer)).toBe('{"kind":"software"}');
     expect({ ...signer }).toEqual({ kind: 'software' });
     for (const bad of [undefined, 'not json', JSON.stringify(publicOf(jwk)), JSON.stringify({ ...jwk, crv: 'P-384' }), JSON.stringify({ ...jwk, d: 'AAAA' }), '[]']) {
-      expect(refusal({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: bad }).variables).toEqual(['SOFTWARE_SIGNER_JWK']);
+      expect(refusal({ ...BASE, NODE_ENV: 'test', SIGNER: 'software', SOFTWARE_SIGNER_JWK: bad }).variables).toEqual(['SOFTWARE_SIGNER_JWK']);
     }
   });
 
@@ -92,10 +92,27 @@ describe('loadConfig: the signer (#4)', () => {
     expect(loadConfig({ ...BASE, KMS_KEY_ID: 'alias/registry', NODE_ENV: 'production' }).signer.kind).toBe('kms');
   });
 
+  it('the software signer is accepted only under NODE_ENV exactly development or test (an allow-list, #36 item 1)', () => {
+    const jwk = newP256Jwk();
+    const software = { ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) };
+    for (const nodeEnv of ['Production', 'PRODUCTION', 'prod', 'staging', 'Development', 'TEST', undefined, '', '  ']) {
+      const env = nodeEnv === undefined ? software : { ...software, NODE_ENV: nodeEnv };
+      expect(refusal(env).variables, `NODE_ENV=${String(nodeEnv)}`).toEqual(['SIGNER']);
+    }
+    for (const nodeEnv of ['development', 'test']) {
+      expect(loadConfig({ ...software, NODE_ENV: nodeEnv }).signer.kind).toBe('software');
+    }
+    // The KMS signer is not bound by it, whatever the spelling.
+    for (const nodeEnv of ['Production', 'prod', undefined]) {
+      const env = { ...BASE, KMS_KEY_ID: 'alias/registry', ...(nodeEnv === undefined ? {} : { NODE_ENV: nodeEnv }) };
+      expect(loadConfig(env).signer.kind).toBe('kms');
+    }
+  });
+
   it('refuses another SIGNER, and a refusal never echoes the private key', () => {
     expect(refusal({ ...BASE, SIGNER: 'hsm', KMS_KEY_ID: 'alias/registry' }).variables).toEqual(['SIGNER']);
     const jwk = newP256Jwk();
-    const e = refusal({ ...BASE, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify({ ...jwk, crv: 'P-384' }) });
+    const e = refusal({ ...BASE, NODE_ENV: 'test', SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify({ ...jwk, crv: 'P-384' }) });
     expect(`${e.message}\n${e.stack ?? ''}`).not.toContain(jwk.d);
   });
 });
@@ -124,7 +141,7 @@ describe('src/index.ts', () => {
     const signer = await createSoftwareSigner(jwk);
     await resetDb();
     await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: publicOf(jwk), state: 'current' } });
-    const env = { DATABASE_URL: process.env.DATABASE_URL, REGISTRY_PUBLIC_URL: VALID.REGISTRY_PUBLIC_URL, SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) };
+    const env = { DATABASE_URL: process.env.DATABASE_URL, REGISTRY_PUBLIC_URL: VALID.REGISTRY_PUBLIC_URL, NODE_ENV: 'test', SIGNER: 'software', SOFTWARE_SIGNER_JWK: JSON.stringify(jwk) };
     const child = spawn(process.execPath, NODE_ARGS, { cwd: ROOT, env: { ...env, PORT: '0', LOG_LEVEL: 'silent' } });
     let stderr = '';
     const listened = new Promise<void>((resolve) => {

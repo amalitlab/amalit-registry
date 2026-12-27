@@ -13,6 +13,7 @@ export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
   return loadConfig({
     DATABASE_URL: process.env.DATABASE_URL,
     REGISTRY_PUBLIC_URL: 'http://registry.test',
+    NODE_ENV: 'test',
     SIGNER: 'software',
     SOFTWARE_SIGNER_JWK: JSON.stringify(TEST_SIGNER_JWK),
     ...env,

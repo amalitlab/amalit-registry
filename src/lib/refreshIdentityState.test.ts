@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb, testDb } from '../test/db.js';
 import { feed, feedLockIsFree, holdIdentityRow, newClient, seedBlock, seedIdentity, seedServer, seedSuspension, stateOf, waitForLockWait } from '../test/serverFixtures.js';
-import { refreshIdentityState } from './refreshIdentityState.js';
+import { lockIdentities, refreshIdentityState } from './refreshIdentityState.js';
 
 beforeEach(() => resetDb());
 afterAll(() => testDb.$disconnect());
@@ -154,5 +154,87 @@ describe('refreshIdentityState', () => {
     walk('src');
     const writers = files.filter((f) => /UPDATE\s+identities|identity\.(update|updateMany|upsert)|identityChange\.(create|createMany|update|upsert)|INSERT\s+INTO\s+identity_changes/i.test(readFileSync(f, 'utf8')));
     expect(writers).toEqual(['src/lib/refreshIdentityState.ts']);
+  });
+});
+
+const LOW = 'a'.repeat(32);
+const HIGH = 'b'.repeat(32);
+
+describe('lock order (amalit-registry#37)', () => {
+  it('lockIdentities takes the rows in id order, whatever order they are stored or asked for in (ORDER BY id)', async () => {
+    // Stored HIGH first, and asked for HIGH first, with index scans off so the rows come in storage order: only the ORDER BY puts LOW first.
+    await testDb.identity.create({ data: { id: HIGH } });
+    await testDb.identity.create({ data: { id: LOW } });
+    const held = await holdIdentityRow(HIGH);
+    const c = newClient();
+    try {
+      const locking = c.$transaction(
+        async (t) => {
+          await t.$executeRaw`SET LOCAL enable_indexscan = off`;
+          await t.$executeRaw`SET LOCAL enable_bitmapscan = off`;
+          await lockIdentities(t, [HIGH, LOW]);
+        },
+        { timeout: 30_000 },
+      );
+      await waitForLockWait(testDb); // it waits for HIGH: if it is in id order it already holds LOW
+      const probe = newClient();
+      let lowIsHeld = false;
+      try {
+        lowIsHeld = await probe.$transaction((t) => t.$queryRaw`SELECT id FROM identities WHERE id = ${LOW} FOR UPDATE NOWAIT`).then(() => false, () => true);
+      } finally {
+        await probe.$disconnect();
+      }
+      held.release();
+      await held.done;
+      await locking;
+      expect(lowIsHeld).toBe(true);
+    } finally {
+      held.release();
+      await c.$disconnect();
+    }
+  });
+
+  // The contract of every writer of a suspension or block row (R8a, R3b): lock the identity BEFORE inserting the row.
+  const suspendAsServer = async (server: string, lockFirst: boolean, barrier: () => Promise<void>, c: ReturnType<typeof newClient>) =>
+    c.$transaction(
+      async (t) => {
+        if (lockFirst) await lockIdentities(t, [LOW]);
+        await t.identitySuspension.create({ data: { identityId: LOW, serverId: server } });
+        await barrier();
+        await refreshIdentityState(t, LOW);
+      },
+      { timeout: 30_000 },
+    );
+
+  async function twoWriters(lockFirst: boolean): Promise<PromiseSettledResult<unknown>[]> {
+    await seedServer(testDb, 'a', 'joined');
+    await seedServer(testDb, 'b', 'joined');
+    await testDb.identity.create({ data: { id: LOW } });
+    const c1 = newClient();
+    const c2 = newClient();
+    try {
+      // Without the lock both insert (each holds a key-share lock on the identity) before either refreshes.
+      let arrived = 0;
+      let open!: () => void;
+      const both = new Promise<void>((r) => { open = r; });
+      const barrier = lockFirst ? async () => {} : async () => { if (++arrived === 2) open(); await Promise.race([both, new Promise((r) => setTimeout(r, 3_000))]); };
+      return await Promise.allSettled([suspendAsServer('a', lockFirst, barrier, c1), suspendAsServer('b', lockFirst, barrier, c2)]);
+    } finally {
+      await Promise.all([c1.$disconnect(), c2.$disconnect()]);
+    }
+  }
+
+  it('a writer that does not lock the identity first deadlocks against another one (why the contract exists)', async () => {
+    const results = await twoWriters(false);
+    const failed = results.filter((r) => r.status === 'rejected');
+    expect(failed).toHaveLength(1);
+    expect(String((failed[0] as PromiseRejectedResult).reason)).toMatch(/deadlock/i);
+  });
+
+  it('two writers that lock the identity first both succeed, and the identity is suspended once', async () => {
+    const results = await twoWriters(true);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await stateOf(LOW)).toBe('suspended');
+    expect((await feed()).changes).toEqual([{ seq: 1, change: 'suspended' }]);
   });
 });
