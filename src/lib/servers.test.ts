@@ -184,6 +184,53 @@ describe('addServer', () => {
     });
   });
 
+  describe('the spellings the parser would reinterpret are refused, not folded (amalit-registry#41)', () => {
+    const both = [
+      ['https:///x.example.test', 'an empty authority (read as host x.example.test)'],
+      ['https:/x.example.test', 'one slash'],
+      ['https://d.example.test\\p', 'a backslash'],
+      ['https://d.example.test/a\\b', 'a backslash in the path'],
+      ['https://d.example.test/a/../b', 'a dot-dot segment'],
+      ['https://d.example.test/./b', 'a dot segment'],
+      ['https://d.example.test/a/%2e%2E/b', 'an escaped dot-dot segment'],
+      ['https://d.example.test/a/..', 'a trailing dot-dot segment'],
+      ['https://dot.example.test./p', 'a host that ends in a dot'],
+      ['https://dot.example.test.', 'a host that ends in a dot, no path'],
+      ['https://d.exam\nple.test/p', 'a newline'],
+      ['https://d.example.test/a\tb', 'a tab'],
+      ['https://d.example.test /p', 'a space'],
+    ] as const;
+
+    it.each(both)('refuses a base_url with %s (%s): url-invalid', async (baseUrl) => {
+      expect(await reasonOf(add({ baseUrl }))).toBe('url-invalid');
+      expect(await testDb.server.count()).toBe(0);
+    });
+
+    it.each(both)('refuses a push_url with %s (%s): url-invalid, on add and on set', async (pushUrl) => {
+      expect(await reasonOf(add({ pushUrl }))).toBe('url-invalid');
+      await seedServer(testDb, 'z', 'joined');
+      expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'z', { pushUrl })))).toBe('url-invalid');
+    });
+
+    it('refuses a percent-escape in base_url, in either case (they would be two spellings of one address)', async () => {
+      for (const baseUrl of ['https://d.example.test/a%2Fb', 'https://d.example.test/a%2fb', 'https://d.example.test/%7Euser', 'https://d%2eexample.test']) {
+        expect(await reasonOf(add({ baseUrl })), baseUrl).toBe('url-invalid');
+      }
+    });
+
+    it('keeps a percent-escape in push_url as typed (a route, not unique), and gives a push_url with no path a slash', async () => {
+      await add({ pushUrl: 'https://d.example.test/a%2Fb/%7e' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://d.example.test/a%2Fb/%7e');
+      await testDb.$transaction((t) => setServer(t, 'eu', { pushUrl: 'https://D.example.test' }));
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://d.example.test/');
+    });
+
+    it('folds the scheme to lower case and an empty port; a path that only looks like a dot segment is kept', async () => {
+      await add({ baseUrl: 'HTTPS://D.example.test:/v1.0/a..b/.well-known' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).baseUrl).toBe('https://d.example.test/v1.0/a..b/.well-known');
+    });
+  });
+
   it('a refused add writes nothing (the failed insert leaves no server or key)', async () => {
     await add();
     await reasonOf(add({ id: 'x', baseUrl: 'https://x.example.test', prefixCode: 'eu' }));
