@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Directory } from '@amalit/registry-client';
 import { createHash } from 'node:crypto';
 import { retireServerKey } from '../lib/retireServerKey.js';
@@ -142,6 +142,28 @@ describe('GET /v1/directory', () => {
     const r = await call(app, 'GET', PATH, { headers: { authorization: `Amalit-Server ${await tokenFor(c, PATH, '', { method: 'GET' })}` } });
     expect([r.status, codeOf(r)]).toEqual([status, code]);
     expect(r.text).not.toContain('registryKeys');
+  });
+
+  it('a damaged row is logged again after a day, not before: the directory passes the host clock per call (#78, #59 delta)', async () => {
+    // One damaged server key and one damaged registry key: the two call sites of the log in `readDirectory`.
+    await testDb.serverKey.update({ where: { kid: fixture.keys.get('joined-l')![1]!.kid }, data: { publicJwk: { kty: 'RSA' } } });
+    await testDb.registryKey.update({ where: { kid: 'rk-revoked' }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
+    const headers = async () => ({ authorization: `Amalit-Server ${await tokenFor(caller, PATH, '', { method: 'GET' })}` });
+    const [h1, h2, h3] = [await headers(), await headers(), await headers()];
+    const clock = vi.spyOn(Date, 'now');
+    const written = async (h: Record<string, string>, at: number): Promise<number> => {
+      clock.mockReturnValue(at);
+      const captured = await captureOutput(async () => { await call(app, 'GET', PATH, { headers: h }); });
+      return captured.logs.split('\n').filter((l) => l.includes('directory.row_unreadable') && !l.includes('cap_reached')).length;
+    };
+    try {
+      const t0 = Date.now() + 10 * 24 * 60 * 60 * 1000;
+      expect(await written(h1, t0)).toBe(2);
+      expect(await written(h2, t0 + 60 * 60 * 1000)).toBe(0);
+      expect(await written(h3, t0 + 25 * 60 * 60 * 1000)).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('has a strong ETag of the body bytes and Cache-Control: private, no-cache', async () => {
