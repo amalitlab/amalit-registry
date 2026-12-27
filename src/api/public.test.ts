@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from '../lib/errors.js';
+import { redirectLogOutput } from '../lib/log.js';
 import { asyncRoute } from './respond.js';
 import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
@@ -138,6 +139,39 @@ describe('GET /.well-known/jwks.json', () => {
     await resetDb();
     const r = await call(testApp(), 'GET', '/.well-known/jwks.json');
     expect([r.status, r.text]).toEqual([200, '{"keys":[]}']);
+  });
+
+  it('an unreadable row is left out and logged as one line, jwks.row_unreadable, with no key material and no kid (#36 item 3)', async () => {
+    const rows = await seed();
+    const broken = newP256Jwk();
+    const brokenSigner = await createSoftwareSigner(broken);
+    await testDb.registryKey.create({ data: { kid: brokenSigner.kid, publicJwk: { kty: 'EC', crv: 'P-256', x: broken.x, y: 'AAAA' }, state: 'verify_only' } });
+    const lines: string[] = [];
+    const undo = redirectLogOutput({ write: (line) => void lines.push(line) }, 'info');
+    let r;
+    try {
+      r = await call(testApp(), 'GET', '/.well-known/jwks.json');
+    } finally {
+      undo();
+    }
+    expect(r.status).toBe(200);
+    expect((JSON.parse(r.text) as { keys: unknown[] }).keys).toHaveLength(2);
+    const unreadable = lines.filter((l) => l.includes('jwks.row_unreadable'));
+    expect(unreadable).toHaveLength(1);
+    const line = JSON.parse(unreadable[0]!) as Record<string, unknown>;
+    expect(line).toMatchObject({ msg: 'jwks.row_unreadable', level: 'warn', service: 'amalit-registry' });
+    for (const secret of [brokenSigner.kid, broken.x!, broken.d!, ...rows.map((x) => x.kid)]) expect(unreadable[0]).not.toContain(secret);
+    // A table of readable rows logs nothing of the kind.
+    await resetDb();
+    await seed();
+    const quiet: string[] = [];
+    const undo2 = redirectLogOutput({ write: (line) => void quiet.push(line) }, 'info');
+    try {
+      await call(testApp(), 'GET', '/.well-known/jwks.json');
+    } finally {
+      undo2();
+    }
+    expect(quiet.filter((l) => l.includes('jwks.row_unreadable'))).toEqual([]);
   });
 
   it('GET /v1/info holds no key material', async () => {

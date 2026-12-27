@@ -23,8 +23,8 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `PROMISE_URL` | the `docs/PROMISE.md` of this repository | The address of the published promise, served by `GET /v1/info` |
 | `PORT` | `4100` | Listen port |
 | `LOG_LEVEL` | `info` (`silent` under Vitest) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
-| `NODE_ENV` | unset | `production` turns on the production-only refusals of later slices |
-| `SIGNER` | `kms` | `kms` signs through AWS KMS; `software` holds a key in the process, for development and tests only (refused with `NODE_ENV=production`) |
+| `NODE_ENV` | unset | `production` turns on the production-only refusals of later slices. The software signer needs it to be exactly `development` or `test`: any other value, an odd spelling (`Production`, `prod`) or an unset one counts as production and refuses it |
+| `SIGNER` | `kms` | `kms` signs through AWS KMS; `software` holds a key in the process, for development and tests only. Refused unless `NODE_ENV` is exactly `development` or `test` (also by `pnpm admin:registry-key-add --software`) |
 | `KMS_KEY_ID` | required when `SIGNER=kms` | The KMS key that signs: a key id, key ARN, alias name or alias ARN. It must be the `current` row of `registry_keys` |
 | `SOFTWARE_SIGNER_JWK` | required when `SIGNER=software` | A P-256 private JWK (`kty`, `crv`, `x`, `y`, `d`) |
 | `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
@@ -50,11 +50,11 @@ pnpm tsc --noEmit -p .
 
 ### Run the server
 
-In development, sign with a software key, and add its public half as the registry's first key:
+In development, sign with a software key (it needs `NODE_ENV=development`, for `registry-key-add --software` too), and add its public half as the registry's first key:
 
 ```sh
 pnpm prisma migrate deploy    # applies prisma/migrations to DATABASE_URL
-export DATABASE_URL=postgresql://… REGISTRY_PUBLIC_URL=http://localhost:4100 SIGNER=software
+export DATABASE_URL=postgresql://… REGISTRY_PUBLIC_URL=http://localhost:4100 NODE_ENV=development SIGNER=software
 export SOFTWARE_SIGNER_JWK="$(node -e "console.log(JSON.stringify(require('node:crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")"
 pnpm admin:registry-key-add --software --actor "$USER"
 pnpm dev

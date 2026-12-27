@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createPublicKey } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb, testDb } from '../test/db.js';
@@ -7,6 +8,8 @@ import { assertSignerIsCurrent, SignerNotCurrentError } from './assertSignerIsCu
 import { createSoftwareSigner, type DigestSigner } from './signer.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+/** The prime of the P-256 field. */
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
 const SOCKETS = fileURLToPath(new URL('../test/fixtures/reportSockets.mjs', import.meta.url));
 
 beforeEach(() => resetDb());
@@ -44,6 +47,25 @@ describe('assertSignerIsCurrent', () => {
     await expect(assertSignerIsCurrent(testDb, withPrivate)).rejects.toBeInstanceOf(SignerNotCurrentError);
   });
 
+  it('refuses a current row equal to the signer\'s key under another kid (#36 item 2a)', async () => {
+    const jwk = newP256Jwk();
+    const signer = await createSoftwareSigner(jwk);
+    await testDb.registryKey.create({ data: { kid: `${signer.kid.slice(1)}_`, publicJwk: publicOf(jwk), state: 'current' } });
+    await expect(assertSignerIsCurrent(testDb, signer)).rejects.toBeInstanceOf(SignerNotCurrentError);
+  });
+
+  it('refuses a current row with the signer\'s kid and x but the other y of that x, p - y (#36 item 2a)', async () => {
+    const jwk = newP256Jwk();
+    const signer = await createSoftwareSigner(jwk);
+    const y = BigInt(`0x${Buffer.from(jwk.y!, 'base64url').toString('hex')}`);
+    const negated = Buffer.from((P256_P - y).toString(16).padStart(64, '0'), 'hex').toString('base64url');
+    expect(negated).not.toBe(jwk.y);
+    // The control: the negated point is itself a valid key, so only the comparison of y can refuse it.
+    expect(createPublicKey({ key: { ...publicOf(jwk), y: negated }, format: 'jwk' }).type).toBe('public');
+    await keyRow(signer, 'current', { ...publicOf(jwk), y: negated });
+    await expect(assertSignerIsCurrent(testDb, signer)).rejects.toBeInstanceOf(SignerNotCurrentError);
+  });
+
   it('it passes when they match', async () => {
     const jwk = newP256Jwk();
     const signer = await createSoftwareSigner(jwk);
@@ -65,6 +87,7 @@ describe('src/index.ts', () => {
     const env = {
       DATABASE_URL: process.env.DATABASE_URL,
       REGISTRY_PUBLIC_URL: 'https://registry.example',
+      NODE_ENV: 'test',
       SIGNER: 'software',
       SOFTWARE_SIGNER_JWK: JSON.stringify(jwk),
       PORT: '0',
