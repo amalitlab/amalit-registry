@@ -92,6 +92,19 @@ describe('the canary', () => {
     expectNoMarkers(captured, [MARKER]);
   });
 
+  it('reportError and log.error drop a message line that looks like a stack frame (BLIND F1)', async () => {
+    const captured = await captureOutput(async () => {
+      reportError(new Error(`first\n    at ${MARKER} (file.js:1:1)`));
+      log.error({ err: new Error(`first\n    at ${MARKER} (file.js:1:1)`) });
+      // The message changed after the stack was taken: the old one is still at the head of the stack.
+      const changed = new Error(`    at ${MARKER} (file.js:1:1)\nsecond`);
+      changed.message = 'other';
+      reportError(changed);
+    });
+    expect(captured.reports).toContain('"stack"'); // frames are still reported
+    expectNoMarkers(captured, [MARKER]);
+  });
+
   it('names the stream and a label, never the marker', () => {
     let message = '';
     try {

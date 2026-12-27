@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { logRequest } from '../lib/log.js';
 import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
@@ -45,6 +46,26 @@ describe('the request log', () => {
     });
     expect(requestLines(captured.logs)).toEqual([expect.objectContaining({ route: 'unmatched', status: 404, code: 'BAD_REQUEST' })]);
     expectNoMarkers(captured, ['PATHMARKER', 'QUERYMARKER']);
+  });
+
+  it('logRequest writes only the listed fields, even when handed more (BLIND F2)', async () => {
+    const fields = { requestId: 'r', route: '/x', status: 200, code: 'OK', ms: 1, server: 's', body: 'BODYMARKER', url: '/x?q=BODYMARKER' };
+    const captured = await captureOutput(() => logRequest(fields as Parameters<typeof logRequest>[0]));
+    const [line] = requestLines(captured.logs);
+    expect(Object.keys(line!).sort()).toEqual(['code', 'level', 'ms', 'requestId', 'route', 'server', 'service', 'status', 'time']);
+    expectNoMarkers(captured, ['BODYMARKER']);
+  });
+
+  it('an error after the response started is not logged as OK (BLIND F4)', async () => {
+    const app = testApp({ routes: (router) => router.get('/test/late', (_req, res) => {
+      res.status(200).write('partial');
+      throw new Error('late');
+    }) });
+    const captured = await captureOutput(async () => {
+      await call(app, 'GET', '/test/late').catch(() => undefined); // the server ends the connection mid-answer
+    });
+    expect(requestLines(captured.logs)).toEqual([expect.objectContaining({ route: '/test/late', code: 'INTERNAL' })]);
+    expect(captured.reports).not.toBe('');
   });
 
   it('a failed request carries its error code', async () => {

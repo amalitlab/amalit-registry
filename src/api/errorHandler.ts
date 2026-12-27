@@ -28,7 +28,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (isBodyRefusal(err)) return sendError(res, 'BAD_REQUEST', 400);
   reportError(err, res.locals.requestId as string | undefined);
   if (res.headersSent) {
-    // Too late for an answer: end the connection rather than hand the error to Express.
+    // Too late for an answer: end the connection rather than hand the error to Express. The status line has gone out,
+    // so the request line keeps that status, but its code says the request failed.
+    res.locals.code = 'INTERNAL';
     res.destroy();
     return;
   }

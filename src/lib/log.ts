@@ -20,11 +20,29 @@ function initialLevel(env: NodeJS.ProcessEnv = process.env): LogLevel {
   return env.VITEST ? 'silent' : 'info';
 }
 
-/** An error as a line may carry it: name, code and stack frames; the message, and the stack's first line that repeats it, are dropped. */
+/**
+ * The stack frames of `err`, without its message. A stack's text starts with `Name: message`, and a message of several
+ * lines can hold a line that looks like a frame, so the frames are read only AFTER the message. Where the message is
+ * not found in the stack (it was changed after the stack was taken), no frame is kept: the stack then begins with a
+ * message this function cannot see the end of.
+ */
+function framesOf(err: Error): string | undefined {
+  if (typeof err.stack !== 'string') return undefined;
+  let rest = err.stack;
+  if (err.message !== '') {
+    const at = rest.indexOf(err.message);
+    if (at < 0) return undefined;
+    rest = rest.slice(at + err.message.length);
+  }
+  const frames = rest.split('\n').filter((line) => /^\s+at /.test(line)).join('\n');
+  return frames || undefined;
+}
+
+/** An error as a line may carry it: name, code and stack frames; never the message (U5, U9). */
 export function serializeError(value: unknown): unknown {
   if (!(value instanceof Error)) return value;
   const code = (value as { code?: unknown }).code;
-  const frames = typeof value.stack === 'string' ? value.stack.split('\n').filter((line) => /^\s+at /.test(line)).join('\n') : undefined;
+  const frames = framesOf(value);
   return {
     name: value.name,
     ...(typeof code === 'string' || typeof code === 'number' ? { code } : {}),
