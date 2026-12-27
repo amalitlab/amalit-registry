@@ -28,8 +28,12 @@ export async function revokeServer(tx: Prisma.TransactionClient, id: string): Pr
   const open = await tx.$queryRaw<{ identity_id: string }[]>`SELECT identity_id FROM identity_suspensions WHERE server_id = ${id} AND lifted_at IS NULL`;
   const ids = [...new Set(open.map((r) => r.identity_id))].sort();
   await lockIdentities(tx, ids); // every affected row, in id order, before any refresh can take the feed lock
-  // RETURNING: a suspension this server wrote after the SELECT above (R8a locks the server row, so none should) is closed too, so
-  // its identity is locked and refreshed as well, before the first refresh can take the feed lock.
+  // RETURNING: a suspension this server wrote after the SELECT above is closed too, so its identity is locked and refreshed as well
+  // (no id is left suspended with no open suspension). THE LATE PATH RELIES ON R8a (amalit-registry#13): its writer of a suspension
+  // must lock the server's row and check again that the server is `joined`, which this transaction's update of the server row
+  // conflicts with, so that a revoked server writes none and the path is never taken. Until R8a exists no writer exists either.
+  // If the path is taken, the extra identity is locked after the suspension rows are updated, the opposite of a lifter's order
+  // (identity, then its suspension row): that can deadlock, and Postgres aborts one transaction, which leaves nothing stale.
   const closed = await tx.$queryRaw<{ identity_id: string }[]>`UPDATE identity_suspensions SET lifted_at = now() WHERE server_id = ${id} AND lifted_at IS NULL RETURNING identity_id`;
   const all = [...new Set([...ids, ...closed.map((r) => r.identity_id)])].sort();
   if (all.length !== ids.length) await lockIdentities(tx, all);

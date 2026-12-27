@@ -174,6 +174,55 @@ describe('addServer', () => {
       expect(await testDb.server.count()).toBe(1);
     });
 
+    // amalit-registry#41 item 1: what the parser would silently reinterpret is refused, in both addresses (an operator types these:
+    // a refusal costs one retry). Each row is a spelling that, accepted, would give a second address for one server or send changes
+    // to a server nobody named.
+    const REINTERPRETED: Array<[string, string]> = [
+      ['https://d.example.test\\x', 'a backslash'],
+      ['https:\\\\d.example.test', 'backslashes for the slashes'],
+      ['https:///d.example.test', 'three slashes (the parser reads host d.example.test)'],
+      ['https:/d.example.test', 'one slash'],
+      ['https:d.example.test', 'no slashes'],
+      ['https://d.example.test/a/../b', 'a dot-dot segment'],
+      ['https://d.example.test/a/./b', 'a dot segment'],
+      ['https://d.example.test/a/%2e%2E/b', 'an escaped dot-dot segment'],
+      ['https://d.example.test/a/.', 'a trailing dot segment'],
+      ['https://d.example.test./a', 'a trailing-dot host'],
+      ['https://d.example.test.:8443/a', 'a trailing-dot host with a port'],
+      ['https://d.example.test/a\tb', 'a tab inside (the parser deletes it)'],
+      ['https://d.example.test/a\nb', 'a newline inside (the parser deletes it)'],
+      [' https://d.example.test/a', 'a leading space (the parser trims it)'],
+      ['https://d.example.test/a ', 'a trailing space (the parser trims it)'],
+      ['https://d.example.test/a b', 'a space'],
+    ];
+
+    it.each(REINTERPRETED)('refuses a base_url with %s (%s): url-invalid', async (baseUrl) => {
+      expect(await reasonOf(add({ baseUrl }))).toBe('url-invalid');
+      expect(await testDb.server.count()).toBe(0);
+    });
+
+    it.each(REINTERPRETED.map(([u, why]) => [u.replace('d.example.test/a', 'd.example.test/push'), why] as [string, string]).concat([['https://d.example.test/a/../b', 'a dot-dot segment']]))(
+      'refuses a push_url with %s (%s): url-invalid, on add and on set',
+      async (pushUrl) => {
+        expect(await reasonOf(add({ pushUrl }))).toBe('url-invalid');
+        await seedServer(testDb, 'z', 'joined');
+        expect(await reasonOf(testDb.$transaction((t) => setServer(t, 'z', { pushUrl })))).toBe('url-invalid');
+      },
+    );
+
+    it('refuses a percent-escape in a base_url (two spellings of one path), but keeps one in a push_url as typed (a route, not unique)', async () => {
+      for (const baseUrl of ['https://d.example.test/a%2fb', 'https://d.example.test/%7euser', 'https://d.example.test/a%20b']) {
+        expect(await reasonOf(add({ baseUrl })), baseUrl).toBe('url-invalid');
+      }
+      await add({ pushUrl: 'https://eu.example.test/a%2Fb/%7euser' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/a%2Fb/%7euser');
+    });
+
+    it('a push_url with no path is stored with the one slash the request would carry anyway', async () => {
+      await add({ pushUrl: 'https://eu.example.test' });
+      expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/');
+    });
+
     it('keeps the trailing slash of push_url (it is a route), on add and on set; lower-cases the host and drops a default port', async () => {
       await add({ pushUrl: 'https://EU.example.test:443/registry/changes/' });
       expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).pushUrl).toBe('https://eu.example.test/registry/changes/');
