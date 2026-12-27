@@ -1,4 +1,5 @@
 /** R12a round 2 (amalit-registry#118, BLIND P2): the put-back scripts check the HOST's restore state, not only their own environment. */
+import pg from 'pg';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { testConfig } from '../test/app.js';
 import { resetDb, testDb } from '../test/db.js';
@@ -38,6 +39,24 @@ describe('restoreHostHolds', () => {
     open.push(a, b);
     expect([a.held, b.held]).toEqual([true, false]);
     expect(await restoreHostHolds(testDb)).toBe(true);
+  });
+
+  it('a host in the restore state on ANOTHER database of the same cluster is not this registry\'s restore state', async () => {
+    const other = 'registry_test_restore_other';
+    const admin = new pg.Client({ connectionString: process.env.DATABASE_URL!.replace(/\/[^/?]+(\?|$)/, '/postgres$1') });
+    await admin.connect();
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS ${other}`);
+      await admin.query(`CREATE DATABASE ${other}`);
+      const held = await holdRestoreState(process.env.DATABASE_URL!.replace(/\/[^/?]+(\?|$)/, `/${other}$1`));
+      open.push(held);
+      expect(held.held).toBe(true);
+      expect(await restoreHostHolds(testDb)).toBe(false);
+      await held.release();
+    } finally {
+      await admin.query(`DROP DATABASE IF EXISTS ${other}`).catch(() => undefined);
+      await admin.end();
+    }
   });
 
   it('another advisory lock is not the restore state', async () => {
