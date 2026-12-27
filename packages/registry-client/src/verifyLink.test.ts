@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildHop, buildLink, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
+import { buildHop, buildLink, receiptHash, RegistryClientError, verifyChain, verifyLink, type VerifyLinkContext } from './index.js';
 import { directoryOf, loadKeys, privateKeyOf, sign, TEST_NOW, TEST_REGISTRY, TEST_SUB, testReceipt } from '../scripts/kit.js';
 import type { LinkVector } from '../scripts/make-vectors.js';
 
@@ -171,18 +171,39 @@ describe('verifyLink', () => {
   });
 });
 
+describe('the header is exactly { alg, typ, kid }', () => {
+  it('a link or a hop with another header member is refused: check 1 and check 4', async () => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const hop = (extra: Record<string, unknown>): Promise<string> => sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
+    const linkWith = (hops: string[], extra: Record<string, unknown>): Promise<string> =>
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt', ...extra }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+    await verifyLink(await linkWith([await hop({})], {}), ctx());
+    expect((await failure(verifyLink(await linkWith([await hop({})], { cty: 'x' }), ctx()))).check).toBe(1);
+    expect((await failure(verifyLink(await linkWith([await hop({ cty: 'x' })], {}), ctx()))).check).toBe(4);
+  });
+});
+
 describe('the kid is the key\'s thumbprint', () => {
-  it('a directory that lists a key under another key\'s kid is refused: for the link (check 1) and for a hop (check 5)', async () => {
-    const swap = (id: string, from: string, to: string) => ({
-      ...directory,
-      servers: directory.servers.map((s) => (s.id === id ? { ...s, keys: s.keys.map((k) => (k.kid === keys.servers[id]![from]!.kid ? { ...k, publicJwk: keys.servers[id]![to]!.publicJwk as never } : k)) } : s)),
-    });
-    const { token } = await good(['a']); // the link and its hop are both from a's active key
-    const wrongLinkKey = swap('a', 'active', 'retired');
-    expect((await failure(verifyLink(token, ctx({ directory: wrongLinkKey })))).check).toBe(1);
-    const { token: onward } = await good(['a', 'b']); // the hop is from a's active key, the link from b's
-    const wrongHopKey = swap('a', 'active', 'retired');
-    expect((await failure(verifyLink(onward, ctx({ directory: wrongHopKey })))).check).toBe(5);
+  const FAKE = 'x'.repeat(43);
+  /** The directory lists the key of `id` under a `kid` that is not its thumbprint; a token signed with that key names the same `kid`. */
+  const relisted = (id: string) => ({
+    ...directory,
+    servers: directory.servers.map((s) => (s.id === id ? { ...s, keys: s.keys.map((k) => (k.kid === srv(id).kid ? { ...k, kid: FAKE } : k)) } : s)),
+  });
+  const forged = (id: string) => ({ ...srv(id), kid: FAKE });
+
+  it('a key listed under a kid that is not its thumbprint verifies nothing: not a link (check 1), not a hop (check 5)', async () => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const hopOf = (key: typeof keys.registry.current, iss: string, aud: string): Promise<string> =>
+      sign(key, 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
+    const linkOf = (key: typeof keys.registry.current, iss: string, hops: string[]): Promise<string> =>
+      sign(key, 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+    // The same tokens under the real kid verify: only the relisting differs.
+    await verifyLink(await linkOf(srv('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx());
+    expect((await failure(verifyLink(await linkOf(forged('a'), 'a', [await hopOf(srv('a'), 'a', SELF)]), ctx({ directory: relisted('a') })))).check).toBe(1);
+    expect((await failure(verifyLink(await linkOf(srv('b'), 'b', [await hopOf(forged('a'), 'a', 'b'), await hopOf(srv('b'), 'b', SELF)]), ctx({ directory: relisted('a') })))).check).toBe(5);
   });
 
   it('a chain may name one server twice: nothing forbids it, and each hop is checked', async () => {

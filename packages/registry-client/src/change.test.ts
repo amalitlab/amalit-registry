@@ -50,6 +50,21 @@ describe('verifyChange', () => {
   });
 });
 
+describe('verifyChange: the header is exactly { alg, typ, kid }', () => {
+  it('another header member is refused', async () => {
+    expect((await failure(verifyChange(await change({}, keys.registry.current, { cty: 'x' }), registryKeys))).code).toBe('CHANGE_INVALID');
+  });
+});
+
+describe('verifyChange: the kid is the key\'s thumbprint', () => {
+  it('a registry key listed under a kid that is not its thumbprint verifies nothing', async () => {
+    const FAKE = 'x'.repeat(43);
+    const listed = registryKeys.map((k) => (k.kid === keys.registry.current.kid ? { ...k, kid: FAKE } : k));
+    await verifyChange(await change(), registryKeys);
+    expect((await failure(verifyChange(await change({}, { ...keys.registry.current, kid: FAKE }), listed))).code).toBe('CHANGE_INVALID');
+  });
+});
+
 describe('seqStep: a no-op is never applied', () => {
   it('a no-op above the cursor is a gap, never apply (it carries the feed\'s last number: a server that missed change 42 must not set its cursor to 42)', () => {
     expect([seqStep(42, 41, { noop: true }), seqStep(42, 42, { noop: true }), seqStep(41, 42, { noop: true }), seqStep(50, 41, { noop: true }), seqStep(0, 0, { noop: true })]).toEqual(['gap', 'skip', 'skip', 'gap', 'skip']);
