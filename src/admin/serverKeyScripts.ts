@@ -3,7 +3,8 @@
  * (a refusal rolls both back: a failed script writes no event and changes nothing). U10: no command takes a name and an id
  * together; `suspension-lift` takes a server id and an identity id, and the identity id is NOT written into the event.
  * Printed: `ok`, and for `server-key-replace` one line per kid still `active` (`active <kid>`), so a second key a thief added
- * shows. A kid is a public thumbprint, never a key.
+ * shows. A refusal `key-unnamed` (an active key named in none of --revoke, --retire, --keep) prints the same lines for the keys
+ * left unnamed. A kid is a public thumbprint, never a key.
  */
 import { readFileSync } from 'node:fs';
 import { RegistryError } from '../lib/errors.js';
@@ -46,6 +47,7 @@ export async function serverKeyReplace(ctx: AdminContext): Promise<string[]> {
   const file = text(ctx, 'public-jwk');
   const revoke = kidList(ctx, 'revoke');
   const retire = kidList(ctx, 'retire');
+  const keep = kidList(ctx, 'keep');
   let newPublicJwk: unknown;
   try {
     newPublicJwk = JSON.parse(readFileSync(file, 'utf8'));
@@ -54,8 +56,8 @@ export async function serverKeyReplace(ctx: AdminContext): Promise<string[]> {
   }
   const out = await run(
     ctx,
-    (tx) => replaceServerKeys(tx, { serverId, newPublicJwk, revoke, retire }),
-    (r) => ({ actor: ctx.actor, action: 'server-key-replace', targetKind: 'server', target: serverId, detail: { added: r.kid, revoked: revoke.length, retired: retire.length } }), // counts of the kids the operator NAMED, not of rows changed
+    (tx) => replaceServerKeys(tx, { serverId, newPublicJwk, revoke, retire, keep }),
+    (r) => ({ actor: ctx.actor, action: 'server-key-replace', targetKind: 'server', target: serverId, detail: { added: r.kid, revoked: revoke.length, retired: retire.length, kept: keep.length } }), // counts of the kids the operator NAMED, not of rows changed
   );
   return out.active.map((kid) => `active ${kid}`);
 }

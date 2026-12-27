@@ -210,8 +210,8 @@ describe('retireServerKey', () => {
 });
 
 describe('replaceServerKeys (the operator)', () => {
-  const replace = (over: Partial<{ newPublicJwk: unknown; revoke: string[]; retire: string[]; serverId: string }> = {}, db: PrismaClient = testDb) =>
-    inTx(db, (t) => replaceServerKeys(t, { serverId: 'eu', newPublicJwk: newPublicJwk(), revoke: [], retire: [], ...over } as never));
+  const replace = (over: Partial<{ newPublicJwk: unknown; revoke: string[]; retire: string[]; keep: string[]; serverId: string }> = {}, db: PrismaClient = testDb) =>
+    inTx(db, (t) => replaceServerKeys(t, { serverId: 'eu', newPublicJwk: newPublicJwk(), revoke: [], retire: [], keep: [], ...over } as never));
 
   /** K1 is the real key, the thief added T and retired K1. */
   async function stolen(): Promise<{ k1: string; t: string }> {
@@ -246,7 +246,7 @@ describe('replaceServerKeys (the operator)', () => {
     const t = await add(); // thief's first key, two active
     await inTx(testDb, (tx) => retireServerKey(tx, { serverId: 'eu', kid: k1, callerKid: t }));
     const t2 = await add(newPublicJwk(), 'eu', t); // thief's second key
-    const out = await replace({ revoke: [t, k1] });
+    const out = await replace({ revoke: [t, k1], keep: [t2] }); // the thief's second key is named only to keep it: without --keep the replace is refused
     expect(out.active.slice().sort()).toEqual([out.kid, t2].sort());
     expect((await activeKids()).sort()).toEqual([out.kid, t2].sort());
   });
@@ -261,7 +261,7 @@ describe('replaceServerKeys (the operator)', () => {
     await testDb.serverKey.create({ data: { kid: k3kid, serverId: 'eu', publicJwk: { kty: 'OKP', crv: 'Ed25519', x: k3.x }, state: 'retired', retiredAt: new Date() } });
     const before = await keys();
     expect(Object.keys(before).sort()).toEqual([k1, t, k3kid].sort());
-    expect(await codeOf(replace({ revoke: [k3kid] }))).toBe('key-limit');
+    expect(await codeOf(replace({ revoke: [k3kid], keep: [k1, t] }))).toBe('key-limit');
     expect(await keys()).toEqual(before);
     expect((await keys())[k3kid]!.state).toBe('retired');
     expect(await activeKids()).toEqual([k1, t].sort());
@@ -295,8 +295,8 @@ describe('replaceServerKeys (the operator)', () => {
 
   it('refuses a result of more than two active keys: key-limit', async () => {
     const k1 = await realServer();
-    await add();
-    expect(await codeOf(replace({ revoke: [], retire: [] }))).toBe('key-limit');
+    const k2 = await add();
+    expect(await codeOf(replace({ keep: [k1, k2] }))).toBe('key-limit');
     expect((await activeKids()).length).toBe(2);
     expect((await keys())[k1]!.state).toBe('active');
   });
@@ -306,7 +306,7 @@ describe('replaceServerKeys (the operator)', () => {
     expect(await codeOf(replace({ newPublicJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AAAA' } }))).toBe('key-invalid');
     expect(await codeOf(replace({ newPublicJwk: { ...newPublicJwk(), d: 'AAAA' } }))).toBe('key-invalid');
     const own = (await keys())[k1]!.publicJwk as { x: string };
-    expect(await codeOf(replace({ newPublicJwk: { kty: 'OKP', crv: 'Ed25519', x: own.x } }))).toBe('key-known');
+    expect(await codeOf(replace({ newPublicJwk: { kty: 'OKP', crv: 'Ed25519', x: own.x }, keep: [k1] }))).toBe('key-known');
   });
 
   it('a revoked server gets no key: server-revoked; an unknown one server-unknown', async () => {
@@ -323,10 +323,10 @@ describe('replaceServerKeys (the operator)', () => {
     try {
       for (let i = 0; i < 20; i++) {
         await resetDb();
-        await realServer('eu');
-        await realServer('us');
+        const euKey = await realServer('eu');
+        const usKey = await realServer('us');
         const jwk = newPublicJwk();
-        const results = await Promise.all([resultOf(replace({ newPublicJwk: jwk, serverId: 'eu' }, a)), resultOf(replace({ newPublicJwk: jwk, serverId: 'us' }, b))]);
+        const results = await Promise.all([resultOf(replace({ newPublicJwk: jwk, serverId: 'eu', keep: [euKey] }, a)), resultOf(replace({ newPublicJwk: jwk, serverId: 'us', keep: [usKey] }, b))]);
         expect(results.sort(), `round ${i}`).toEqual(['key-known', 'ok']);
       }
     } finally {
@@ -341,9 +341,9 @@ describe('replaceServerKeys (the operator)', () => {
     try {
       for (let i = 0; i < 20; i++) {
         await resetDb();
-        await realServer();
+        const k1 = await realServer();
         const rev = inTx(a, (t) => revokeServer(t, 'eu'));
-        const rep = resultOf(replace({}, b));
+        const rep = resultOf(replace({ keep: [k1] }, b));
         const [, replaced] = await Promise.all([rev, rep]);
         expect(['ok', 'server-revoked'], `round ${i}: the replace answered ${replaced}`).toContain(replaced);
         expect(await activeKids(), `round ${i}`).toEqual([]);
@@ -352,6 +352,64 @@ describe('replaceServerKeys (the operator)', () => {
       await a.$disconnect();
       await b.$disconnect();
     }
+  });
+
+  it('an active key the operator did not name is refused with key-unnamed, which carries its kid; nothing changes', async () => {
+    const k1 = await realServer();
+    const t = await add(); // the thief's key: active and not named
+    const before = await keys();
+    const err = await replace({ revoke: [k1] }).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(OperatorError);
+    expect((err as OperatorError).reason).toBe('key-unnamed');
+    expect((err as OperatorError).kids).toEqual([t]);
+    expect(await keys()).toEqual(before);
+  });
+
+  it('--keep names an active key to leave as it is: the result is the new key and the kept one', async () => {
+    const k1 = await realServer();
+    const t = await add();
+    const out = await replace({ revoke: [t], keep: [k1] });
+    expect(out.active.slice().sort()).toEqual([k1, out.kid].sort());
+    expect((await keys())[k1]!.state).toBe('active');
+  });
+
+  it('key-unnamed is checked before key-limit: two active keys and nothing named say key-unnamed, with both kids', async () => {
+    const k1 = await realServer();
+    const k2 = await add();
+    const err = await replace({}).then(() => null, (e: unknown) => e);
+    expect((err as OperatorError).reason).toBe('key-unnamed');
+    expect([...(err as OperatorError).kids].sort()).toEqual([k1, k2].sort());
+  });
+
+  it('a kept key counts: two kept keys and a new one are three, refused with key-limit', async () => {
+    const k1 = await realServer();
+    const k2 = await add();
+    expect(await codeOf(replace({ keep: [k1, k2] }))).toBe('key-limit');
+    expect((await activeKids()).length).toBe(2);
+  });
+
+  it('--keep is checked like the other lists: another server key, an unknown one, a duplicate, one in two lists: key-unknown; not active: key-not-active', async () => {
+    const k1 = await realServer();
+    const k2 = await add();
+    await realServer('us');
+    const usKey = (await activeKids('us'))[0]!;
+    expect(await codeOf(replace({ keep: [usKey] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ keep: ['nope'] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ keep: [k1, k1], revoke: [k2] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ keep: [k1], revoke: [k1] }))).toBe('key-unknown');
+    expect(await codeOf(replace({ keep: [k1], retire: [k1] }))).toBe('key-unknown');
+    await testDb.serverKey.update({ where: { kid: k1 }, data: { state: 'retired', retiredAt: new Date() } });
+    expect(await codeOf(replace({ keep: [k1], revoke: [k2] }))).toBe('key-not-active');
+    expect((await keys('us'))[usKey]!.state).toBe('active');
+  });
+
+  it('a suspended server takes a replace and stays suspended (the way against a thief who keeps changing keys)', async () => {
+    const k1 = await realServer();
+    const t = await add();
+    await testDb.server.update({ where: { id: 'eu' }, data: { state: 'suspended' } });
+    const out = await replace({ revoke: [t], keep: [k1] });
+    expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).state).toBe('suspended');
+    expect(out.active.slice().sort()).toEqual([k1, out.kid].sort());
   });
 
   it('a retire signed with the stolen key at the same moment cannot remove the new key (20 rounds, both orders)', async () => {
