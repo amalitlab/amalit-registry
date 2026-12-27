@@ -493,6 +493,32 @@ describe('replaceServerKeys (the operator)', () => {
       expect(out.retired.length).toBe(1); // R2
     });
 
+    it('an active key created before the date is still unnamed: the date never keeps an active key, a thief\'s added key included', async () => {
+      const { k1, r1 } = await withRetired();
+      await testDb.serverKey.update({ where: { kid: k1 }, data: { createdAt: new Date('2025-12-01T00:00:00Z') } }); // created before the date
+      const err = await replace({ keepRetiredBefore: new Date('2026-12-26T00:00:00Z'), revoke: [r1] }).then(() => null, (e: unknown) => e);
+      expect((err as OperatorError).reason).toBe('key-unnamed');
+      expect((err as OperatorError).kids.map((k) => [k.kid, k.state])).toEqual([[k1, 'active']]);
+      expect((await keys())[r1]!.state).toBe('retired'); // nothing changed
+    });
+
+    it('the date is strict: a key retired exactly at it is not kept and must be named; one millisecond later it is kept', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const at = new Date('2026-01-01T00:00:00Z'); // R1's retired_at
+      const err = await replace({ keep: [k1, r2], keepRetiredBefore: at }).then(() => null, (e: unknown) => e);
+      expect((err as OperatorError).reason).toBe('key-unnamed');
+      expect((err as OperatorError).kids.map((k) => k.kid)).toEqual([r1]);
+      const out = await replace({ keep: [k1, r2], keepRetiredBefore: new Date(at.getTime() + 1) });
+      expect(out.retired.slice().sort()).toEqual([r1, r2].sort());
+    });
+
+    it('keptByDate counts only the keys the date kept: a key both named and retired before the date is not counted', async () => {
+      const { k1, r1, r2 } = await withRetired();
+      const out = await replace({ keep: [k1, r1], keepRetiredBefore: new Date('2026-12-26T00:00:00Z') }); // R1 named and before the date; R2 only by the date
+      expect(out.keptByDate).toBe(1);
+      expect(out.retired.slice().sort()).toEqual([r1, r2].sort());
+    });
+
     it('a date in the future is refused with date-invalid (it would keep every key)', async () => {
       await withRetired();
       expect(await codeOf(replace({ keepRetiredBefore: new Date(Date.now() + 86_400_000) }))).toBe('date-invalid');
