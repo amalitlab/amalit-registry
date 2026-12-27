@@ -16,6 +16,12 @@
     "db:migrate": "prisma migrate dev",
     "test": "vitest run",
     "test:watch": "vitest",
+    "admin:server-add": "tsx src/admin/server-add.ts",
+    "admin:server-approve": "tsx src/admin/server-approve.ts",
+    "admin:server-suspend": "tsx src/admin/server-suspend.ts",
+    "admin:server-unsuspend": "tsx src/admin/server-unsuspend.ts",
+    "admin:server-revoke": "tsx src/admin/server-revoke.ts",
+    "admin:server-set": "tsx src/admin/server-set.ts",
     "admin:events": "tsx src/admin/events.ts"
   },
   "dependencies": {

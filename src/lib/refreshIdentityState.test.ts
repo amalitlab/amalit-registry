@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb, testDb } from '../test/db.js';
-import { feed, newClient, seedBlock, seedIdentity, seedServer, seedSuspension, stateOf } from '../test/serverFixtures.js';
+import { feed, feedLockIsFree, holdIdentityRow, newClient, seedBlock, seedIdentity, seedServer, seedSuspension, stateOf, waitForLockWait } from '../test/serverFixtures.js';
 import { refreshIdentityState } from './refreshIdentityState.js';
 
 beforeEach(() => resetDb());
@@ -121,6 +121,26 @@ describe('refreshIdentityState', () => {
     expect(lastSeq).toBe(50);
     expect(changes.map((c) => c.seq)).toEqual(Array.from({ length: 50 }, (_v, i) => i + 1));
     expect(new Set((await testDb.identityChange.findMany()).map((c) => c.identityId)).size).toBe(50);
+  });
+
+  it('lock order: while it waits for the identity row it does not hold the feed lock (identity row first, then feed)', async () => {
+    const id = await seedIdentity(testDb);
+    await seedServer(testDb, 's');
+    await seedSuspension(testDb, id, 's');
+    const held = await holdIdentityRow(id);
+    const c = newClient();
+    try {
+      const pending = c.$transaction((t) => refreshIdentityState(t, id), { timeout: 30_000 });
+      await waitForLockWait(testDb);
+      const free = await feedLockIsFree();
+      held.release();
+      await held.done;
+      expect(await pending).toBe('suspended');
+      expect(free).toBe(true);
+    } finally {
+      held.release();
+      await c.$disconnect();
+    }
   });
 
   it('is the only writer of identities.state and identity_changes in src (outside tests)', () => {

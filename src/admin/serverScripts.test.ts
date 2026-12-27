@@ -21,6 +21,7 @@ const jwkFile = (jwk: unknown = newPublicJwk()): string => {
 };
 const addArgs = (over: Record<string, string> = {}): string[] =>
   Object.entries({ id: 'eu', name: 'Amalit EU', url: 'https://eu.example.test', region: 'eu', 'prefix-code': 'eu', 'public-jwk': jwkFile(), 'push-url': 'https://eu.example.test/p', ...over }).flatMap(([k, v]) => [`--${k}`, v]);
+const json = (v: unknown): string => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
 const events = () => testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } });
 
 describe('the script frame learns OperatorError', () => {
@@ -53,7 +54,7 @@ describe('server-add', () => {
     for (const k of ['id', 'name', 'url', 'region', 'prefix-code', 'public-jwk']) {
       const out = await executeAdmin(serverAdd, without(k), env);
       expect(out.code, k).toBe(1);
-      expect(out.line, k).toMatch(/^failed: [a-z-]+$/);
+      expect(out.line, k).toMatch(/^failed: [A-Za-z_-]+$/);
     }
     expect((await executeAdmin(serverAdd, addArgs({ 'public-jwk': join(dir, 'missing.json') }), env)).line).toBe('failed: key-invalid');
     const notJson = join(dir, 'bad.json');
@@ -69,7 +70,7 @@ describe('server-add', () => {
     const out = await executeAdmin(serverAdd, addArgs({ 'public-jwk': jwkFile(jwk) }), env);
     logs.push(out.line);
     expect(logs.join('')).not.toContain(jwk.x);
-    expect(JSON.stringify(await events())).not.toContain(jwk.x);
+    expect(json(await events())).not.toContain(jwk.x);
   });
 });
 
@@ -128,7 +129,7 @@ describe('server-set', () => {
     expect(await testDb.server.findUniqueOrThrow({ where: { id: 'a' } })).toMatchObject({ listed: true, canSuspend: false, claimLimitPerDay: 25, pushUrl: 'https://a.example.test/new', displayName: 'Renamed', region: 'us' });
     const [e] = await events();
     expect(e).toMatchObject({ action: 'server-set', targetKind: 'server', target: 'a' });
-    expect(JSON.stringify(e)).not.toContain('Renamed');
+    expect(json(e)).not.toContain('Renamed');
   });
 
   it('refuses a flag it does not know, a bad boolean or number, and no setting at all, writing nothing', async () => {

@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { calculateJwkThumbprint } from 'jose';
 import { resetDb, testDb } from '../test/db.js';
-import { addInput, feed, newClient, newPublicJwk, seedBlock, seedIdentity, seedServer, seedSuspension, stateOf } from '../test/serverFixtures.js';
+import { addInput, feed, feedLockIsFree, holdIdentityRow, newClient, newPublicJwk, seedBlock, seedIdentity, seedServer, seedSuspension, stateOf, waitForLockWait } from '../test/serverFixtures.js';
 import { OperatorError } from './operatorError.js';
 import { addServer } from './addServer.js';
 import { approveServer } from './approveServer.js';
@@ -175,6 +175,7 @@ describe('suspendServer and liftServerSuspension: a reversible pause that change
       await seedServer(testDb, `s-${state}`, state, { prefix: state.slice(0, 3) + 'y' });
       expect(await reasonOf(testDb.$transaction((t) => suspendServer(t, `s-${state}`))), state).toBe('server-not-joined');
     }
+    await seedServer(testDb, 's-joined', 'joined', { prefix: 'jjj' });
     for (const state of ['pending', 'joined', 'revoked'] as const) {
       expect(await reasonOf(testDb.$transaction((t) => liftServerSuspension(t, `s-${state}`))), state).toBe('server-not-suspended');
     }
@@ -250,6 +251,33 @@ describe('revokeServer', () => {
     expect((await testDb.server.findUniqueOrThrow({ where: { id: 'a' } })).state).toBe('joined');
     expect(await stateOf(id)).toBe('suspended');
     expect({ feed: await feed(), keys: await testDb.serverKey.findMany(), susp: await testDb.identitySuspension.findMany() }).toEqual(before);
+  });
+
+  it('lock order: a revoke that waits for an identity row has taken no feed lock yet (it locks every affected row first, in id order)', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const id = await seedIdentity(testDb);
+      await seedSuspension(testDb, id, 'a');
+      await testDb.$transaction((t) => refreshIdentityState(t, id));
+      ids.push(id);
+    }
+    ids.sort();
+    const held = await holdIdentityRow(ids[ids.length - 1]!); // the LAST id: a revoke that refreshes in order has changed the others by then
+    const c = newClient();
+    try {
+      const revoke = c.$transaction((t) => revokeServer(t, 'a'), { timeout: 30_000 });
+      await waitForLockWait(testDb);
+      const free = await feedLockIsFree();
+      held.release();
+      await held.done;
+      await revoke;
+      expect(free).toBe(true);
+      for (const id of ids) expect(await stateOf(id)).toBe('active');
+    } finally {
+      held.release();
+      await c.$disconnect();
+    }
   });
 
   it('a revoke over several ids, in parallel with another server\'s suspension of one of them, neither deadlocks nor leaves a gap', async () => {

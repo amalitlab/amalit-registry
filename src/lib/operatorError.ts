@@ -1,0 +1,32 @@
+/**
+ * A refusal of an operator operation. It carries one fixed REASON word, which a script prints as `failed: <reason>`; it
+ * carries nothing else (U5: no value in an error). The words are a choice of R3a (amalit-registry#5), not of the plan.
+ */
+export const OPERATOR_REASONS = [
+  'server-exists',
+  'prefix-taken',
+  'prefix-invalid',
+  'key-invalid',
+  'key-known',
+  'url-invalid',
+  'id-invalid',
+  'server-unknown',
+  'server-not-pending',
+  'push-url-missing',
+  'server-not-joined',
+  'server-not-suspended',
+  'server-not-revocable',
+  'setting-unknown',
+  'setting-invalid',
+  'nothing-to-set',
+  'confirm-mismatch',
+] as const;
+
+export type OperatorReason = (typeof OPERATOR_REASONS)[number];
+
+export class OperatorError extends Error {
+  constructor(readonly reason: OperatorReason) {
+    super(reason);
+    this.name = 'OperatorError';
+  }
+}

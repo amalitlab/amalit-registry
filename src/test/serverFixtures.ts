@@ -84,3 +84,38 @@ export const feed = async () => ({
   lastSeq: Number((await testDb.feedState.findUniqueOrThrow({ where: { id: 1 } })).lastSeq),
   changes: (await testDb.identityChange.findMany({ orderBy: { seq: 'asc' } })).map((c) => ({ seq: Number(c.seq), change: c.change })),
 });
+
+/** Waits until some backend of this database waits for a lock (a transaction is blocked behind another). */
+export async function waitForLockWait(db: PrismaClient, timeoutMs = 10_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const [{ n }] = await db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (n > 0n) return;
+    if (Date.now() > end) throw new Error('no backend is waiting for a lock');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/** True when the feed_state row's lock is free right now (a NOWAIT probe on its own connection). */
+export async function feedLockIsFree(): Promise<boolean> {
+  const probe = newClient();
+  try {
+    return await probe.$transaction((t) => t.$queryRaw`SELECT last_seq FROM feed_state WHERE id = 1 FOR UPDATE NOWAIT`).then(() => true, () => false);
+  } finally {
+    await probe.$disconnect();
+  }
+}
+
+/** Holds the row lock of `identityId` in another connection until `release()`; resolves once the lock is held. */
+export async function holdIdentityRow(identityId: string): Promise<{ release: () => void; done: Promise<unknown> }> {
+  const c = newClient();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let held!: () => void;
+  const heldP = new Promise<void>((r) => { held = r; });
+  const done = c
+    .$transaction(async (t) => { await t.$queryRaw`SELECT id FROM identities WHERE id = ${identityId} FOR UPDATE`; held(); await gate; }, { timeout: 60_000 })
+    .finally(() => c.$disconnect());
+  await heldP;
+  return { release, done };
+}
