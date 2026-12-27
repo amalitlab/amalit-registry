@@ -20,7 +20,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 
 /**
  * The SHA-256 of `docs/PROMISE.md` as Holger approved it (draft v5, QAJI, published in amalit-registry#112).
- * This page changes only with Holger's approval (P-24). Update the hash in the same pull request that carries his approval.
+ * This page changes only with Holger's approval (QAJI). Update the hash in the same pull request that carries his approval.
  */
 const APPROVED_PROMISE_SHA256 = '0c39065c1832b378eebe318b87d3b5e0cec15d73e5ddbb1df251863fb5a838e2';
 
@@ -133,7 +133,6 @@ export const RULES: Rule[] = [
     rule: 'The key service sees digests only.',
     holders: [
       { file: 'src/lib/signer.test.ts', what: 'a KMS signs a digest and records every call' },
-      { file: 'src/lib/signCompact.test.ts', what: 'the compact signature over a digest' },
     ],
   },
   {

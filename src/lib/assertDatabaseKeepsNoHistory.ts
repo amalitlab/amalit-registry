@@ -20,6 +20,10 @@
  * | `commit-timestamps` | `track_commit_timestamp` is not `off` |
  * | `audit-extension` | `pgaudit`, `auto_explain` or `pg_stat_statements` is in `shared_preload_libraries` or `session_preload_libraries`, or installed |
  * | `replicated-tables` | a publication covers `handles` or `identities` (by name or `FOR ALL TABLES`), or a logical replication slot exists for this database |
+ *
+ * Left out on purpose: `log_min_error_statement` (default `error`) logs the text of a failing statement. The registry's statements are
+ * parameterised and its values are logged only through `log_parameter_max_length_on_error`, which `parameter-logging` requires to be `0`, so
+ * there is no value to log today; a statement built with an inlined literal would change that, and would be a review finding.
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { isDevelopmentEnvironment } from './devEnvironment.js';

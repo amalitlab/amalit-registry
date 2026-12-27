@@ -141,6 +141,16 @@ describe('readDatabaseSettings', () => {
 
   it('a read that fails leaves that part unread (null), never a guess', async () => {
     expect((await readDatabaseSettings(fakeDb(SAFE, 'extensions'))).extensions).toBeNull();
+  });
+
+  it('counts the logical slots of this database only: the query is scoped with current_database() (pinned by its text, as a second database cannot be made here)', async () => {
+    const seen: string[] = [];
+    const db = { $queryRaw: async (strings: TemplateStringsArray) => { seen.push(strings.join('?')); return [{ n: 0n }]; } } as unknown as Parameters<typeof readDatabaseSettings>[0];
+    await readDatabaseSettings(db);
+    const slots = seen.filter((q) => q.includes('pg_replication_slots'));
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatch(/slot_type = 'logical'/);
+    expect(slots[0]).toMatch(/database = current_database\(\)/);
     expect((await readDatabaseSettings(fakeDb(SAFE, 'publications'))).publications).toBeNull();
     expect((await readDatabaseSettings(fakeDb(SAFE, 'slots'))).logicalSlots).toBeNull();
     const none = await readDatabaseSettings(fakeDb(SAFE, 'settings'));

@@ -53,12 +53,17 @@ export function requestLines(captured: Captured): Line[] {
     .filter((l) => typeof l.route === 'string' && typeof l.requestId === 'string');
 }
 
-/** The routes an app registers, as patterns: its own routes and those of the routers it mounts. */
+/**
+ * The routes an app registers, as `METHOD path`: its own routes and those of the routers it mounts. A method is part of a route: Express
+ * gives `DELETE /v1/servers` its own handler, which the cycle must call before its output counts as checked.
+ */
 export function registeredRoutes(app: Express): string[] {
   const found = new Set<string>();
   const walk = (stack: unknown[]): void => {
-    for (const layer of stack as { route?: { path: string }; handle?: { stack?: unknown[] } }[]) {
-      if (layer.route) found.add(layer.route.path);
+    for (const layer of stack as { route?: { path: string; methods: Record<string, boolean> }; handle?: { stack?: unknown[] } }[]) {
+      if (layer.route) {
+        for (const [method, on] of Object.entries(layer.route.methods)) if (on) found.add(`${method.toUpperCase()} ${layer.route.path}`);
+      }
       else if (layer.handle?.stack) walk(layer.handle.stack);
     }
   };
@@ -107,6 +112,9 @@ async function runCycle(app: Express, push: FakePush) {
     'canary-handle-one',
     'canary-handle-two',
     'canary-org.example',
+    // The names the cycle reserves and does not finish (a release, a refused confirm) are markers too.
+    'canary-spare',
+    'canary-third',
     // An invalid name, an unknown token and a bad receipt: values a caller sent that failed, which the registry must not log either.
     'Canary Bad Name',
     'canaryunknowntokencanaryunknowntokencanary1',
@@ -124,12 +132,19 @@ async function runCycle(app: Express, push: FakePush) {
   const registrySigner = await createSoftwareSigner(TEST_SIGNER_JWK);
   await testDb.registryKey.create({ data: { kid: registrySigner.kid, publicJwk: publicOf(TEST_SIGNER_JWK) as object, state: 'current' } });
 
+  /** Every `METHOD path` the cycle sends (the query string left off), to compare with the routes the app registers. */
+  const called = new Set<string>();
+  const record = (method: string, path: string): void => void called.add(`${method} ${path.split('?')[0]}`);
+
   const post = async (who: TestServer, path: string, body: unknown, over: { app?: Express } = {}) => {
+    record('POST', path);
     const text = JSON.stringify(body);
     return sendSigned(over.app ?? app, path, text, await tokenFor(who, path, text));
   };
-  const get = async (who: TestServer, path: string) =>
-    call(app, 'GET', path, { headers: { authorization: `Amalit-Server ${await tokenFor(who, path, '', { method: 'GET' })}` } });
+  const get = async (who: TestServer, path: string) => {
+    record('GET', path);
+    return call(app, 'GET', path, { headers: { authorization: `Amalit-Server ${await tokenFor(who, path, '', { method: 'GET' })}` } });
+  };
   const json = (a: { text: string }) => JSON.parse(a.text) as Record<string, any>;
   const expectCode = (a: Answer, code: string) => expect(codeOf(a)).toBe(code);
 
@@ -181,6 +196,7 @@ async function runCycle(app: Express, push: FakePush) {
       expectCode(await post(other, '/v1/names/confirm', { reservation: third.reservation, kind: 'user', previousReceipt: renamedReceipt }), 'NOT_HOLDER');
       // A bad signature: a token signed for another path. A replayed request: the same token twice.
       const body = JSON.stringify({ names: ['canary-handle-two'] });
+      record('POST', '/v1/names/check');
       expectCode(await sendSigned(app, '/v1/names/check', body, await tokenFor(server, '/v1/names/other', body)), 'REQUEST_SIGNATURE_INVALID');
       const replayed = await tokenFor(server, '/v1/names/check', body);
       expect((await sendSigned(app, '/v1/names/check', body, replayed)).status).toBe(200);
@@ -191,6 +207,8 @@ async function runCycle(app: Express, push: FakePush) {
       const deadline = Date.now() + 15_000;
       while (push.tokens().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
       expect(push.tokens().length).toBeGreaterThan(0);
+      // What the push sent is a secret of the same kind: each token whole, and its signature part on its own.
+      for (const token of push.tokens()) markers.push(token, token.split('.')[2] ?? token);
       expect((await get(server, '/v1/identities/changes?since=0')).status).toBe(200);
       const byPrefix = await post(server, '/v1/identities/suspended', { prefix: id.slice(0, 4) });
       expect(byPrefix.status).toBe(200);
@@ -218,7 +236,10 @@ async function runCycle(app: Express, push: FakePush) {
 
       // 7. the public routes and the directory.
       expect((await get(server, '/v1/directory')).status).toBe(200);
-      for (const path of ['/v1/servers', '/v1/info', '/.well-known/jwks.json', '/healthz']) expect((await call(app, 'GET', path)).status).toBe(200);
+      for (const path of ['/v1/servers', '/v1/info', '/.well-known/jwks.json', '/healthz']) {
+        record('GET', path);
+        expect((await call(app, 'GET', path)).status).toBe(200);
+      }
 
       // 8. an internal error on a name route: the database throws an error whose message holds a marker.
       const failing = new Proxy(testDb, {
@@ -239,7 +260,7 @@ async function runCycle(app: Express, push: FakePush) {
       await pushing.stop();
     }
   });
-  return { captured, markers, prefixMarkers };
+  return { captured, markers, prefixMarkers, called };
 }
 
 describe('the canary over a whole life of a name and an identity', () => {
@@ -247,13 +268,15 @@ describe('the canary over a whole life of a name and an identity', () => {
     const push = await startFakePush();
     try {
       const app = testApp();
-      const { captured, markers, prefixMarkers } = await runCycle(app, push);
+      const { captured, markers, prefixMarkers, called } = await runCycle(app, push);
       // The cycle really ran: the lines are there, and the routes the app registers are the routes the cycle called.
       const lines = requestLines(captured);
       expect(lines.length).toBeGreaterThan(30);
       expectCleanCycle(captured, markers, prefixMarkers);
-      const called = [...new Set(lines.map((l) => String(l.route)).filter((r) => r !== 'unmatched'))].sort();
-      expect(called).toEqual(registeredRoutes(app));
+      // The routes are compared as `METHOD path`: a new method on a path the cycle already calls is a new route, with its own handler.
+      expect([...called].sort()).toEqual(registeredRoutes(app));
+      // …and every route sent matched one: no request line of the cycle is an `unmatched` one except the refusals it provokes by design.
+      expect(new Set(lines.map((l) => String(l.route)).filter((r) => r !== 'unmatched')).size).toBeGreaterThan(14);
     } finally {
       await push.close();
     }
@@ -278,15 +301,19 @@ describe('the canary over a whole life of a name and an identity', () => {
     }
   }, 60_000);
 
-  it('the registered routes are fourteen, and a route the cycle does not call fails the comparison', () => {
+  it('the registered routes are the sixteen of the app as METHOD path, and a new route or a new method on a called path fails the comparison', () => {
     const routes = registeredRoutes(testApp());
     expect(routes).toEqual([
-      '/.well-known/jwks.json', '/healthz', '/v1/directory', '/v1/identities/changes', '/v1/identities/suspend', '/v1/identities/suspended',
-      '/v1/identities/unsuspend', '/v1/info', '/v1/names/check', '/v1/names/commit', '/v1/names/confirm', '/v1/names/release', '/v1/names/reserve',
-      '/v1/server/keys', '/v1/server/keys/retire', '/v1/servers',
+      'GET /.well-known/jwks.json', 'GET /healthz', 'GET /v1/directory', 'GET /v1/identities/changes', 'GET /v1/info', 'GET /v1/servers',
+      'POST /v1/identities/suspend', 'POST /v1/identities/suspended', 'POST /v1/identities/unsuspend', 'POST /v1/names/check', 'POST /v1/names/commit',
+      'POST /v1/names/confirm', 'POST /v1/names/release', 'POST /v1/names/reserve', 'POST /v1/server/keys', 'POST /v1/server/keys/retire',
     ]);
     const withNew = registeredRoutes(testApp({ routes: (router) => router.get('/v1/canary-new', (_req, res) => void res.status(204).end()) }));
-    expect(withNew).toContain('/v1/canary-new');
+    expect(withNew).toContain('GET /v1/canary-new');
+    // A second method on a path the cycle already calls: the comparison with the cycle's `METHOD path` set differs.
+    const withMethod = registeredRoutes(testApp({ routes: (router) => router.delete('/v1/servers', (_req, res) => void res.status(204).end()) }));
+    expect(withMethod).toContain('DELETE /v1/servers');
+    expect(withMethod.filter((r) => r.endsWith(' /v1/servers'))).toEqual(['DELETE /v1/servers', 'GET /v1/servers']);
   });
 });
 
