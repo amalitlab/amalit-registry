@@ -6,9 +6,12 @@
  *  - `POST /v1/names/check`   `{ names: [1..100] }`        → 200 `{ results }`, in the order asked.
  *  - `POST /v1/names/reserve` `{ name }`                   → 200 `{ reservation, expiresAt }`; `NAME_INVALID`, `NAME_TAKEN`, `CLAIM_LIMIT_REACHED`.
  *  - `POST /v1/names/release` `{ reservation }`            → 204, also for a token that matches no row.
- *  - `POST /v1/names/confirm` `{ reservation, kind }`      → 200 `{ id?, commitBy }`: the name is `pending`, the server learns the identity id
+ *  - `POST /v1/names/confirm` `{ reservation, kind, previousReceipt? }` → 200 `{ id?, commitBy }`: the name is `pending`, the server learns the identity id
  *                                                            (a `user` claim only); NO receipt. `RESERVATION_NOT_FOUND`; a repeat with the other kind is `BAD_REQUEST`.
- *  - `POST /v1/names/commit`  `{ reservation }`            → 200 `{ receipt }`: the name is `active`. `RESERVATION_NOT_FOUND`.
+ *                                                            With `previousReceipt` (R6, a rename by the holder) the id is the old one and the other refusals
+ *                                                            are `RECEIPT_INVALID`, `REISSUE_OPEN`, `RECEIPT_STALE`, `NOT_HOLDER`, and `BAD_REQUEST` (another kind or the same name).
+ *  - `POST /v1/names/commit`  `{ reservation }`            → 200 `{ receipt }`: the name is `active`, and a rename's old name `retired` with it.
+ *                                                            `RESERVATION_NOT_FOUND`; `RECEIPT_STALE` when the old name was retired first (the new name is freed).
  *
  * The daily claim limit counts at RESERVE (plan revision 10): a reservation counts when it is made, so holding many and confirming later cannot
  * pass it. A reservation that is released or lapses stays counted for the day: the registry keeps no server beside a reservation (U13), so
@@ -38,7 +41,10 @@ import { asyncRoute } from './respond.js';
 const checkBody = z.object({ names: z.array(z.string()).min(1).max(100) }).strict();
 const reserveBody = z.object({ name: z.string() }).strict();
 const releaseBody = z.object({ reservation: z.string().regex(RESERVATION_TOKEN) }).strict();
-const confirmBody = z.object({ reservation: z.string().regex(RESERVATION_TOKEN), kind: z.enum(['user', 'org']) }).strict();
+// previousReceipt (R6): a compact receipt is under 4096 characters; an empty one is a body of another shape, never a plain claim.
+const confirmBody = z
+  .object({ reservation: z.string().regex(RESERVATION_TOKEN), kind: z.enum(['user', 'org']), previousReceipt: z.string().min(1).max(4096).optional() })
+  .strict();
 const commitBody = releaseBody;
 
 /** The parsed body, or `BAD_REQUEST`: the issue's zod failure carries no value out, only this code. */
@@ -94,11 +100,11 @@ export function nameRoutes(deps: {
   }));
 
   router.post('/v1/names/confirm', deps.requireServer(), asyncRoute(async (req, res) => {
-    const { reservation, kind } = parse(confirmBody, req.body);
+    const { reservation, kind, previousReceipt } = parse(confirmBody, req.body);
     const server = res.locals.server as AuthenticatedServer;
     const answer = await confirmName(
       { db: deps.db, signer: await deps.signer, issuer: deps.config.publicUrl, pool: deps.identityPool, commitWindowSeconds: deps.config.commitWindowSeconds },
-      { reservation, kind, caller: { serverId: server.serverId, kid: server.kid } },
+      { reservation, kind, caller: { serverId: server.serverId, kid: server.kid }, ...(previousReceipt === undefined ? {} : { previousReceipt }) },
     );
     // The answer names an identity id: nothing may keep a copy of it.
     res.set('Cache-Control', 'no-store').json({ ...(answer.id === undefined ? {} : { id: answer.id }), commitBy: answer.commitBy.toISOString() });

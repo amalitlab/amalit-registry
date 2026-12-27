@@ -155,6 +155,18 @@ the same receipt, byte for byte, from any host. Neither call moves the window: a
 The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
 reservation that is released or lapses stays counted for the day, because the registry keeps no server beside a reservation.
 
+### Renaming a name (R6)
+
+A rename is a normal claim of the new name, and the confirm also carries `previousReceipt`, the receipt of the old name. Only the
+server that holds that receipt may rename, a user's handle or an organization's slug alike, and the new receipt keeps the old
+identity `id` (no new id is taken), the kind and the holder. The commit makes the new name `active` and the old name `retired` in
+one transaction; a retired name is never given out again. Of two renames from one receipt, one wins: the other's commit answers
+`RECEIPT_STALE` and its new name is freed. The refusals are `RECEIPT_INVALID` (a receipt the registry's keys do not verify, or
+another registry's), `REISSUE_OPEN` (its key is awaiting a reissue), `RECEIPT_STALE` (the old name is no longer `active`),
+`NOT_HOLDER`, and `BAD_REQUEST` (another kind, or the same name). A repeated confirm is answered from the seal before the previous
+receipt is looked at, so it answers the same `id` even after the commit has retired the old name. A rename counts as a claim toward
+the daily limit, at its reserve like any other. The old name travels to the commit only inside the seal, and is cleared with it.
+
 On the first boot the registry makes 1,024 padding ids (never handed out), under a lock the other hosts wait for; every host then
 mints its own batch of 256 ids before the port opens and keeps them, shuffled, in memory. A confirm takes an id from there and
 writes nothing to `identities`.

@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ClaimCounter } from '../lib/claimCounter.js';
 import { call } from '../test/http.js';
-import { testApp } from '../test/app.js';
+import { verifyReceipt } from '../../packages/registry-client/src/index.js';
+import { createSoftwareSigner } from '../lib/signer.js';
+import { publicOf } from '../test/keys.js';
+import { testApp, TEST_SIGNER_JWK } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { resetDb, testDb } from '../test/db.js';
 import { codeOf, sendSigned, seedSigningServer, tokenFor, type TestServer } from '../test/signed.js';
@@ -306,5 +309,131 @@ describe('the wiring', () => {
     expect(names).toMatch(/router\.post\('\/v1\/names\/reserve'/);
     expect(names).toMatch(/router\.post\('\/v1\/names\/release'/);
     expect(`${names}\n${app}`).not.toMatch(/\.use\(\s*['"]\/v1\/names/);
+  });
+});
+
+describe('a rename over the routes (R6)', () => {
+  beforeEach(async () => {
+    const signer = await createSoftwareSigner(TEST_SIGNER_JWK);
+    await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: publicOf(TEST_SIGNER_JWK) as object, state: 'current' } });
+  });
+  const limit = (id: string, n: number) => testDb.$executeRaw`UPDATE servers SET claim_limit_per_day = ${n} WHERE id = ${id}`;
+
+  /** An `active` name and its receipt, claimed over the routes. */
+  async function claim(app: ReturnType<typeof testApp>, server: TestServer, name: string): Promise<{ receipt: string; id: string }> {
+    const reservation = json(await post(app, server, '/v1/names/reserve', { name })).reservation as string;
+    const id = json(await post(app, server, '/v1/names/confirm', { reservation, kind: 'user' })).id as string;
+    return { id, receipt: json(await post(app, server, '/v1/names/commit', { reservation })).receipt as string };
+  }
+
+  it('the whole rename: confirm with previousReceipt answers the old id, commit answers a receipt for the new name, the old name is retired', async () => {
+    const server = await seedSigningServer('eu');
+    const app = testApp();
+    const old = await claim(app, server, 'old-name');
+    const reservation = json(await post(app, server, '/v1/names/reserve', { name: 'new-name' })).reservation as string;
+    const confirmed = await post(app, server, '/v1/names/confirm', { reservation, kind: 'user', previousReceipt: old.receipt });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.headers.get('cache-control')).toBe('no-store');
+    expect(json(confirmed).id).toBe(old.id);
+    const committed = await post(app, server, '/v1/names/commit', { reservation });
+    expect(committed.status).toBe(200);
+    const signer = await createSoftwareSigner(TEST_SIGNER_JWK);
+    const claims = await verifyReceipt(json(committed).receipt, [{ kid: signer.kid, publicJwk: signer.publicJwk as never, state: 'current' }], { issuer: 'http://registry.test' });
+    expect(claims).toMatchObject({ name: 'new-name', kind: 'user', sub: old.id, holder: { server: 'eu', kid: server.kid } });
+    expect(json(await post(app, server, '/v1/names/check', { names: ['old-name', 'new-name'] })).results).toEqual([
+      { name: 'old-name', state: 'taken' },
+      { name: 'new-name', state: 'active' },
+    ]);
+  });
+
+  it('a rename counts as a claim toward the daily limit: its reserve is counted, its confirm and commit add nothing (gate item 4)', async () => {
+    const server = await seedSigningServer('eu');
+    await limit('eu', 2);
+    const counter = new ClaimCounter();
+    const app = testApp({ claimCounter: counter });
+    const old = await claim(app, server, 'old-name');
+    expect(counter.total('eu')).toBe(1);
+    const reservation = json(await post(app, server, '/v1/names/reserve', { name: 'new-name' })).reservation as string;
+    expect(counter.total('eu')).toBe(2);
+    await post(app, server, '/v1/names/confirm', { reservation, kind: 'user', previousReceipt: old.receipt });
+    await post(app, server, '/v1/names/commit', { reservation });
+    expect(counter.total('eu')).toBe(2);
+    const over = await post(app, server, '/v1/names/reserve', { name: 'third-name' });
+    expect(over.status).toBe(429);
+    expect(codeOf(over)).toBe('CLAIM_LIMIT_REACHED');
+  });
+
+  it('the refusals answer their codes with the status of the table: 403 NOT_HOLDER, 409 RECEIPT_STALE, 400 RECEIPT_INVALID', async () => {
+    const eu = await seedSigningServer('eu');
+    const us = await seedSigningServer('us');
+    const app = testApp();
+    const old = await claim(app, eu, 'old-name');
+    const ask = async (server: TestServer, name: string, previousReceipt: string) => {
+      const reservation = json(await post(app, server, '/v1/names/reserve', { name })).reservation as string;
+      return { reservation, answer: await post(app, server, '/v1/names/confirm', { reservation, kind: 'user', previousReceipt }) };
+    };
+    const notHolder = (await ask(us, 'by-us', old.receipt)).answer;
+    expect([notHolder.status, codeOf(notHolder)]).toEqual([403, 'NOT_HOLDER']);
+    const invalid = (await ask(eu, 'by-nothing', 'not-a-receipt')).answer;
+    expect([invalid.status, codeOf(invalid)]).toEqual([400, 'RECEIPT_INVALID']);
+
+    // Two renames from one receipt: the first commit wins; the second's confirm is already stale, and a confirm made before it is stale at commit.
+    const first = await ask(eu, 'first-new', old.receipt);
+    const second = await ask(eu, 'second-new', old.receipt);
+    expect((await post(app, eu, '/v1/names/commit', { reservation: first.reservation })).status).toBe(200);
+    const lost = await post(app, eu, '/v1/names/commit', { reservation: second.reservation });
+    expect([lost.status, codeOf(lost)]).toEqual([409, 'RECEIPT_STALE']);
+    expect(await testDb.handle.count({ where: { name: 'second-new' } })).toBe(0); // freed
+    const stale = (await ask(eu, 'third-new', old.receipt)).answer;
+    expect([stale.status, codeOf(stale)]).toEqual([409, 'RECEIPT_STALE']);
+  });
+
+  it.each([
+    ['an empty previousReceipt', { previousReceipt: '' }],
+    ['a previousReceipt that is not a string', { previousReceipt: 1 }],
+    ['a previousReceipt over 4096 characters', { previousReceipt: 'a'.repeat(4097) }],
+  ])('%s is BAD_REQUEST, never a plain claim', async (_why, extra) => {
+    const server = await seedSigningServer('eu');
+    const app = testApp();
+    const reservation = json(await post(app, server, '/v1/names/reserve', { name: 'some-name' })).reservation as string;
+    expect(codeOf(await post(app, server, '/v1/names/confirm', { reservation, kind: 'user', ...extra }))).toBe('BAD_REQUEST');
+    expect((await testDb.$queryRaw<{ state: string }[]>`SELECT state::text AS state FROM handles WHERE name = 'some-name'`)[0]!.state).toBe('reserved');
+  });
+
+  it('the log lines of a rename hold neither name, the id, the receipt nor the server', async () => {
+    const server = await seedSigningServer('canary-server-94');
+    const app = testApp();
+    let oldReceipt = '';
+    let newReceipt = '';
+    let id = '';
+    const reservations: string[] = [];
+    const out = await captureOutput(async () => {
+      const old = await claim(app, server, 'canary-old-8812');
+      oldReceipt = old.receipt;
+      id = old.id;
+      const reservation = json(await post(app, server, '/v1/names/reserve', { name: 'canary-new-8813' })).reservation as string;
+      reservations.push(reservation);
+      await post(app, server, '/v1/names/confirm', { reservation, kind: 'user', previousReceipt: oldReceipt });
+      await post(app, server, '/v1/names/confirm', { reservation: 'C'.repeat(43), kind: 'user', previousReceipt: oldReceipt }); // RESERVATION_NOT_FOUND
+      newReceipt = json(await post(app, server, '/v1/names/commit', { reservation })).receipt;
+      const again = json(await post(app, server, '/v1/names/reserve', { name: 'canary-again-8814' })).reservation as string;
+      await post(app, server, '/v1/names/confirm', { reservation: again, kind: 'user', previousReceipt: oldReceipt }); // RECEIPT_STALE
+      await post(app, server, '/v1/names/confirm', { reservation: again, kind: 'user', previousReceipt: 'garbage' }); // RECEIPT_INVALID
+    });
+    expect(newReceipt).not.toBe('');
+    expect(out.logs).toContain('/v1/names/confirm');
+    expectNoMarkers(out, [
+      'canary-old-8812',
+      'canary-new-8813',
+      'canary-again-8814',
+      'canary-server-94',
+      id,
+      oldReceipt,
+      oldReceipt.split('.')[1]!,
+      newReceipt,
+      newReceipt.split('.')[1]!,
+      ...reservations,
+      ...reservations.map((r) => Buffer.from(r, 'base64url').toString('hex')),
+    ]);
   });
 });

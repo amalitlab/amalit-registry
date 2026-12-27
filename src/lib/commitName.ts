@@ -6,16 +6,58 @@
  * The seal is OPENED FIRST, then the row is updated: a name whose seal does not open must not become final with no receipt for
  * anybody (it could never be renamed). A `pending` row with a damaged seal answers `INTERNAL` and STAYS `pending`, so it is freed when
  * its window passes. The receipt is returned only when this call changed a row, or when the row was already `active` (a repeat).
+ *
+ * R6 (a rename): a seal that carries `retire` makes the commit ONE transaction at the default isolation level (read committed, never
+ * SERIALIZABLE: the loser of a race must answer `RECEIPT_STALE`, not a serialization error). First the new name goes `pending` to `active`,
+ * then the old name goes `active` to `retired` with its window columns cleared (a retired row is `name` and `state` only). If the second
+ * statement changes no row, the old name was retired already, by another rename that committed first: the transaction rolls back, the new
+ * name is freed in a statement of its own (or it would stay blocked until its window ended) and the answer is `RECEIPT_STALE`. Of two
+ * renames from one receipt, the row lock on the old name lets exactly one through. A repeat inside the window (the new row is already
+ * `active`) returns the same receipt and does not look at the old name again.
  */
 import { createHash } from 'node:crypto';
-import type { Prisma } from '../generated/prisma/index.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
 import { RESERVATION_TOKEN } from './releaseReservation.js';
 import { openSeal } from './seal.js';
 
 export interface CommitDeps {
-  db: Prisma.TransactionClient;
+  /** A rename needs `$transaction`, so it needs the client, not a transaction of the caller's. */
+  db: Prisma.TransactionClient | PrismaClient;
   commitWindowSeconds: number;
+}
+
+/** Thrown inside a rename's transaction to roll it back: the old name was no longer `active`. */
+class OldNameNotActive extends Error {}
+
+const activate = (db: Prisma.TransactionClient, hash: Buffer, windowSeconds: number) =>
+  db.$queryRaw<{ name: string }[]>`
+    UPDATE handles
+    SET state = 'active', reservation_expires_at = now() + make_interval(secs => ${windowSeconds}::double precision)
+    WHERE reservation_hash = ${hash} AND state = 'pending' AND reservation_expires_at > now()
+    RETURNING name`;
+
+/** The new name `active` and the old one `retired` together, or neither. `undefined`: the new name did not change (a repeat won, or its window passed). */
+async function activateAndRetire(deps: CommitDeps, hash: Buffer, retire: string): Promise<{ name: string }[] | undefined> {
+  if (!('$transaction' in deps.db)) throw new RegistryError('INTERNAL');
+  try {
+    return await deps.db.$transaction(async (tx) => {
+      const done = await activate(tx, hash, deps.commitWindowSeconds);
+      if (!done[0]) return undefined;
+      const retired = await tx.$queryRaw<{ name: string }[]>`
+        UPDATE handles
+        SET state = 'retired', reservation_hash = NULL, reservation_expires_at = NULL, confirm_seal = NULL
+        WHERE name = ${retire} AND state = 'active'
+        RETURNING name`;
+      if (!retired[0]) throw new OldNameNotActive();
+      return done;
+    });
+  } catch (err) {
+    if (!(err instanceof OldNameNotActive)) throw err;
+    // Rolled back: the new name is `pending` again. Free it now.
+    await deps.db.$executeRaw`DELETE FROM handles WHERE reservation_hash = ${hash} AND state = 'pending'`;
+    throw new RegistryError('RECEIPT_STALE');
+  }
 }
 
 interface Row {
@@ -38,16 +80,12 @@ export async function commitName(deps: CommitDeps, input: { reservation: string 
   // 1. The row, and its seal opened BEFORE anything is written.
   const row = (await readFinal(deps.db, hash, 'both'))[0];
   if (!row?.confirm_seal) throw new RegistryError('RESERVATION_NOT_FOUND');
-  const { receipt } = openSeal(token, row.name, row.confirm_seal);
+  const { receipt, retire } = openSeal(token, row.name, row.confirm_seal);
 
-  // 2. Pending: ONE conditional update. Active already: a repeat, nothing to write.
+  // 2. Pending: ONE conditional update (a rename: that and the retire of the old name, in one transaction). Active already: a repeat, nothing to write.
   if (row.state === 'pending') {
-    const done = await deps.db.$queryRaw<{ name: string }[]>`
-      UPDATE handles
-      SET state = 'active', reservation_expires_at = now() + make_interval(secs => ${deps.commitWindowSeconds}::double precision)
-      WHERE reservation_hash = ${hash} AND state = 'pending' AND reservation_expires_at > now()
-      RETURNING name`;
-    if (!done[0]) {
+    const done = retire === undefined ? await activate(deps.db, hash, deps.commitWindowSeconds) : await activateAndRetire(deps, hash, retire);
+    if (!done?.[0]) {
       // Not updated: another call committed it first (a repeat), or the window passed.
       const now = (await readFinal(deps.db, hash, 'active'))[0];
       if (!now) throw new RegistryError('RESERVATION_NOT_FOUND');
