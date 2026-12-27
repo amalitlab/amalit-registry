@@ -20,6 +20,7 @@ function stub(servers: Row[], registry: Array<{ kid: string; public_jwk: unknown
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const INHERITED = ['toString', 'constructor', '__proto__', 'hasOwnProperty'];
 /** Each call has a log of its own (#82 F4): no test depends on what another logged, or on the order of the tests. */
 const read = async (db: PrismaClient) => {
   const lines: string[] = [];
@@ -42,7 +43,8 @@ describe('readDirectory: states the registry does not know', () => {
   });
 
   // 'pending' is a real state the SQL leaves out; these are states no enum holds today.
-  it.each(['frozen', 'Joined', ''])('a server of state %j is left out, with its keys, and noted ONCE (not once per key)', async (state) => {
+  // `toString`, `constructor`, `__proto__` and `hasOwnProperty` are properties of every object: a guard written as `v in TABLE` takes them for states (#89).
+  it.each(['frozen', 'Joined', '', ...INHERITED])('a server of state %j is left out, with its keys, and noted ONCE (not once per key)', async (state) => {
     const id = 'bad-server';
     const { d, lines, keys, logs } = await read(stub([row({ server_id: id, server_state: state, kid: 'bk1' }), row({ server_id: id, server_state: state, kid: 'bk2' }), row({ server_id: id, server_state: state, kid: 'bk3' }), row({ server_id: 'b', kid: 'kb' })], []));
     expect(d.servers.map((s) => s.id)).toEqual(['b']);
@@ -65,15 +67,15 @@ describe('readDirectory: states the registry does not know', () => {
     expect(keys).toEqual([]);
   });
 
-  it('a server key of unknown state is left out and noted; the server and its other keys stay', async () => {
-    const { d, lines, logs } = await read(stub([row({ kid: 'k1' }), row({ kid: 'k2', key_state: 'paused' })], []));
+  it.each(['paused', ...INHERITED])('a server key of state %j is left out and noted; the server and its other keys stay', async (state) => {
+    const { d, lines, logs } = await read(stub([row({ kid: 'k1' }), row({ kid: 'k2', key_state: state })], []));
     expect(d.servers[0]!.keys.map((k) => k.kid)).toEqual(['k1']);
     expect(lines).toBe(1);
     expect(logs).not.toContain('k2');
   });
 
-  it('a registry key of unknown state is left out and noted', async () => {
-    const { d, lines, logs } = await read(stub([], [{ kid: 'r1', public_jwk: rk, state: 'current' }, { kid: 'r2', public_jwk: rk, state: 'exposed' }]));
+  it.each(['exposed', ...INHERITED])('a registry key of state %j is left out and noted', async (state) => {
+    const { d, lines, logs } = await read(stub([], [{ kid: 'r1', public_jwk: rk, state: 'current' }, { kid: 'r2', public_jwk: rk, state }]));
     expect(d.registryKeys.map((k) => k.kid)).toEqual(['r1']);
     expect(lines).toBe(1);
     expect(logs).not.toContain('r2');
