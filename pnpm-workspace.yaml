@@ -1,0 +1,11 @@
+packages:
+  - 'packages/*'
+
+# pnpm 11 no longer reads `pnpm.onlyBuiltDependencies` from package.json: these packages may run their install and build
+# scripts (Prisma's engines and client, esbuild for tsx). The Dockerfile copies this file before `pnpm install`;
+# without it the image build stops with ERR_PNPM_IGNORED_BUILDS (CI only warns, because it sets CI=true).
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  esbuild: true
+  prisma: true

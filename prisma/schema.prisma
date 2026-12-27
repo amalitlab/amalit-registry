@@ -1,0 +1,21 @@
+// The registry's schema. Tests and deployments apply prisma/migrations with `prisma migrate deploy`, never `db push`:
+// from R1 on, the database's own checks live in hand-written migration SQL that `db push` would skip.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A signed request's `jti`, kept until it expires so that a replay is refused (plan A2). R0 creates it only so that
+/// Prisma has a model; R4 writes it.
+model RequestId {
+  jti       String   @id
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+
+  @@map("request_ids")
+}
