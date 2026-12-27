@@ -21,6 +21,14 @@ describe('releaseReservation', () => {
     expect(await testDb.handle.count({ where: { name: 'juno' } })).toBe(0);
   });
 
+  it('an expired reservation the sweep has not yet deleted is released by its own token', async () => {
+    const { reservation } = await reserveName(testDb, 'juno', 3600);
+    await testDb.$executeRaw`UPDATE handles SET reservation_expires_at = now() - interval '1 minute' WHERE name = 'juno'`;
+    expect(await testDb.handle.count({ where: { name: 'juno' } })).toBe(1);
+    await releaseReservation(testDb, reservation);
+    expect(await testDb.handle.count({ where: { name: 'juno' } })).toBe(0);
+  });
+
   it('an unknown token changes nothing and says nothing', async () => {
     await reserveName(testDb, 'juno', 3600);
     const before = await testDb.handle.findMany({ orderBy: { name: 'asc' } });

@@ -153,7 +153,7 @@ describe('POST /v1/names/reserve', () => {
     expect(counter.total('eu')).toBe(0);
   });
 
-  it('the 121st reserve in a minute answers RATE_LIMITED (the limit set low)', async () => {
+  it('a reserve over the per-minute limit answers RATE_LIMITED (the limit set to 3)', async () => {
     const server = await seedSigningServer('eu');
     const app = testApp({ env: { LIMIT_RESERVE_PER_MINUTE: '3' } });
     for (const name of ['r1', 'r2', 'r3']) expect((await post(app, server, '/v1/names/reserve', { name })).status).toBe(200);
@@ -291,6 +291,10 @@ describe('what the routes take and log', () => {
   });
 });
 
+// These two read source on purpose: the first needs `index.ts` to run (it listens and starts the jobs), the second guards a
+// mounting mistake that the behaviour tests above do not name. `claimCounter` is already a required type of `buildApp`, so
+// tsc catches a missing counter; the first test pins what tsc cannot, that there is exactly one counter, shared by the
+// limits and the flush.
 describe('the wiring', () => {
   it('index.ts passes the claim counter it makes to buildApp', () => {
     const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
