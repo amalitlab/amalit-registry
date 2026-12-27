@@ -34,6 +34,8 @@ export async function addChanges(n: number, db: PrismaClient = testDb): Promise<
   const from = Number(last_seq) + 1;
   await db.$executeRaw`INSERT INTO identity_changes (seq, identity_id, change) SELECT g, ${id}, CASE WHEN g % 2 = 1 THEN 'suspended'::identity_change_kind ELSE 'lifted'::identity_change_kind END FROM generate_series(${from}::int, ${from + n - 1}::int) g`;
   await db.$executeRaw`UPDATE feed_state SET last_seq = ${from + n - 1}::bigint WHERE id = 1`;
+  // What the real writer sends at commit (`refreshIdentityState`): the wake of the push holder.
+  await db.$executeRaw`SELECT pg_notify('amalit_changes', '')`;
   return from + n - 1;
 }
 

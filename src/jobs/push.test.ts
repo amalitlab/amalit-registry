@@ -37,19 +37,25 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promis
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_v, i) => a + i);
 
 interface Opts { counting?: CountingSigner; intervalMs?: number; maxInFlight?: number; postTimeoutMs?: number; baseMs?: number; capMs?: number; post?: Post; own?: boolean }
-async function host(o: Opts = {}): Promise<{ handle: PushHandle; counting: CountingSigner; posts: () => number }> {
+async function host(o: Opts = {}): Promise<{ handle: PushHandle; counting: CountingSigner; posts: () => number; postsWithoutLock: () => number }> {
   const db = o.own ? newClient() : testDb;
   if (o.own) clients.push(db);
   const counting = o.counting ?? (await countingSigner());
   const tokens = await tokensWith(counting, db);
   let posts = 0;
-  const post: Post = o.post ?? ((url, t) => { posts++; return postChanges(url, t, { allowPrivate: true, timeoutMs: o.postTimeoutMs ?? 1000 }); });
-  const handle = startPush({
+  let withoutLock = 0;
+  const real: Post = o.post ?? ((url, t) => postChanges(url, t, { allowPrivate: true, timeoutMs: o.postTimeoutMs ?? 1000 }));
+  const post: Post = (url, t) => {
+    posts++;
+    if (!handle.holding()) withoutLock++;
+    return real(url, t);
+  };
+  const handle: PushHandle = startPush({
     db, tokens, databaseUrl: process.env.DATABASE_URL, intervalMs: o.intervalMs ?? 10_000, failFlagHours: 24, maxInFlight: o.maxInFlight ?? 32,
-    post: o.post ? ((url, t) => { posts++; return o.post!(url, t); }) : post, backoff: { baseMs: o.baseMs ?? 40, capMs: o.capMs ?? 160 },
+    post, backoff: { baseMs: o.baseMs ?? 40, capMs: o.capMs ?? 160 },
   });
   hosts.push(handle);
-  return { handle, counting, posts: () => posts };
+  return { handle, counting, posts: () => posts, postsWithoutLock: () => withoutLock };
 }
 
 describe('the push: what is sent, and to whom', () => {
@@ -281,8 +287,6 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     await addChanges(3);
     await until(() => b.handle.holding(), 3000);
     await until(() => Math.max(0, ...f.seqs()) === 5, 4000);
-    const calls = f.calls.map((c) => c.changes.length === 0 ? [] : f.seqs().slice(0, 0));
-    expect(calls).toBeDefined();
     const perCall: number[][] = [];
     let at = 0;
     for (const c of f.calls) { perCall.push(f.seqs().slice(at, at + c.changes.length)); at += c.changes.length; }
@@ -292,7 +296,7 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     expect(await ackedOf('a')).toBe(5);
   });
 
-  it('a lost lock session stops this host before its next post, and the other host takes over', async () => {
+  it('a lost lock session stops this host before its next post: no host ever posts without holding the lock, and every change still arrives', async () => {
     const f = await fake();
     await joined('a', f);
     const a = await host({ own: true, intervalMs: 80 });
@@ -304,13 +308,14 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
       SELECT pg_terminate_backend(pid) FROM pg_locks
       WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid() AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle')`;
     await until(() => !a.handle.holding(), 2000);
-    const aBefore = a.posts();
     await addChanges(2);
-    await until(() => b.handle.holding(), 3000);
+    // Whichever host gets the lock next (a tries again as b does), the changes arrive, once the lock is held again.
     await until(() => f.seqs().length >= 2, 4000);
-    expect(a.posts()).toBe(aBefore); // no post after the loss
-    expect(b.posts()).toBeGreaterThanOrEqual(1);
+    await until(() => a.handle.holding() !== b.handle.holding(), 2000); // exactly one holds
+    expect(a.postsWithoutLock()).toBe(0);
+    expect(b.postsWithoutLock()).toBe(0);
     expect(await ackedOf('a')).toBe(2);
+    expect(new Set(f.seqs())).toEqual(new Set([1, 2]));
   });
 
   it('stop ends the loops and releases the lock: a later host takes it', async () => {
