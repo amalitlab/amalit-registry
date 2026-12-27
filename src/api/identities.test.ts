@@ -1,6 +1,7 @@
 /** R8a (amalit-registry#13): the four identity routes: suspend, unsuspend, the feed and the prefix query. "Two hosts" are two app instances on one database. */
 import type { Express } from 'express';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { suspendedByPrefix } from '../lib/suspendedByPrefix.js';
 import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { resetDb, testDb } from '../test/db.js';
@@ -203,13 +204,63 @@ describe('POST /v1/identities/suspended (the prefix query)', () => {
     }
   });
 
-  it('the index identities_blocked_idx serves it', async () => {
-    await seedPrefixes();
-    const rows = await testDb.$transaction(async (tx) => {
-      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
-      return tx.$queryRaw<{ 'QUERY PLAN': string }[]>`EXPLAIN SELECT id FROM identities WHERE state <> 'active' AND id LIKE ${'ab'} || '%' ORDER BY id`;
+  describe('the index identities_blocked_idx bounds the prefix query (not only names it)', () => {
+    // Seqscans are off so a table this small still plans an index. The index is `text_pattern_ops`, so `id LIKE 'ab%'` becomes the range
+    // `id ~>=~ 'ab' AND id ~<~ 'ac'` as an `Index Cond`: that is the bound. A plan that only NAMES the index (an ordered scan of the
+    // whole partial index with the LIKE as a `Filter`, which `ORDER BY id` also allows) would read every blocked id for every query.
+    const BOUND = /Index Cond: \(\(id ~>=~ 'ab'::text\) AND \(id ~<~ 'ac'::text\)\)/;
+    const planOf = (run: (tx: Parameters<Parameters<typeof testDb.$transaction>[0]>[0]) => Promise<{ 'QUERY PLAN': string }[]>) =>
+      testDb.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+        return (await run(tx)).map((r) => r['QUERY PLAN']).join('\n');
+      });
+
+    it('a literal prefix: an Index Cond on id, on this index', async () => {
+      await seedPrefixes();
+      const plan = await planOf((tx) => tx.$queryRawUnsafe(`EXPLAIN SELECT id FROM identities WHERE state <> 'active' AND id LIKE 'ab' || '%' ORDER BY id`));
+      expect(plan).toContain('identities_blocked_idx');
+      expect(plan).toMatch(BOUND);
     });
-    expect(rows.map((r) => r['QUERY PLAN']).join('\n')).toContain('identities_blocked_idx');
+
+    it("the registry's own query (recorded from suspendedByPrefix, with its bound parameter): an Index Cond on id, on this index", async () => {
+      await seedPrefixes();
+      const plan = await planOf(async (tx) => {
+        // The function's own tagged template, captured as it is called: its text and its values, so a change to the query is the one tested.
+        let sql = '';
+        let values: unknown[] = [];
+        const recorder = {
+          $queryRaw: (strings: TemplateStringsArray, ...vals: unknown[]) => {
+            const text = strings.reduce((acc, part, i) => acc + part + (i < vals.length ? '$' + String(i + 1) : ''), '');
+            if (text.includes('FROM identities')) {
+              sql = text;
+              values = vals;
+            }
+            return tx.$queryRaw(strings, ...vals);
+          },
+        };
+        await suspendedByPrefix(recorder as never, 'ab');
+        expect(sql).not.toBe('');
+        return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>('EXPLAIN ' + sql, ...values);
+      });
+      expect(plan).toContain('identities_blocked_idx');
+      expect(plan).toMatch(BOUND);
+    });
+
+    it('a prepared statement, as its first executions are planned (custom plan): an Index Cond on id', async () => {
+      await seedPrefixes();
+      const plan = await planOf(async (tx) => {
+        await tx.$executeRawUnsafe(`PREPARE prefix_q(text) AS SELECT id FROM identities WHERE state <> 'active' AND id LIKE $1 || '%' ORDER BY id`);
+        return tx.$queryRawUnsafe(`EXPLAIN EXECUTE prefix_q('ab')`);
+      });
+      expect(plan).toContain('identities_blocked_idx');
+      expect(plan).toMatch(BOUND);
+    });
+
+    it('the check can fail: a query that does not bound the prefix has no such Index Cond', async () => {
+      await seedPrefixes();
+      const plan = await planOf((tx) => tx.$queryRawUnsafe(`EXPLAIN SELECT id FROM identities WHERE state <> 'active' AND id LIKE '%ab' ORDER BY id`));
+      expect(plan).not.toMatch(BOUND);
+    });
   });
 });
 
