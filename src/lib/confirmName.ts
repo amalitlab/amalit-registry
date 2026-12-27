@@ -11,8 +11,22 @@
  * answers the same id (the id this call took from its pool in the second case is left unused). The receipt's holder is the server of
  * the first confirm. A repeat with the other `kind` is `BAD_REQUEST`: it must not hand an identity id to an org claim, or none to a user
  * claim. A seal that does not open answers `INTERNAL` and changes nothing.
+ *
+ * R6 (a rename, D-2026-12-25-008): a claim may carry `previousReceipt`, the receipt of the name it replaces. A rename is a normal claim of
+ * the new name, with these differences. The previous receipt is checked first, on a row that is still `reserved` and only then: a repeat
+ * (a lost answer, a second host) is answered from the seal before any check of the previous receipt, whatever it carries or lacks, so it
+ * answers the same id after the commit retired the old name or after a reissue opened. The checks run in this order, and the first to fail
+ * answers: the key (`REISSUE_OPEN` for a `reissue_only` key, `RECEIPT_INVALID` for anything `verifyReceipt` refuses, the registry's own
+ * address as the issuer); the kind (`BAD_REQUEST`); the same name (`BAD_REQUEST`, which needs no database and so comes before the next);
+ * the old name's row is `active` (`RECEIPT_STALE`, before the holder so a retired name answers the same to everyone); the caller is the
+ * holder (`NOT_HOLDER`: a chain of hops gives no right, and the route has no way to present one). No id is taken from the pool: the new
+ * receipt has the old id, kind and holder (the server of this request and the key that signed it). The old name travels to the commit
+ * inside the seal (`retire`), which is unreadable without the token and cleared with the seal. The check of the old name here is only an
+ * early answer; the guarantee is the commit's conditional update ({@link commitName}).
  */
 import { createHash } from 'node:crypto';
+import { verifyReceipt, type RegistryKeyView } from '@amalit/registry-client';
+import { decodeProtectedHeader } from 'jose';
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
 import { RESERVATION_TOKEN } from './releaseReservation.js';
@@ -33,6 +47,8 @@ export interface ConfirmInput {
   reservation: string;
   kind: 'user' | 'org';
   caller: { serverId: string; kid: string };
+  /** R6: the receipt of the name this claim replaces. Present (even empty) means a rename. Ignored by a repeat. */
+  previousReceipt?: string;
 }
 
 interface Row {
@@ -70,6 +86,34 @@ function repeatOf(row: Row, token: Buffer, kind: 'user' | 'org'): { id?: string;
   return claims.sub === undefined ? { commitBy: row.reservation_expires_at } : { id: claims.sub, commitBy: row.reservation_expires_at };
 }
 
+/**
+ * The checks of a rename's previous receipt, in the order of the header. Returns the old name and, for a user, the id the new receipt keeps.
+ * Nothing here is logged and every refusal is a bare code: which check refused a receipt is not said anywhere else.
+ */
+async function checkPreviousReceipt(deps: ConfirmDeps, input: ConfirmInput, previous: string, newName: string): Promise<{ name: string; sub?: string }> {
+  const keys: RegistryKeyView[] = (await deps.db.registryKey.findMany()).map((k) => ({ kid: k.kid, publicJwk: k.publicJwk as RegistryKeyView['publicJwk'], state: k.state }));
+  // The key named by the header decides REISSUE_OPEN; nothing else of the receipt is trusted before verifyReceipt has passed.
+  let kid: unknown;
+  try {
+    kid = decodeProtectedHeader(previous).kid;
+  } catch {
+    throw new RegistryError('RECEIPT_INVALID');
+  }
+  if (keys.some((k) => k.kid === kid && k.state === 'reissue_only')) throw new RegistryError('REISSUE_OPEN');
+  let claims: Awaited<ReturnType<typeof verifyReceipt>>;
+  try {
+    claims = await verifyReceipt(previous, keys, { issuer: deps.issuer });
+  } catch {
+    throw new RegistryError('RECEIPT_INVALID');
+  }
+  if (claims.kind !== input.kind) throw new RegistryError('BAD_REQUEST');
+  if (claims.name === newName) throw new RegistryError('BAD_REQUEST');
+  const old = await deps.db.$queryRaw<{ state: string }[]>`SELECT state::text AS state FROM handles WHERE name = ${claims.name}`;
+  if (old[0]?.state !== 'active') throw new RegistryError('RECEIPT_STALE');
+  if (input.caller.serverId !== claims.holder.server) throw new RegistryError('NOT_HOLDER');
+  return { name: claims.name, ...(claims.sub === undefined ? {} : { sub: claims.sub }) };
+}
+
 export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promise<{ id?: string; commitBy: Date }> {
   if (!RESERVATION_TOKEN.test(input.reservation)) throw new RegistryError('BAD_REQUEST');
   const token = Buffer.from(input.reservation, 'base64url');
@@ -80,15 +124,17 @@ export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promi
   if (row.confirm_seal) return repeatOf(row, token, input.kind);
   if (row.state !== 'reserved') throw new RegistryError('RESERVATION_NOT_FOUND');
 
-  // A first confirm: the id comes from memory, the receipt is signed and sealed, and ONE update makes the row `pending`.
-  const id = input.kind === 'user' ? await deps.pool.take() : undefined;
+  // A first confirm: the id comes from memory (a rename keeps the old id and takes none), the receipt is signed and sealed, and ONE update
+  // makes the row `pending`.
+  const previous = input.previousReceipt === undefined ? undefined : await checkPreviousReceipt(deps, input, input.previousReceipt, row.name);
+  const id = previous ? previous.sub : input.kind === 'user' ? await deps.pool.take() : undefined;
   const receipt = await signReceipt(deps.signer, deps.issuer, {
     name: row.name,
     kind: input.kind,
     ...(id === undefined ? {} : { sub: id }),
     holder: { server: input.caller.serverId, kid: input.caller.kid },
   });
-  const seal = sealReceipt(token, row.name, { receipt });
+  const seal = sealReceipt(token, row.name, previous ? { receipt, retire: previous.name } : { receipt });
   const updated = await deps.db.$queryRaw<{ reservation_expires_at: Date }[]>`
     UPDATE handles
     SET state = 'pending', confirm_seal = ${seal}, reservation_expires_at = now() + make_interval(secs => ${deps.commitWindowSeconds}::double precision)

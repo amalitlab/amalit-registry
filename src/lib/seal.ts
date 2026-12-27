@@ -18,7 +18,7 @@ import { RegistryError } from './errors.js';
 export interface SealPayload {
   /** The signed receipt, in its compact form. */
   receipt: string;
-  /** Used by R6 (a rename) only: the receipt of the name that is given up. */
+  /** Used by R6 (a rename) only: the NAME that is given up, retired in the same transaction as the commit. */
   retire?: string;
 }
 
