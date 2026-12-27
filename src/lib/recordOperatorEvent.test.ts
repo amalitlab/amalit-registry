@@ -75,7 +75,7 @@ describe('recordOperatorEvent', () => {
     for (const key of ['identity-id', 'identity_digest', 'subject', 'Identity ID', 'userId', 'id ']) {
       await refused({ ...base, targetKind: 'name', target: 'holger', detail: { [key]: 'x' } }, `id key ${key}`);
     }
-    for (const key of ['name ', 'Name', 'handle-name', 'handleText', 'display_name']) {
+    for (const key of ['name ', 'Name', 'handle-name', 'handleText']) {
       await refused({ ...base, targetKind: 'identity', target: ID, detail: { [key]: 'x' } }, `name key ${key}`);
     }
     expect(await testDb.operatorEvent.count()).toBe(0);

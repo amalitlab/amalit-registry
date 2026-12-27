@@ -4,14 +4,15 @@
  *
  *  1. any foreign key from or to `handles`;
  *  2. any foreign key path between `handles` and `identities`, direct or through one other table;
- *  3. any table with both a name column and an identity column (the lists are src/lib/handleIdentityKeys.ts;
- *     `identities.id` is an identity column; `servers.display_name` is not a name column).
+ *  3. any table with both a name column and an identity column, matched by pattern (src/lib/handleIdentityKeys.ts: normal form,
+ *     `name`/`handle`/`label` and `identity`/`digest`/`subject`/`userid`/`id`; `servers.display_name` and `servers.handle_prefix`
+ *     are not name columns).
  *
  * ALLOWED_NAME_AND_IDENTITY_TABLES is EMPTY in R1. Only R14a and R15 may add a table to it, each with a comment that cites
  * docs/PROMISE.md.
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
-import { IDENTITY_COLUMNS, NAME_COLUMNS } from '../lib/handleIdentityKeys.js';
+import { isIdentityKey, isNameKey } from '../lib/handleIdentityKeys.js';
 
 export const ALLOWED_NAME_AND_IDENTITY_TABLES: readonly string[] = [];
 
@@ -26,7 +27,9 @@ export async function findHandleIdentityLinks(db: PrismaClient): Promise<string[
   const fks = await db.$queryRaw<Fk[]>`
     SELECT c.conrelid::regclass::text AS "from", c.confrelid::regclass::text AS "to"
     FROM pg_constraint c
-    WHERE c.contype = 'f' AND c.connamespace = current_schema()::regnamespace`;
+    WHERE c.contype = 'f'
+      AND (c.connamespace = current_schema()::regnamespace
+        OR c.confrelid IN (to_regclass('handles'), to_regclass('identities')))`;
   const bare = (t: string): string => t.replace(/^"|"$/g, '').replace(/^[^.]*\./, '');
   const edges = fks.map((f) => ({ from: bare(f.from), to: bare(f.to) }));
 
@@ -50,8 +53,8 @@ export async function findHandleIdentityLinks(db: PrismaClient): Promise<string[
   for (const table of tables) {
     if (ALLOWED_NAME_AND_IDENTITY_TABLES.includes(table)) continue;
     const mine = cols.filter((c) => c.table === table).map((c) => c.column);
-    const name = mine.find((c) => NAME_COLUMNS.includes(c));
-    const identity = mine.find((c) => IDENTITY_COLUMNS.includes(c) || (table === 'identities' && c === 'id'));
+    const name = mine.find(isNameKey);
+    const identity = mine.find(isIdentityKey);
     if (name && identity) lines.push(`table ${table} has a name column (${name}) and an identity column (${identity})`);
   }
   return lines;
