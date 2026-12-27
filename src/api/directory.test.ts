@@ -64,10 +64,10 @@ describe('GET /v1/directory', () => {
   it("includes the registry's keys with their states, a revoked one too, and the public members only", async () => {
     const d = directory(await fetchDirectory());
     expect(d.registryKeys.map((k) => [k.kid, k.state])).toEqual([
-      ['rk-current', 'current'],
-      ['rk-reissue_only', 'reissue_only'],
-      ['rk-revoked', 'revoked'],
-      ['rk-verify_only', 'verify_only'],
+      [fixture.registryKids.current, 'current'],
+      [fixture.registryKids.reissue_only, 'reissue_only'],
+      [fixture.registryKids.revoked, 'revoked'],
+      [fixture.registryKids.verify_only, 'verify_only'],
     ]);
     for (const k of d.registryKeys) expect(Object.keys(k.publicJwk).sort()).toEqual(['crv', 'kty', 'x', 'y']);
   });
@@ -106,17 +106,17 @@ describe('GET /v1/directory', () => {
   });
 
   it('a damaged REGISTRY key row is left out and noted once, with no kid', async () => {
-    await testDb.registryKey.update({ where: { kid: 'rk-revoked' }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
+    await testDb.registryKey.update({ where: { kid: fixture.registryKids.revoked }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
     let a!: Answer;
     const captured = await captureOutput(async () => { a = await fetchDirectory(); });
-    expect(directory(a).registryKeys.map((k) => k.kid)).not.toContain('rk-revoked');
+    expect(directory(a).registryKeys.map((k) => k.kid)).not.toContain(fixture.registryKids.revoked!);
     expect(captured.logs.split('directory.row_unreadable').length - 1).toBe(1);
-    expect(captured.logs).not.toContain('rk-revoked');
+    expect(captured.logs).not.toContain(fixture.registryKids.revoked!);
   });
 
   // #69 item 1 (SECURITY F1): a registry key row that holds a private member `d` or an extra member is served as kty, crv, x, y only.
   it.each(['verify_only', 'revoked'] as const)('serves a %s registry key from kty, crv, x and y only, whatever else its row holds', async (state) => {
-    const kid = `rk-${state}`;
+    const kid = fixture.registryKids[state]!;
     const row = await testDb.registryKey.findUniqueOrThrow({ where: { kid } });
     const jwk = row.publicJwk as { kty: string; crv: string; x: string; y: string };
     await testDb.registryKey.update({ where: { kid }, data: { publicJwk: { ...jwk, d: 'REGISTRY-PRIVATE', extraMember: 'EXTRA-MEMBER-VALUE', kid: 'other' } } });
@@ -169,7 +169,7 @@ describe('GET /v1/directory', () => {
   it('a damaged row is logged again after a day, not before: the directory passes the host clock per call (#78, #59 delta)', async () => {
     // One damaged server key and one damaged registry key: the two call sites of the log in `readDirectory`.
     await testDb.serverKey.update({ where: { kid: fixture.keys.get('joined-l')![1]!.kid }, data: { publicJwk: { kty: 'RSA' } } });
-    await testDb.registryKey.update({ where: { kid: 'rk-revoked' }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
+    await testDb.registryKey.update({ where: { kid: fixture.registryKids.revoked }, data: { publicJwk: { kty: 'EC', crv: 'P-256', x: 'bad', y: 'bad' } } });
     const headers = async () => ({ authorization: `Amalit-Server ${await tokenFor(caller, PATH, '', { method: 'GET' })}` });
     const [h1, h2, h3] = [await headers(), await headers(), await headers()];
     const clock = vi.spyOn(Date, 'now');
@@ -212,7 +212,7 @@ describe('GET /v1/directory', () => {
     await addSigningKey('joined-l', 'active'); // retireServerKey wants another active key
     await change('a key is retired', () => testDb.$transaction((t) => retireServerKey(t, { serverId: 'joined-l', kid: active.kid })));
     await change('a server is suspended', () => testDb.$transaction((t) => suspendServer(t, 'joined-l')));
-    await change('a registry key is rotated', () => testDb.registryKey.update({ where: { kid: 'rk-current' }, data: { state: 'verify_only' } }));
+    await change('a registry key is rotated', () => testDb.registryKey.update({ where: { kid: fixture.registryKids.current }, data: { state: 'verify_only' } }));
     await change('a registry key is added', () => testDb.registryKey.create({ data: { kid: 'rk-new', publicJwk: publicOf(newP256Jwk()) as object, state: 'verify_only' } }));
   });
 
