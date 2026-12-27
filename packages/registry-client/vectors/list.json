@@ -502,6 +502,30 @@
     }
   },
   {
+    "name": "bad-8-digest-too-long",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-team-too-long",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
+    "name": "bad-8-apple-empty-team",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 8
+    }
+  },
+  {
     "name": "bad-8-apple-no-team",
     "kind": "link",
     "expect": {

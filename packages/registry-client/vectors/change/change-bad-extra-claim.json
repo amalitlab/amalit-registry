@@ -1,7 +1,7 @@
 {
   "name": "change-bad-extra-claim",
   "description": "A change with a claim it does not have.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQiLCJyZWFzb24iOiJ4In0.TvtOZuJa9jRE4oW6uTsBnYq2MmXI49e2_Db-DQ58oHIi0n4S-AAD7nE_hSZn-tiIn01iIeScmE14rFBRs_l3jA",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQiLCJyZWFzb24iOiJ4In0.PU7iWSjV54PtYu2aSb3ZLNXH_81qbPap9BF-YMgrLwpdXkYIKsX-vSxoNi7HWbBA2E3jrMQTlirDQr8T1-nnFw",
   "expect": {
     "code": "CHANGE_INVALID"
   },

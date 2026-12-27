@@ -14,7 +14,7 @@ import { CompactSign } from 'jose';
 import { bindDigest } from './bind.js';
 import { RegistryClientError } from './errors.js';
 import { buildHop } from './hop.js';
-import { BIND_METHODS, receiptClaimsSchema, type BindMethod } from './schemas.js';
+import { BIND_METHODS, MAX_TEAM, receiptClaimsSchema, type BindMethod } from './schemas.js';
 import { TYP } from './typ.js';
 import { MAX_LINK_TOKEN, readPayload } from './tokens.js';
 
@@ -58,7 +58,7 @@ export async function buildLink(input: BuildLinkInput): Promise<{ token: string;
   }
   if (input.earlierHops.length > MAX_HOPS - 1) throw invalid();
   const proof = input.proof;
-  if (!proof || !(BIND_METHODS as readonly string[]).includes(proof.m) || (proof.m === 'apple') !== (typeof proof.team === 'string' && proof.team !== '')) throw invalid();
+  if (!proof || !(BIND_METHODS as readonly string[]).includes(proof.m) || (proof.m === 'apple') !== (typeof proof.team === 'string' && proof.team !== '') || (proof.team !== undefined && (proof.team.length < 1 || proof.team.length > MAX_TEAM))) throw invalid();
   const now = input.now ?? new Date();
   const hop = await buildHop({ issuer: input.issuer, kid: input.kid, privateKey: input.privateKey, audience: input.audience, sub, receipt: input.receipt, now }).catch(() => {
     throw invalid();

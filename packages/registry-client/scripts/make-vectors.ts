@@ -211,6 +211,9 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-8-digest-too-short', 8, '`bind.d` is not 43 base64url characters.', await link({ rc, hops: oneHop, bind: { m: 'google', d: 'x'.repeat(42) } }));
   bad('bad-8-extra-member', 8, '`bind` has a member besides m, d and team.', await link({ rc, hops: oneHop, bind: { m: 'google', d: D, extra: 1 } }));
   bad('bad-8-team-on-google', 8, '`bind.team` on a method other than apple.', await link({ rc, hops: oneHop, bind: { m: 'google', d: D, team: 'TEAM123456' } }));
+  bad('bad-8-digest-too-long', 8, '`bind.d` is 44 base64url characters: exactly 43 only.', await link({ rc, hops: oneHop, bind: { m: 'google', d: 'x'.repeat(44) } }));
+  bad('bad-8-team-too-long', 8, '`bind.team` is 65 characters: at most 64.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D, team: 'T'.repeat(65) } }));
+  bad('bad-8-apple-empty-team', 8, '`apple` with an empty team.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D, team: '' } }));
   bad('bad-8-apple-no-team', 8, '`apple` without a team.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D } }));
   bad('bad-8-apple-other-team', 8, '`apple` with another developer team than this server accepts.', await link({ rc, hops: oneHop, bind: { m: 'apple', d: D, team: 'OTHERTEAM1' } }));
   bad('bad-8-apple-not-accepted', 8, '`apple`, but this server accepts no Apple team.', await buildGood(['a'], { m: 'apple', value: 'apple-sub-1', team: 'TEAM123456' }), { accepts: { google: true, github: true, email: true } });

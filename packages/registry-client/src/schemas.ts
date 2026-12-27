@@ -66,6 +66,9 @@ export const changeClaimsSchema = z.discriminatedUnion('change', [
   z.strictObject({ v: z.literal(1), iss: z.string().min(1), seq: seconds, change: z.literal('noop') }),
 ]);
 
+/** The longest an Apple developer team may be, in characters (the plan names no format). */
+export const MAX_TEAM = 64;
+
 /** The ways a person can prove they are the same person at the issuing server (plan A6). */
 export const BIND_METHODS = ['google', 'github', 'apple', 'email'] as const;
 export type BindMethod = (typeof BIND_METHODS)[number];
@@ -79,7 +82,7 @@ export const bindClaimSchema = z
   .strictObject({
     m: z.enum(BIND_METHODS),
     d: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    team: z.string().min(1).max(64).optional(),
+    team: z.string().min(1).max(MAX_TEAM).optional(),
   })
   .refine((b) => (b.m === 'apple') === (b.team !== undefined));
 

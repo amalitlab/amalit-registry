@@ -1,7 +1,7 @@
 {
   "name": "change-good-verify-only-key",
   "description": "A change under a `verify_only` registry key.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6InhfUmx4X3RhamF4MC1OVUR3UEEyc3ZrU08xOWJwZGlNa0ZraDl6X3FVcEkiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.4UtTPy0KNWvUQGs6iE9tTSnvQKmvg0n6OrcFgwcy8LQFKZq7rW0XAqJy0-r773urmqFOQz3q4ky1_Pu7elcQmg",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6InhfUmx4X3RhamF4MC1OVUR3UEEyc3ZrU08xOWJwZGlNa0ZraDl6X3FVcEkiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.Ru20zSNvWkWv1XyoON38v0vYwOrYa9FHkiYtZpTQVENQOhV2-SbucF5kuUQ8IxEExHLDYCkq5vw83Yx4XXmSQw",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

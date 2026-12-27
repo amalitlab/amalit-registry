@@ -1,7 +1,7 @@
 {
   "name": "change-bad-high-s",
   "description": "The same change with the other form of its signature (S replaced by n - S): one token, one spelling.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.66lEFXLP7WusIaKyyMlvb7vFUDQ9yRt4IfDk9uOw3gOgXXQtH7zw7eOWP2NYyHInkx_tzTDBpqS2MqSYHM5dcA",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.rP7gIkRluO6ARpZjJNbzEwR7ONXtrM-vgACuOD2B_K3Lumrr2r_I1OFd6PGky9ThO4LVBDMvK4z5aXGAGEu5oQ",
   "expect": {
     "code": "CHANGE_INVALID"
   },

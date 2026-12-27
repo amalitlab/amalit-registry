@@ -41,6 +41,12 @@ describe('buildLink', () => {
     }
   });
 
+  it('refuses an Apple team that is empty or over 64 characters, and takes one of 64', async () => {
+    await expect(link({ proof: { m: 'apple', value: 'a', team: '' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
+    await expect(link({ proof: { m: 'apple', value: 'a', team: 'T'.repeat(65) } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
+    await link({ proof: { m: 'apple', value: 'a', team: 'T'.repeat(64) } });
+  });
+
   it('refuses a proof it cannot build with LINK_INPUT_INVALID: an unknown method, an empty value', async () => {
     await expect(link({ proof: { m: 'twitter', value: 'x' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });
     await expect(link({ proof: { m: 'email', value: '  ' } })).rejects.toMatchObject({ code: 'LINK_INPUT_INVALID' });

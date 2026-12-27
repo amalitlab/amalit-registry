@@ -47,7 +47,8 @@ describe('bindClaimSchema', () => {
   const D = 'x'.repeat(43);
   it('one entry: m, a 43 character digest, and team for apple only', () => {
     for (const ok of [{ m: 'google', d: D }, { m: 'github', d: D }, { m: 'email', d: D }, { m: 'apple', d: D, team: 'TEAM123456' }]) expect(bindClaimSchema.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
-    for (const bad of [{ m: 'apple', d: D }, { m: 'google', d: D, team: 'T' }, { m: 'x', d: D }, { m: 'google', d: 'short' }, { m: 'google' }, { m: 'google', d: D, extra: 1 }, [{ m: 'google', d: D }], null, 'google'])
+    expect(bindClaimSchema.safeParse({ m: 'apple', d: D, team: 'T'.repeat(64) }).success, 'team of 64').toBe(true);
+    for (const bad of [{ m: 'apple', d: D, team: 'T'.repeat(65) }, { m: 'apple', d: D, team: '' }, { m: 'google', d: `${D}x` }, { m: 'apple', d: D }, { m: 'google', d: D, team: 'T' }, { m: 'x', d: D }, { m: 'google', d: 'short' }, { m: 'google' }, { m: 'google', d: D, extra: 1 }, [{ m: 'google', d: D }], null, 'google'])
       expect(bindClaimSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 });

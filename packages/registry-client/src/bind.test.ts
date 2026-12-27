@@ -24,8 +24,10 @@ describe('bindDigest', () => {
     expect(bindDigest({ jti: JTI, m: 'google', value: '2' })).not.toBe(base);
   });
 
-  it('the fields cannot run into one another: a newline in the value is not a method', () => {
+  it('the fields cannot run into one another: a newline in the value is not a method, and a jti has none', () => {
     expect(bindDigest({ jti: JTI, m: 'google', value: 'x\ngithub\ny' })).not.toBe(bindDigest({ jti: JTI, m: 'github', value: 'y' }));
+    // The collision a newline in the jti allowed: ('a\ngoogle', github, x) against ('a', google, 'github\nx').
+    expect(() => bindDigest({ jti: 'a\ngoogle', m: 'github', value: 'x' })).toThrow();
   });
 
   it('refuses an empty value, an unknown method and an empty jti with BIND_INPUT_INVALID, holding none of them', () => {
@@ -34,6 +36,9 @@ describe('bindDigest', () => {
       { jti: JTI, m: 'email', value: '   ' },
       { jti: JTI, m: 'twitter', value: 'secret-value-1' },
       { jti: '', m: 'google', value: 'secret-value-2' },
+      { jti: 'a\ngoogle', m: 'github', value: 'secret-value-3' },
+      { jti: 'A'.repeat(21), m: 'google', value: 'secret-value-4' },
+      { jti: 'A'.repeat(23), m: 'google', value: 'secret-value-5' },
     ]) {
       let err: unknown;
       try {
