@@ -51,7 +51,8 @@ describe('GET /v1/servers', () => {
     expect(servers(await get()).map((s) => s.id)).toEqual(['revoked-l', 'joined-l', 'pending-l', 'suspended-l']);
   });
 
-  it('is for simple cross-origin GETs: an OPTIONS preflight is not answered with a CORS header (the contract, #69)', async () => {
+  it('is for simple cross-origin GETs: the GET carries Access-Control-Allow-Origin: *, an OPTIONS preflight is not answered with a CORS header (the contract, #69)', async () => {
+    expect((await get()).headers.get('access-control-allow-origin')).toBe('*');
     const r = await call(testApp(), 'OPTIONS', '/v1/servers');
     expect(r.headers.get('access-control-allow-origin')).toBeNull();
     expect(r.headers.get('access-control-allow-methods')).toBeNull();
