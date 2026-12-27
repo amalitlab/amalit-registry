@@ -7,6 +7,7 @@ import { calculateJwkThumbprint } from 'jose';
 import { resetDb, testDb } from '../test/db.js';
 import { newPublicJwk, seedIdentity, seedServer, seedSuspension, stateOf } from '../test/serverFixtures.js';
 import { executeAdmin } from './runAdmin.js';
+import { serverSuspend, serverUnsuspend } from './serverScripts.js';
 import { serverKeyReplace, serverKeyRevoke, suspensionLift } from './serverKeyScripts.js';
 import { refreshIdentityState } from '../lib/refreshIdentityState.js';
 
@@ -37,7 +38,7 @@ describe('server-key-replace', () => {
     const jwk = newPublicJwk();
     const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(jwk), '--revoke', k1, '--retire', k2], env);
     const added = await kidOf(jwk);
-    expect(out).toEqual({ code: 0, line: 'ok', more: [`active ${added}`] });
+    expect(out).toEqual({ code: 0, line: 'ok', more: [`active ${added}`, `retired ${k2}`] });
     expect(await activeKids()).toEqual([added]);
     const [e, ...rest] = await events();
     expect(rest).toEqual([]);
@@ -51,7 +52,7 @@ describe('server-key-replace', () => {
     await testDb.serverKey.create({ data: { kid: thief2, serverId: 'eu', publicJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x' }, state: 'active' } });
     await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'active' } });
     // two active (k2, thief2): the replace must retire one to stay within two
-    const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', `${k1},${k2}`], env);
+    const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', `${k1},${k2}`, '--keep', thief2], env);
     expect(out.code).toBe(0);
     expect(out.more).toHaveLength(2);
     expect(out.more).toContain(`active ${thief2}`);
@@ -61,12 +62,59 @@ describe('server-key-replace', () => {
     const { k1, k2 } = await twoKeyServer();
     const before = await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', 'nope'], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
-    expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile()], env)).toEqual({ code: 1, line: 'failed: key-limit' });
+    const unnamed = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile()], env);
+    expect(unnamed).toMatchObject({ code: 1, line: 'failed: key-unnamed' });
+    expect(unnamed.more!.slice().sort()).toEqual([`active ${k1}`, `active ${k2}`].sort());
+    expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k2}`], env)).toEqual({ code: 1, line: 'failed: key-limit' });
+    expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', 'nope', '--revoke', `${k1},${k2}`], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', `${k1},,${k2}`], env)).toEqual({ code: 1, line: 'failed: key-unknown' });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', join(dir, 'missing.json')], env)).toEqual({ code: 1, line: 'failed: key-invalid' });
     expect(await executeAdmin(serverKeyReplace, ['--id', 'eu'], env)).toEqual({ code: 1, line: 'failed: BAD_REQUEST' });
     expect(await events()).toEqual([]);
     expect(await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } })).toEqual(before);
+  });
+
+  it('an unnamed active key is refused and its kid printed; --keep names it; the event counts the kept keys', async () => {
+    const { k1, k2 } = await twoKeyServer(); // k2 plays the thief's key, named for revoke; k1 is the real one
+    const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', k2], env);
+    expect(refused).toEqual({ code: 1, line: 'failed: key-unnamed', more: [`active ${k1}`] });
+    expect(await events()).toEqual([]);
+    const jwk = newPublicJwk();
+    const ok = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(jwk), '--revoke', k2, '--keep', k1], env);
+    const added = await kidOf(jwk);
+    expect(ok.line).toBe('ok');
+    expect(ok.more!.slice().sort()).toEqual([`active ${added}`, `active ${k1}`].sort());
+    expect((await events())[0]).toMatchObject({ detail: { added, revoked: 1, retired: 0, kept: 1 } });
+  });
+
+  it('a retired key left unnamed is refused with a retired line; naming it prints it as retired or revoked', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    await testDb.serverKey.update({ where: { kid: k2 }, data: { state: 'retired', retiredAt: new Date() } }); // the thief added k2 and retired it
+    const refused = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', k1], env);
+    expect(refused).toEqual({ code: 1, line: 'failed: key-unnamed', more: [`retired ${k2}`] });
+    expect(await events()).toEqual([]);
+    const kept = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', `${k1},${k2}`], env);
+    expect(kept.line).toBe('ok');
+    expect(kept.more).toContain(`retired ${k2}`);
+    expect(kept.more!.filter((l) => l.startsWith('active ')).length).toBe(2);
+  });
+
+  it('a --keep with no value is refused with BAD_REQUEST and nothing changes', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    const before = await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } });
+    expect(await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', k2, '--keep'], env)).toEqual({ code: 1, line: 'failed: BAD_REQUEST' });
+    expect(await testDb.serverKey.findMany({ orderBy: { kid: 'asc' } })).toEqual(before);
+    expect(k1).toBeTruthy();
+  });
+
+  it('the README way against a thief: suspend the server, replace (it stays suspended), unsuspend', async () => {
+    const { k1, k2 } = await twoKeyServer();
+    expect((await executeAdmin(serverSuspend, ['--id', 'eu'], env)).line).toBe('ok');
+    const out = await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--revoke', k2, '--keep', k1], env);
+    expect(out.line).toBe('ok');
+    expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).state).toBe('suspended');
+    expect((await executeAdmin(serverUnsuspend, ['--id', 'eu'], env)).line).toBe('ok');
+    expect((await testDb.server.findUniqueOrThrow({ where: { id: 'eu' } })).state).toBe('joined');
   });
 
   it('refuses a revoked server with server-revoked', async () => {
@@ -136,12 +184,12 @@ describe('suspension-lift', () => {
 
 describe('each of the three scripts writes exactly one event row', () => {
   it('in total, one per run', async () => {
-    const { k2 } = await twoKeyServer();
+    const { k1, k2 } = await twoKeyServer();
     const id = await seedIdentity(testDb);
     await seedSuspension(testDb, id, 'eu');
     await testDb.$transaction((t) => refreshIdentityState(t, id));
     await executeAdmin(serverKeyRevoke, ['--id', 'eu', '--kid', k2], env);
-    await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile()], env);
+    await executeAdmin(serverKeyReplace, ['--id', 'eu', '--public-jwk', jwkFile(), '--keep', k1], env);
     await executeAdmin(suspensionLift, ['--server', 'eu', '--id', id], env);
     expect((await events()).map((e) => e.action)).toEqual(['server-key-revoke', 'server-key-replace', 'suspension-lift']);
   });

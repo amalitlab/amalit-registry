@@ -79,6 +79,31 @@ any later one `verify_only` (published, signing nothing yet). `pnpm admin:regist
 each host with `KMS_KEY_ID` set to the new key: until then it signs with the old key, whose receipts still verify. Each
 script writes one `operator_events` row and needs `--actor` or `OPERATOR`.
 
+### A server's keys: a stolen key
+
+`pnpm admin:server-key-replace --id <server> --public-jwk <file> [--revoke <kid,kid>] [--retire <kid,kid>] [--keep <kid>]`
+adds the server's new key and, in one transaction, revokes or retires the keys named. **Every key that is not `revoked` must be
+named**, in `--revoke`, `--retire` or `--keep`: an `active` one and a `retired` one alike, since a retired key still verifies what
+it signed (`--keep` leaves a key as it is: an active key stays active, a retired key stays retired; a server holds two `active`
+keys at most, so one active `--keep` fits beside the new key). A replace that leaves one unnamed is refused with `failed:
+key-unnamed` and one line `active <kid>` or `retired <kid>` per unnamed key, so the operator sees what a thief added, and a key
+it added and then retired; nothing changes. After a success the script prints `ok`, one `active <kid>` line per key still active
+and one `retired <kid>` line per key left retired. A `--keep` with no value is refused (`failed: BAD_REQUEST`). A kid is a
+public thumbprint, never a key.
+`pnpm admin:server-key-revoke --id <server> --kid <kid>` revokes one key (never the last active one).
+
+A thief who still holds a working key can add and retire keys between two attempts, so each replace meets a new unnamed
+key. Stop that first:
+
+```sh
+pnpm admin:server-suspend --id <server>      # the server's calls are refused (once the server routes exist, R4)
+pnpm admin:server-key-replace --id <server> --public-jwk ./new.jwk.json --revoke <thief kids> --keep <real kid>
+                                             # a suspended server takes a replace and stays suspended
+pnpm admin:server-unsuspend --id <server>
+```
+
+`pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
+
 ### The reserved words
 
 `pnpm admin:name-reserve --word <w>` adds a word for good: the name then answers `NAME_TAKEN` to everyone. It refuses a name
