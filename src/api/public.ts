@@ -24,10 +24,10 @@ export const UNREADABLE_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const UNREADABLE_LOG_CAP = 1000;
 const noteUnreadable = createDamagedRowLog({ cap: UNREADABLE_LOG_CAP, intervalMs: UNREADABLE_LOG_INTERVAL_MS, emit: (line) => log.warn(line) });
 
-/** @param deps.now the clock of the damaged-row log, injected by tests so they cover the interval that is really wired; `Date.now` by default. */
-export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits; now?: () => number }): Router {
+/** @param deps.hostNow the host clock of the damaged-row log, injected by tests so they cover the interval that is really wired; `Date.now` by default. */
+export function publicRoutes(deps: { config: Config; db: PrismaClient; limits: RateLimits; hostNow?: () => number }): Router {
   const router = Router();
-  const now = deps.now ?? Date.now;
+  const now = deps.hostNow ?? Date.now;
   // Each route's first handler, so a refusal is logged with the route's pattern.
   const limited = deps.limits.public;
 

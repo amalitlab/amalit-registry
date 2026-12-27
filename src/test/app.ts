@@ -22,7 +22,7 @@ export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
 }
 
 export function testApp(
-  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; clock?: Clock; now?: () => number; routes?: (router: Router, signed: SignedRoutes) => void } = {},
+  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; clock?: Clock; hostNow?: () => number; routes?: (router: Router, signed: SignedRoutes) => void } = {},
 ): Express {
-  return buildApp({ config: testConfig(opts.env), db: opts.db ?? testDb, clock: opts.clock, now: opts.now }, opts.routes);
+  return buildApp({ config: testConfig(opts.env), db: opts.db ?? testDb, clock: opts.clock, hostNow: opts.hostNow }, opts.routes);
 }
