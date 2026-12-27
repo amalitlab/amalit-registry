@@ -1,0 +1,40 @@
+/**
+ * `setServer`: changes the settings of a server in ANY state. The type offers only `listed`, `canSuspend`, `claimLimitPerDay`,
+ * `pushUrl`, `displayName` and `region`; it can never change `handle_prefix`, `id`, `base_url` or `state`, and any other key (a
+ * script or a cast can send one) is refused with `setting-unknown`, before anything is written.
+ */
+import type { Prisma } from '../generated/prisma/index.js';
+import { OperatorError } from './operatorError.js';
+import { checkUrl, stateOfServer } from './serverInput.js';
+
+export interface ServerSettings {
+  listed?: boolean;
+  canSuspend?: boolean;
+  claimLimitPerDay?: number;
+  pushUrl?: string;
+  displayName?: string;
+  region?: string;
+}
+
+const KEYS = ['listed', 'canSuspend', 'claimLimitPerDay', 'pushUrl', 'displayName', 'region'] as const;
+
+export async function setServer(tx: Prisma.TransactionClient, id: string, changes: ServerSettings): Promise<void> {
+  const given = Object.keys(changes);
+  if (given.some((k) => !(KEYS as readonly string[]).includes(k))) throw new OperatorError('setting-unknown');
+  if (given.length === 0) throw new OperatorError('nothing-to-set');
+  const c = changes as Record<string, unknown>;
+  const bool = (v: unknown): boolean => { if (typeof v !== 'boolean') throw new OperatorError('setting-invalid'); return v; };
+  const text = (v: unknown): string => { if (typeof v !== 'string' || v.trim() === '') throw new OperatorError('setting-invalid'); return v; };
+  const data: Prisma.ServerUpdateInput = {};
+  if ('listed' in c) data.listed = bool(c.listed);
+  if ('canSuspend' in c) data.canSuspend = bool(c.canSuspend);
+  if ('claimLimitPerDay' in c) {
+    if (typeof c.claimLimitPerDay !== 'number' || !Number.isInteger(c.claimLimitPerDay) || c.claimLimitPerDay < 0) throw new OperatorError('setting-invalid');
+    data.claimLimitPerDay = c.claimLimitPerDay;
+  }
+  if ('pushUrl' in c) { const u = text(c.pushUrl); checkUrl(u); data.pushUrl = u; }
+  if ('displayName' in c) data.displayName = text(c.displayName);
+  if ('region' in c) data.region = text(c.region);
+  const changed = await tx.server.updateMany({ where: { id }, data });
+  if (changed.count !== 1) await stateOfServer(tx, id);
+}

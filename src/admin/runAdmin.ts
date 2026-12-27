@@ -2,11 +2,12 @@
  * The frame of every operator script (`pnpm admin:<name>`). It parses `--key value` and `--flag`, reads the actor from
  * `--actor` or the variable `OPERATOR` and refuses to run without one (the refusal opens no database and writes
  * nothing), runs `main` and prints `ok` or `failed: <CODE>`, and sets the exit code. A message is never printed: a
- * failure shows its code only (U5).
+ * failure shows its code, or an operator operation's reason word, only (U5).
  *
  * A script that records an event passes `ctx.actor` to recordOperatorEvent inside its own transaction.
  */
 import { RegistryError } from '../lib/errors.js';
+import { OperatorError } from '../lib/operatorError.js';
 import { getDb } from '../lib/db.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 
@@ -54,7 +55,7 @@ export async function executeAdmin(
     }
     return { code: 0, line: 'ok' };
   } catch (err) {
-    const code = err instanceof RegistryError ? err.code : 'INTERNAL';
+    const code = err instanceof OperatorError ? err.reason : err instanceof RegistryError ? err.code : 'INTERNAL';
     return { code: 1, line: `failed: ${code}` };
   }
 }

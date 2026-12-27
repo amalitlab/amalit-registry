@@ -1,0 +1,51 @@
+/**
+ * The ONE writer of `identities.state` and of `identity_changes` (a test fails if another source file writes either).
+ *
+ * Under the identity row's lock: `deleted` if the operator's block says so; else `suspended` if the operator blocks the id or
+ * any suspension of it is open; else `active`. When the id passes from `active` to blocked (suspended or deleted) or back to
+ * `active`, it takes `last_seq + 1` under the `feed_state` row's lock and writes one `identity_changes` row (`suspended` or
+ * `lifted`), in the same transaction. A move between `suspended` and `deleted` writes none.
+ *
+ * Lock order, everywhere: the identity row first, then the `feed_state` row. The feed lock is held to commit, so the numbers
+ * come out in commit order, and a rolled-back change leaves no gap. A caller that refreshes several ids locks them all first,
+ * in id order (revokeServer does).
+ *
+ * Contract for a writer of a suspension or a block row (R8a, amalit-registry#13): call `lockIdentities` for the id BEFORE inserting
+ * the row. The insert takes a key-share lock on the identity row (foreign key); a refresh that then asks for FOR UPDATE can
+ * deadlock against another writer doing the same (two servers suspending one id, 5 of 5 rounds in review). Likewise a lifter locks
+ * the identity first and only then updates the suspension row (revokeServer updates the rows first, then locks).
+ */
+import type { Prisma } from '../generated/prisma/index.js';
+import { RegistryError } from './errors.js';
+
+export type IdentityStateName = 'active' | 'suspended' | 'deleted';
+
+export async function lockIdentities(tx: Prisma.TransactionClient, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const sorted = [...new Set(ids)].sort();
+  await tx.$queryRaw`SELECT id FROM identities WHERE id = ANY(${sorted}::text[]) ORDER BY id FOR UPDATE`;
+}
+
+export async function refreshIdentityState(tx: Prisma.TransactionClient, identityId: string): Promise<IdentityStateName> {
+  const rows = await tx.$queryRaw<{ state: IdentityStateName }[]>`SELECT state::text AS state FROM identities WHERE id = ${identityId} FOR UPDATE`;
+  const current = rows[0]?.state;
+  if (current === undefined) throw new RegistryError('IDENTITY_UNKNOWN');
+
+  const [{ deleted, blocked, open }] = await tx.$queryRaw<{ deleted: boolean; blocked: boolean; open: boolean }[]>`
+    SELECT
+      EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId} AND kind = 'deleted') AS deleted,
+      EXISTS (SELECT 1 FROM operator_blocks WHERE identity_id = ${identityId}) AS blocked,
+      EXISTS (SELECT 1 FROM identity_suspensions WHERE identity_id = ${identityId} AND lifted_at IS NULL) AS open`;
+  const next: IdentityStateName = deleted ? 'deleted' : blocked || open ? 'suspended' : 'active';
+  if (next === current) return current;
+
+  if (current === 'active' || next === 'active') {
+    const [{ last_seq }] = await tx.$queryRaw<{ last_seq: bigint }[]>`SELECT last_seq FROM feed_state WHERE id = 1 FOR UPDATE`;
+    const seq = last_seq + 1n;
+    const change = next === 'active' ? 'lifted' : 'suspended';
+    await tx.$executeRaw`INSERT INTO identity_changes (seq, identity_id, change) VALUES (${seq}, ${identityId}, ${change}::identity_change_kind)`;
+    await tx.$executeRaw`UPDATE feed_state SET last_seq = ${seq} WHERE id = 1`;
+  }
+  await tx.$executeRaw`UPDATE identities SET state = ${next}::identity_state WHERE id = ${identityId}`;
+  return next;
+}
