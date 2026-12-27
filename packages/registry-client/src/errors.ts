@@ -2,6 +2,8 @@
 export interface RegistryClientErrorExtra {
   check?: number;
   unknownKid?: boolean;
+  /** `RATE_LIMITED` and `CLAIM_LIMIT_REACHED` on a 429: the registry's `Retry-After`, in seconds. */
+  retryAfter?: number;
 }
 
 /**
@@ -13,6 +15,8 @@ export class RegistryClientError extends Error {
   readonly check?: number;
   /** `CHANGE_INVALID` only: true when the token's `kid` is in no key at all, so the caller can fetch the directory once and retry. */
   readonly unknownKid?: boolean;
+  /** A 429 from the registry (`RegistryClient`): the seconds its `Retry-After` named, when it named a whole number. */
+  readonly retryAfter?: number;
 
   constructor(
     readonly code: string,
@@ -22,5 +26,6 @@ export class RegistryClientError extends Error {
     this.name = 'RegistryClientError';
     if (extra.check !== undefined) this.check = extra.check;
     if (extra.unknownKid !== undefined) this.unknownKid = extra.unknownKid;
+    if (extra.retryAfter !== undefined) this.retryAfter = extra.retryAfter;
   }
 }

@@ -265,6 +265,14 @@ A joined server signs each call with one of its `active` Ed25519 keys (`signRequ
 checks it. The token's `bh` covers the body's bytes as the registry reads them, after any `Content-Encoding` is undone,
 so sign the body before compressing it. A body the JSON parser does not read (another content type) is `BAD_REQUEST`.
 
+A server does not build these calls by hand: `RegistryClient` (`@amalit/registry-client`, `packages/registry-client/src/client.ts`) makes
+all thirteen of them (twelve signed, and the unsigned `info`). It serializes the body once and signs and sends those bytes, signs
+every attempt anew, never retries, logs nothing, follows no redirect, and turns every failure of the transport (a network error,
+a timeout, a status of 500 or more, `INTERNAL`, an answer that is not the expected JSON) into the one code `REGISTRY_UNAVAILABLE`, so
+that a server can fail closed. `registryContract` (the subpath `@amalit/registry-client/contract`, which needs `vitest`, an optional peer
+dependency) is the one suite that says what the API does; `src/test/contract.test.ts` runs it against this registry, and the fake
+of R9c runs the same suite.
+
 The server runs three jobs (`src/jobs/`), never under `NODE_ENV=test`:
 
 - **the sweep**, every minute under the advisory lock `sweep`: spent request ids, expired name reservations and the spent
