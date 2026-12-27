@@ -24,9 +24,17 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `PORT` | `4100` | Listen port |
 | `LOG_LEVEL` | `info` (`silent` under Vitest) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
 | `NODE_ENV` | unset | `production` turns on the production-only refusals of later slices |
+| `SIGNER` | `kms` | `kms` signs through AWS KMS; `software` holds a key in the process, for development and tests only (refused with `NODE_ENV=production`) |
+| `KMS_KEY_ID` | required when `SIGNER=kms` | The KMS key that signs: a key id, key ARN, alias name or alias ARN. It must be the `current` row of `registry_keys` |
+| `SOFTWARE_SIGNER_JWK` | required when `SIGNER=software` | A P-256 private JWK (`kty`, `crv`, `x`, `y`, `d`) |
+| `AWS_REGION` and the AWS credentials | the AWS SDK's own | Read by the AWS SDK as usual (the default credential chain) when `SIGNER=kms` |
 
 A missing or malformed variable stops the boot with `config.invalid: <names>` on stderr and exit code 1. It names the
 variables, never a value.
+
+The boot then makes the signer and checks it against `registry_keys`: a signer it cannot make (the KMS does not answer,
+or the key is not a P-256 signing key) stops it with `signer.unavailable`, and one whose key is not the `current` row
+with `signer.not_current`. Both exit with 1 before the port opens.
 
 ### Tests
 
@@ -42,11 +50,24 @@ pnpm tsc --noEmit -p .
 
 ### Run the server
 
+In development, sign with a software key, and add its public half as the registry's first key:
+
 ```sh
 pnpm prisma migrate deploy    # applies prisma/migrations to DATABASE_URL
-DATABASE_URL=postgresql://… REGISTRY_PUBLIC_URL=http://localhost:4100 pnpm dev
-curl -s localhost:4100/healthz ; curl -s localhost:4100/v1/info
+export DATABASE_URL=postgresql://… REGISTRY_PUBLIC_URL=http://localhost:4100 SIGNER=software
+export SOFTWARE_SIGNER_JWK="$(node -e "console.log(JSON.stringify(require('node:crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")"
+pnpm admin:registry-key-add --software --actor "$USER"
+pnpm dev
+curl -s localhost:4100/healthz ; curl -s localhost:4100/v1/info ; curl -s localhost:4100/.well-known/jwks.json
 ```
+
+### The registry's keys
+
+`pnpm admin:registry-key-add --kms-key-id <id>` reads a KMS key's public half and adds it: the first key is `current`,
+any later one `verify_only` (published, signing nothing yet). `pnpm admin:registry-key-rotate --kid <kid>` makes a
+`verify_only` key `current` and the old one `verify_only`, which stays published for good. After a rotation restart
+each host with `KMS_KEY_ID` set to the new key: until then it signs with the old key, whose receipts still verify. Each
+script writes one `operator_events` row and needs `--actor` or `OPERATOR`.
 
 `pnpm build` compiles to `dist/` and `pnpm start` runs it. The Docker image (`docker build -t amalit-registry .`)
 generates the client and applies the migrations when it starts (`scripts/docker-start.sh`), using `MIGRATE_DATABASE_URL`

@@ -1,8 +1,9 @@
-/** The routes that need no credential: `GET /healthz` and `GET /v1/info`. */
+/** The routes that need no credential: `GET /healthz`, `GET /v1/info` and `GET /.well-known/jwks.json`. */
 import { readFileSync } from 'node:fs';
 import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
+import { publicP256Of } from '../lib/p256Jwk.js';
 import { asyncRoute, sendError } from './respond.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -30,6 +31,22 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
       promise: deps.config.promiseUrl,
     });
   });
+
+  // The registry's public keys (#4), WITHOUT their states: servers take keys and states from the directory (R7).
+  // Only `current` and `verify_only` keys (settled at the gate of #4): a `reissue_only` key is treated as exposed, and
+  // a route without states cannot say so; a `revoked` one is out too. Each key is rebuilt from its four public members,
+  // so nothing else a row might hold is ever served.
+  router.get('/.well-known/jwks.json', asyncRoute(async (_req, res) => {
+    const rows = await deps.db.registryKey.findMany({
+      where: { state: { in: ['current', 'verify_only'] } },
+      orderBy: [{ createdAt: 'asc' }, { kid: 'asc' }],
+    });
+    const keys = rows.flatMap((row) => {
+      const jwk = publicP256Of(row.publicJwk);
+      return jwk ? [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }] : [];
+    });
+    res.set('Cache-Control', 'public, max-age=300').json({ keys });
+  }));
 
   return router;
 }

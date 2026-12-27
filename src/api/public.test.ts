@@ -7,6 +7,9 @@ import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { testDb } from '../test/db.js';
 import { call } from '../test/http.js';
+import { newP256Jwk, publicOf } from '../test/keys.js';
+import { createSoftwareSigner } from '../lib/signer.js';
+import { resetDb } from '../test/db.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 const INTERNAL = '{"error":{"code":"INTERNAL"}}';
@@ -92,5 +95,56 @@ describe('errors', () => {
       expect([big.status, big.text]).toEqual([400, '{"error":{"code":"BAD_REQUEST"}}']);
     });
     expectNoMarkers(captured, ['BODY-MARKER']);
+  });
+});
+
+describe('GET /.well-known/jwks.json', () => {
+  async function seed() {
+    await resetDb();
+    const rows = [];
+    for (const state of ['current', 'verify_only', 'reissue_only', 'revoked'] as const) {
+      const jwk = newP256Jwk();
+      const signer = await createSoftwareSigner(jwk);
+      // The current row also holds a private member: the route must never serve it.
+      await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: state === 'current' ? jwk : publicOf(jwk), state } });
+      rows.push({ state, kid: signer.kid, jwk });
+    }
+    return rows;
+  }
+
+  it('lists public keys without a state and without the private member d', async () => {
+    const rows = await seed();
+    const r = await call(testApp(), 'GET', '/.well-known/jwks.json');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('public, max-age=300');
+    const body = JSON.parse(r.text) as { keys: Record<string, unknown>[] };
+    expect(Object.keys(body)).toEqual(['keys']);
+    const pick = (state: string) => rows.find((x) => x.state === state)!;
+    expect(body.keys).toEqual(
+      ['current', 'verify_only'].map((state) => ({ ...publicOf(pick(state).jwk), kid: pick(state).kid, alg: 'ES256', use: 'sig' })),
+    );
+    for (const key of body.keys) expect(Object.keys(key).sort()).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y']);
+    expect(r.text).not.toMatch(/"d"|state|current|verify_only|reissue_only|revoked/);
+    for (const row of rows) expect(r.text).not.toContain(row.jwk.d);
+  });
+
+  it('a revoked key is left out, and so is a reissue_only key (settled at the gate of #4)', async () => {
+    const rows = await seed();
+    const r = await call(testApp(), 'GET', '/.well-known/jwks.json');
+    for (const state of ['revoked', 'reissue_only']) expect(r.text).not.toContain(rows.find((x) => x.state === state)!.kid);
+  });
+
+  it('answers an empty list when there is no key', async () => {
+    await resetDb();
+    const r = await call(testApp(), 'GET', '/.well-known/jwks.json');
+    expect([r.status, r.text]).toEqual([200, '{"keys":[]}']);
+  });
+
+  it('GET /v1/info holds no key material', async () => {
+    const rows = await seed();
+    const r = await call(testApp(), 'GET', '/v1/info');
+    expect(r.status).toBe(200);
+    for (const row of rows) for (const v of [row.kid, row.jwk.x!, row.jwk.y!, row.jwk.d!]) expect(r.text).not.toContain(v);
+    expect(r.text).not.toMatch(/"(d|x|y|kid|keys)"/);
   });
 });

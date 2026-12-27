@@ -22,11 +22,15 @@
     "admin:server-unsuspend": "tsx src/admin/server-unsuspend.ts",
     "admin:server-revoke": "tsx src/admin/server-revoke.ts",
     "admin:server-set": "tsx src/admin/server-set.ts",
-    "admin:events": "tsx src/admin/events.ts"
+    "admin:events": "tsx src/admin/events.ts",
+    "admin:registry-key-add": "tsx src/admin/registry-key-add.ts",
+    "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts"
   },
   "dependencies": {
     "@amalit/registry-client": "workspace:*",
     "@amalit/urn-lib-js": "0.1.0",
+    "@aws-sdk/client-kms": "^3.1197.0",
+    "@noble/curves": "^2.5.2",
     "@prisma/client": "^6.19.2",
     "express": "^4.21.0",
     "express-rate-limit": "^8.5.2",
