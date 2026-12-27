@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { captureOutput } from '../test/canary.js';
 import { newP256Jwk, publicOf } from '../test/keys.js';
+import { createDamagedRowLog } from './damagedRowLog.js';
 import { readDirectory } from './readDirectory.js';
 
 const X = 'A'.repeat(43);
@@ -10,7 +11,6 @@ const ed = { kty: 'OKP', crv: 'Ed25519', x: X };
 const rk = publicOf(newP256Jwk()) as object;
 
 interface Row { server_id: string; base_url: string; server_state: string; handle_prefix: string; kid: string | null; public_jwk: unknown; key_state: string | null }
-let n = 0; // the damaged-row log keeps one line a day per id, across tests of this file: every test uses ids of its own
 const row = (over: Partial<Row>): Row => ({ server_id: 'a', base_url: 'https://a.example.test', server_state: 'joined', handle_prefix: 'tmp-aa-', kid: 'ka', public_jwk: ed, key_state: 'active', ...over });
 
 /** A client whose two queries (servers with keys, then registry keys) answer these rows. */
@@ -19,10 +19,15 @@ function stub(servers: Row[], registry: Array<{ kid: string; public_jwk: unknown
   return { $queryRaw: async () => (call++ === 0 ? servers : registry) } as unknown as PrismaClient;
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+/** Each call has a log of its own (#82 F4): no test depends on what another logged, or on the order of the tests. */
 const read = async (db: PrismaClient) => {
-  let d!: Awaited<ReturnType<typeof readDirectory>>;
-  const captured = await captureOutput(async () => { d = await readDirectory(db); });
-  return { d, lines: captured.logs.split('directory.row_unreadable').length - 1, logs: captured.logs };
+  const lines: string[] = [];
+  const keys: string[] = [];
+  const note = createDamagedRowLog({ cap: 1000, intervalMs: DAY, emit: (l) => lines.push(l), unreadableLine: 'directory.row_unreadable', capLine: 'directory.row_unreadable.cap_reached' });
+  const spy = (id: string, now: number): void => { keys.push(id); note(id, now); };
+  const d = await readDirectory(db, spy);
+  return { d, lines: lines.length, logs: lines.join('\n'), keys };
 };
 
 describe('readDirectory: states the registry does not know', () => {
@@ -36,11 +41,28 @@ describe('readDirectory: states the registry does not know', () => {
     expect(lines).toBe(0);
   });
 
-  it.each(['pending', 'frozen', ''])('a server of state %j is left out, with its keys, and noted', async (state) => {
-    const id = `bad-${n++}`;
-    const { d, lines } = await read(stub([row({ server_id: id, server_state: state, kid: `${id}-k1` }), row({ server_id: id, server_state: state, kid: `${id}-k2` }), row({ server_id: 'b', kid: 'kb' })], []));
+  // 'pending' is a real state the SQL leaves out; these are states no enum holds today.
+  it.each(['frozen', 'Joined', ''])('a server of state %j is left out, with its keys, and noted ONCE (not once per key)', async (state) => {
+    const id = 'bad-server';
+    const { d, lines, keys, logs } = await read(stub([row({ server_id: id, server_state: state, kid: 'bk1' }), row({ server_id: id, server_state: state, kid: 'bk2' }), row({ server_id: id, server_state: state, kid: 'bk3' }), row({ server_id: 'b', kid: 'kb' })], []));
     expect(d.servers.map((s) => s.id)).toEqual(['b']);
+    expect(keys).toHaveLength(1);
     expect(lines).toBe(1);
+    expect(logs).not.toContain(id);
+  });
+
+  it('the log keeps server ids and key ids in separate namespaces', async () => {
+    const { keys } = await read(stub([row({ server_id: 'same', server_state: 'frozen', kid: 'x1' }), row({ server_id: 'b', kid: 'same', key_state: 'paused' })], []));
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+    expect(keys.every((k) => k !== 'same')).toBe(true);
+  });
+
+  it('a server with no key (kid null in the join) is listed with keys: [] and noted for nothing', async () => {
+    const { d, lines, keys } = await read(stub([row({ kid: null, key_state: null, public_jwk: null })], []));
+    expect(d.servers.map((s) => [s.id, s.keys])).toEqual([['a', []]]);
+    expect(lines).toBe(0);
+    expect(keys).toEqual([]);
   });
 
   it('a server key of unknown state is left out and noted; the server and its other keys stay', async () => {
