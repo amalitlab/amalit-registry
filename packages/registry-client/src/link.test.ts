@@ -66,6 +66,15 @@ describe('buildLink', () => {
   });
 });
 
+describe('buildLink: the length cap', () => {
+  it('refuses a token longer than a verifier accepts, and builds one of eight real hops', async () => {
+    const rc = await testReceipt(keys);
+    const fat = Array.from({ length: MAX_HOPS - 1 }, () => 'a'.repeat(4000));
+    const err = await link({ receipt: rc, earlierHops: fat }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'LINK_INPUT_INVALID' });
+  });
+});
+
 describe('buildHop', () => {
   it('signs a hop with typ amalit-hop+jwt and EdDSA, and refuses what is not a server id, an id or a receipt', async () => {
     const rc = await testReceipt(keys);

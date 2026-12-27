@@ -50,6 +50,13 @@ describe('verifyChange', () => {
   });
 });
 
+describe('seqStep: a no-op is never applied', () => {
+  it('a no-op above the cursor is a gap, never apply (it carries the feed\'s last number: a server that missed change 42 must not set its cursor to 42)', () => {
+    expect([seqStep(42, 41, { noop: true }), seqStep(42, 42, { noop: true }), seqStep(41, 42, { noop: true }), seqStep(50, 41, { noop: true }), seqStep(0, 0, { noop: true })]).toEqual(['gap', 'skip', 'skip', 'gap', 'skip']);
+    expect(seqStep(42, 41)).toBe('apply');
+  });
+});
+
 describe('seqStep', () => {
   it('is skip below and at the cursor, apply at cursor + 1, and gap above', () => {
     expect([seqStep(3, 4), seqStep(4, 4), seqStep(5, 4), seqStep(6, 4), seqStep(1, 0), seqStep(2, 0), seqStep(0, 0)]).toEqual(['skip', 'skip', 'apply', 'gap', 'apply', 'gap', 'skip']);

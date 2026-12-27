@@ -20,7 +20,8 @@ const ACCEPTED: ReadonlySet<RegistryKeyView['state']> = new Set(['current', 'ver
  * whose thumbprint it is; the signature verifies; the payload has the shape of a change and nothing more; and `iss` equals
  * `opts.issuer` when given (a server that knows the registry's address should pass it). When the `kid` is in no key at all the
  * error also has `unknownKid: true`, so the caller can fetch the directory once and try again; a `kid` of a key in another state
- * does not set it.
+ * does not set it. `unknownKid` is set before the signature is read, as nothing can be checked without the key: unsigned
+ * garbage with an unknown `kid` can make a caller fetch the directory, so the caller limits those fetches.
  */
 export async function verifyChange(token: string, registryKeys: readonly RegistryKeyView[], opts: { issuer?: string } = {}): Promise<VerifiedChange> {
   let kid: string;
@@ -49,8 +50,14 @@ export async function verifyChange(token: string, registryKeys: readonly Registr
 /**
  * What a server does with a change of number `seq` when the last one it applied is `cursor`: at or below the cursor, `skip` (it
  * has it); the cursor plus one, `apply`; higher, `gap` (it missed some: fetch the feed from the cursor).
+ *
+ * **A no-op (`{ noop: true }`) is never applied and never moves the cursor.** It carries the feed's last number, not a number of its
+ * own: a server at cursor 41 that missed change 42 and then receives a no-op numbered 42 has not seen 42, and `apply` would make it
+ * set its cursor to 42 and lose a suspension. So for a no-op the answer is `skip` at or below the cursor and `gap` above it, and the
+ * caller applies nothing either way. Pass `{ noop: true }` when `verifyChange` answered `change: 'noop'`.
  */
-export function seqStep(seq: number, cursor: number): 'skip' | 'apply' | 'gap' {
+export function seqStep(seq: number, cursor: number, opts: { noop?: boolean } = {}): 'skip' | 'apply' | 'gap' {
   if (seq <= cursor) return 'skip';
+  if (opts.noop) return 'gap';
   return seq === cursor + 1 ? 'apply' : 'gap';
 }

@@ -29,7 +29,7 @@ Run it as `verifyLink(token, { self, registry, directory, directoryFetchedAt, no
 `!jtiSeen` and `fetchBlocked` answering `blocked ?? []`. The result must equal `expect`; a failure's check number must match.
 
 A **change** vector has `token`, `registryKeys` (the directory's registry keys), `registry`, `expect` (`"ok"` or `{ "code": "CHANGE_INVALID",
-"unknownKid"? }`), and for the `seq` ones a `cursor` and the `step` that `seqStep(seq, cursor)` must give. Run
+"unknownKid"? }`), and for the `seq` ones a `cursor` and the `step` that `seqStep(seq, cursor, { noop })` must give (`noop` is true when the change is a no-op: it is never applied and never moves the cursor). Run
 `verifyChange(token, registryKeys, { issuer: registry })`.
 
 ## What is not here yet

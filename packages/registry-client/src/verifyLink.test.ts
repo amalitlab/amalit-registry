@@ -171,6 +171,34 @@ describe('verifyLink', () => {
   });
 });
 
+describe('the kid is the key\'s thumbprint', () => {
+  it('a directory that lists a key under another key\'s kid is refused: for the link (check 1) and for a hop (check 5)', async () => {
+    const swap = (id: string, from: string, to: string) => ({
+      ...directory,
+      servers: directory.servers.map((s) => (s.id === id ? { ...s, keys: s.keys.map((k) => (k.kid === keys.servers[id]![from]!.kid ? { ...k, publicJwk: keys.servers[id]![to]!.publicJwk as never } : k)) } : s)),
+    });
+    const { token } = await good(['a']); // the link and its hop are both from a's active key
+    const wrongLinkKey = swap('a', 'active', 'retired');
+    expect((await failure(verifyLink(token, ctx({ directory: wrongLinkKey })))).check).toBe(1);
+    const { token: onward } = await good(['a', 'b']); // the hop is from a's active key, the link from b's
+    const wrongHopKey = swap('a', 'active', 'retired');
+    expect((await failure(verifyLink(onward, ctx({ directory: wrongHopKey })))).check).toBe(5);
+  });
+
+  it('a chain may name one server twice: nothing forbids it, and each hop is checked', async () => {
+    await verifyLink((await good(['a', 'b', 'a'])).token, ctx());
+  });
+
+  it('a throw from claimJti passes through unchanged', async () => {
+    const boom = new Error('store down');
+    await expect(verifyLink((await good()).token, ctx({ claimJti: vi.fn(async () => { throw boom; }) as never }))).rejects.toBe(boom);
+  });
+
+  it('an answer of fetchBlocked that is not an array is refused at check 7', async () => {
+    expect((await failure(verifyLink((await good()).token, ctx({ fetchBlocked: vi.fn(async () => 'nope') as never })))).check).toBe(7);
+  });
+});
+
 describe('verifyChain', () => {
   it('checks 4, 5 and 6 on their own: a good chain passes, and each failure names its check', async () => {
     const { rc, hops } = await receiptAndHops(['a', 'b', 'c']);

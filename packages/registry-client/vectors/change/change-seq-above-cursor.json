@@ -1,7 +1,7 @@
 {
   "name": "change-seq-above-cursor",
   "description": "`seqStep`: a change numbered 6 when the cursor is 4 is `gap`.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjYsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.0wdYn_vLLFr4RUtxD-0bVdqlIz1kViDWAGzqDgioze05QwFDH0Fsn_QrlVBFIkXbPIjYRH8wsc9UaZoniXV-kw",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkpNUjB6RExiT2hKVnRoakNKeldLOEp6Y0lmNHVmaEVkZmZWcmlzU2tsN1kiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjYsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.foaBC1ZHOyNsNiRmAIWJtNb2S6Z3VLU4SGjx_Y-r5w53I67cHZFN-Qq5Hz9IXGINQEUPetSdQMNf_3SKlBGTkA",
   "expect": "ok",
   "kind": "change",
   "registryKeys": [

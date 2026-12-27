@@ -1,7 +1,7 @@
 {
   "name": "change-bad-revoked-key",
   "description": "A change under a `revoked` registry key.",
-  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6InJTU2RsZ3hVcWJ5c1NjOVlrN0xUMU5scmRhUkFOWjVEMVVPVkRpTENKQVUiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.E1g9WswaivlKrx6lXM3mv56gxpFbEdA9AsoYLwgTsWlflZILdhuIM0T9P4eXPT4VWGzWHsWOQ6gG6ffl4t7XkQ",
+  "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6InJTU2RsZ3hVcWJ5c1NjOVlrN0xUMU5scmRhUkFOWjVEMVVPVkRpTENKQVUiLCJ0eXAiOiJhbWFsaXQtY2hhbmdlK2p3dCJ9.eyJ2IjoxLCJpc3MiOiJodHRwczovL3JlZ2lzdHJ5LmV4YW1wbGUiLCJzZXEiOjQ3MTEsImlkIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJjaGFuZ2UiOiJzdXNwZW5kZWQifQ.ApjD1Tpa5cRhmPGjgixpYqpp11uxdTwcMTUCQ4ywQXZL4V3l-shwsOK80bGsweOILdGSHwUwnQYWJk4LxYWlWQ",
   "expect": {
     "code": "CHANGE_INVALID"
   },

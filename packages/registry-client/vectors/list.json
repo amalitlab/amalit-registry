@@ -15,6 +15,11 @@
     "expect": "ok"
   },
   {
+    "name": "good-chain-repeats-a-server",
+    "kind": "link",
+    "expect": "ok"
+  },
+  {
     "name": "good-through-suspended",
     "kind": "link",
     "expect": "ok"
@@ -36,6 +41,14 @@
   },
   {
     "name": "bad-1-bad-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 1
+    }
+  },
+  {
+    "name": "bad-1-non-canonical-signature",
     "kind": "link",
     "expect": {
       "code": "LINK_INVALID",
@@ -266,6 +279,22 @@
     }
   },
   {
+    "name": "bad-4-last-hop-other-audience",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
+    "name": "bad-4-hop-non-canonical-signature",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 4
+    }
+  },
+  {
     "name": "bad-4-hop-not-a-hop",
     "kind": "link",
     "expect": {
@@ -291,6 +320,14 @@
   },
   {
     "name": "bad-5-hop-revoked-key",
+    "kind": "link",
+    "expect": {
+      "code": "LINK_INVALID",
+      "check": 5
+    }
+  },
+  {
+    "name": "bad-5-all-hops-other-receipt-hash",
     "kind": "link",
     "expect": {
       "code": "LINK_INVALID",
@@ -386,6 +423,13 @@
     }
   },
   {
+    "name": "change-bad-non-canonical-signature",
+    "kind": "change",
+    "expect": {
+      "code": "CHANGE_INVALID"
+    }
+  },
+  {
     "name": "change-bad-unknown-kid",
     "kind": "change",
     "expect": {
@@ -434,6 +478,18 @@
   },
   {
     "name": "change-seq-above-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "gap"
+  },
+  {
+    "name": "change-noop-at-cursor",
+    "kind": "change",
+    "expect": "ok",
+    "step": "skip"
+  },
+  {
+    "name": "change-noop-plus-one-cursor",
     "kind": "change",
     "expect": "ok",
     "step": "gap"

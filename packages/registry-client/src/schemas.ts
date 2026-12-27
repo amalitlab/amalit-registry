@@ -54,7 +54,7 @@ export const linkClaimsSchema = z.strictObject({
 
 /**
  * `{ v, iss, seq, id, change }` for a real change, and `{ v, iss, seq, change: "noop" }` for the no-op kind: it names no
- * identity and takes no number of its own (its `seq` is the feed's last number at the time), so a caller applies nothing. The
+ * identity and takes no number of its own (its `seq` is the feed's last number at the time), so a caller applies nothing, and a no-op never moves its cursor (`seqStep` with `noop`). The
  * registry sends one at `reissue-open` so that every server learns of a new key from the push (plan F3(b), R14). The kind is
  * in the format now so that the first published package already accepts it.
  */

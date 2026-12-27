@@ -38,14 +38,15 @@ export interface VerifyLinkContext {
   now: Date;
   /**
    * True if this `jti` was not seen before; it records it, until `exp`. Called once, in check 2, after every other part of checks 1
-   * and 2 passed. **It records the link as used before checks 3 to 7 run:** a link refused later, and a link whose prefix query
+   * and 2 passed. An error it throws passes through unchanged, as `fetchBlocked`'s does; whether the `jti` was recorded is then the
+   * store's to say, and the caller treats the link as used up. **It records the link as used before checks 3 to 7 run:** a link refused later, and a link whose prefix query
    * failed, is used up, and the person needs a new link.
    */
   claimJti(jti: string, exp: number): Promise<boolean>;
   /**
    * The caller's prefix query for `id`: the ids of the answer. Called once, only after checks 1 to 6 passed, so a forged link makes
    * a server send nothing to the registry. An error it throws passes through unchanged (the caller turns it into
-   * `REGISTRY_UNAVAILABLE`); the link is then used up (see `claimJti`).
+   * `REGISTRY_UNAVAILABLE`); the link is then used up (see `claimJti`). It must answer an array: anything else is refused (check 7).
    */
   fetchBlocked(id: string): Promise<readonly string[]>;
 }
@@ -75,11 +76,13 @@ export async function verifyChain(input: {
 }): Promise<void> {
   const { claims, hops, directory } = input;
 
-  // Check 4: the shape of the chain. A hop that is not a hop (its header, its claims) cannot take its place in it.
+  // Check 4: the shape of the chain. A hop that is not a hop (its token form, its header, its claims) cannot take its place in it.
+  // A chain may name one server twice (a > b > a > c): nothing in the plan forbids it, and each hop is signed and checked. A test pins it.
   if (hops.length < 1 || hops.length > MAX_HOPS) throw fail(4);
   const parsed = hops.map((token) => {
     try {
       if (typeof token !== 'string' || token.length > MAX_HOP_TOKEN || !COMPACT.test(token)) throw new Error('shape');
+      if (!isCanonicalSignature64(token.split('.')[2]!)) throw new Error('signature');
       const kid = readHeader(token, TYP.hop, 'EdDSA');
       return { token, kid, claims: hopClaimsSchema.parse(readPayload(token)) };
     } catch {

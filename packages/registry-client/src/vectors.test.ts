@@ -26,6 +26,7 @@ const REQUIRED = [
   'bad-1-hop-as-link', 'bad-1-link-signed-es256', 'bad-3-receipt-signed-eddsa', 'bad-3-receipt-org',
   'good-directory-60-seconds-old', 'good-iat-59-seconds-ahead',
   'change-good-suspended', 'change-good-noop', 'change-bad-wrong-typ', 'change-bad-signed-eddsa', 'change-bad-revoked-key', 'change-bad-reissue-only-key', 'change-bad-unknown-kid',
+  'change-noop-at-cursor', 'change-noop-plus-one-cursor', 'change-bad-non-canonical-signature', 'bad-1-non-canonical-signature', 'bad-4-last-hop-other-audience', 'bad-4-hop-non-canonical-signature', 'bad-5-all-hops-other-receipt-hash', 'good-chain-repeats-a-server',
   'change-seq-below-cursor', 'change-seq-at-cursor', 'change-seq-plus-one-cursor', 'change-seq-above-cursor',
 ];
 
@@ -61,7 +62,7 @@ describe('every vector gives its expected result', () => {
     expect(got).toEqual(v.expect);
     if (v.step !== undefined) {
       const change = await verifyChange(v.token, v.registryKeys, { issuer: v.registry });
-      expect(seqStep(change.seq, v.cursor!)).toBe(v.step);
+      expect(seqStep(change.seq, v.cursor!, { noop: change.change === 'noop' })).toBe(v.step);
     }
   });
 });

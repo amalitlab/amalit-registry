@@ -88,6 +88,15 @@ export async function buildVectors(): Promise<Vector[]> {
     out.push({ name, description, token, expect: check === 'COPIES_STALE' ? { code: 'COPIES_STALE' } : { code: 'LINK_INVALID', check }, ...base, ...extra });
   };
 
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  /** The same 64 signature bytes in a second form: the last base64url character carries two unused bits, set here. */
+  const nonCanonical = (t: string): string => {
+    const p = t.split('.');
+    const seg = p[2]!;
+    p[2] = seg.slice(0, -1) + B64[B64.indexOf(seg.slice(-1)) + 1];
+    return p.join('.');
+  };
+
   const rc = await receipt();
 
   // --- good links ---------------------------------------------------------------------------------------------------------
@@ -99,6 +108,7 @@ export async function buildVectors(): Promise<Vector[]> {
   await ok('good-one-hop', 'One hop: the holder `a` issues the link to this server `c`.', await buildGood(['a']));
   await ok('good-three-hops', 'Three hops, a to b to d to c; `d` issues the link.', await buildGood(['a', 'b', 'd']));
   await ok('good-eight-hops', 'The most hops: eight. The token is longer than a receipt may be and under the link cap.', await buildGood(['a', 'b', 'd', 'a', 'b', 'd', 'a', 'b']));
+  await ok('good-chain-repeats-a-server', 'A chain that names one server twice (a, b, a): nothing in the plan forbids it, and every hop is checked. Pinned so a change is deliberate.', await buildGood(['a', 'b', 'a']));
   await ok('good-through-suspended', 'A chain through a `suspended` server `s`, issued by a `joined` one: accepted.', await buildGood(['a', 's', 'b']));
   {
     const hops = [await hop({ iss: 'a', aud: 'b', rc, key: srv('a', 'retired') })];
@@ -117,6 +127,7 @@ export async function buildVectors(): Promise<Vector[]> {
     return p.join('.');
   };
   bad('bad-1-bad-signature', 1, 'A signature that does not verify.', flip(goodToken));
+  bad('bad-1-non-canonical-signature', 1, 'A link whose signature segment is the same 64 bytes in a second base64url form (an unused bit set): one token, one form.', nonCanonical(goodToken));
   bad('bad-1-unknown-kid', 1, 'A `kid` that is in no key of the issuer.', await link({ rc, hops: oneHop, key: { ...srv('a'), kid: srv('b').kid } as KeyEntry }));
   bad('bad-1-retired-key', 1, 'A link signed by a `retired` key of its issuer: a retired key signs nothing new.', await link({ rc, hops: oneHop, key: srv('a', 'retired') }));
   bad('bad-1-revoked-key', 1, 'A link signed by a `revoked` key of its issuer.', await link({ rc, hops: oneHop, key: srv('a', 'revoked') }));
@@ -133,7 +144,7 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-2-expired', 2, 'A link whose `exp` has passed.', await link({ rc, hops: oneHop, iat: NOW_S - 400, exp: NOW_S - 100 }));
   bad('bad-2-from-the-future', 2, 'A link whose `iat` is 61 seconds ahead: beyond the 60-second skew.', await link({ rc, hops: oneHop, iat: NOW_S + 61 }));
   bad('bad-2-lifetime-301', 2, 'A correctly signed link with `exp = iat + 301`: a link lives 300 seconds at most.', await link({ rc, hops: oneHop, iat: NOW_S - 5, exp: NOW_S - 5 + 301 }));
-  bad('bad-2-exp-not-after-iat', 2, 'A link whose `exp` is not after its `iat`.', await link({ rc, hops: oneHop, iat: NOW_S - 5, exp: NOW_S - 5 }));
+  bad('bad-2-exp-not-after-iat', 2, 'A link whose `exp` equals its `iat`, both a few seconds ahead: not expired and inside the skew, yet a life of zero.', await link({ rc, hops: oneHop, iat: NOW_S + 3, exp: NOW_S + 3 }));
   bad('bad-2-jti-seen', 2, 'A link whose `jti` was seen before (`claimJti` answers false).', goodToken, { jtiSeen: true });
   out.push({ name: 'bad-stale-directory-61-seconds', description: 'A directory copy 61 seconds old: `COPIES_STALE`, before any check.', token: goodToken, expect: { code: 'COPIES_STALE' }, ...base, directoryFetchedAt: new Date(NOW.getTime() - 61_000).toISOString() });
 
@@ -153,6 +164,8 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-4-first-issuer-not-holder', 4, 'The first hop is not from the receipt\'s `holder.server`.', await link({ rc, hops: await chain(['b', SELF], rc), iss: 'b' }));
   bad('bad-4-aud-iss-gap', 4, 'A hop\'s `aud` is not the next hop\'s `iss`.', await link({ rc, hops: [await hop({ iss: 'a', aud: 'b', rc }), await hop({ iss: 'd', aud: SELF, rc })], iss: 'd' }));
   bad('bad-4-last-hop-not-the-links', 4, 'The last hop is not the link\'s own: its `iss` is another server.', await link({ rc, hops: await chain(['a', 'b'], rc).then(async (h) => [...h, await hop({ iss: 'b', aud: SELF, rc })]), iss: 'd' }));
+  bad('bad-4-last-hop-other-audience', 4, 'The last hop has the link\'s issuer but names another server as its `aud`.', await link({ rc, hops: await chain(['a', 'd'], rc) }));
+  bad('bad-4-hop-non-canonical-signature', 4, 'A hop whose signature segment is in a second base64url form.', await link({ rc, hops: [nonCanonical(oneHop[0]!)] }));
   bad('bad-4-hop-not-a-hop', 4, 'A hop that is not a hop (it is a link).', await link({ rc, hops: [goodToken] }));
 
   // --- check 5: each hop ---------------------------------------------------------------------------------------------------
@@ -160,6 +173,8 @@ export async function buildVectors(): Promise<Vector[]> {
   bad('bad-5-hop-other-sub', 5, 'A hop that names another identity.', await lk([await hop({ iss: 'a', aud: 'b', rc, sub: OTHER_SUB }), await hop({ iss: 'b', aud: SELF, rc })]));
   bad('bad-5-hop-other-receipt-hash', 5, 'A hop that names another receipt (`rcpt`).', await lk([await hop({ iss: 'a', aud: 'b', rc, rcpt: receiptHash(await receipt({ name: 'another' })) }), await hop({ iss: 'b', aud: SELF, rc })]));
   bad('bad-5-hop-revoked-key', 5, 'An old hop signed with a `revoked` key: a revoked key verifies nothing.', await lk([await hop({ iss: 'a', aud: 'b', rc, key: srv('a', 'revoked') }), await hop({ iss: 'b', aud: SELF, rc })]));
+  const other = receiptHash(await receipt({ name: 'another' }));
+  bad('bad-5-all-hops-other-receipt-hash', 5, 'Every hop names another receipt of the same person than the one the link carries.', await lk([await hop({ iss: 'a', aud: 'b', rc, rcpt: other }), await hop({ iss: 'b', aud: SELF, rc, rcpt: other })]));
   bad('bad-5-hop-bad-signature', 5, 'A hop whose signature does not verify.', await lk([flip(await hop({ iss: 'a', aud: 'b', rc })), await hop({ iss: 'b', aud: SELF, rc })]));
   bad('bad-5-hop-key-of-another-server', 5, 'A hop from `a` signed with a key that belongs to `d`: the key is looked up under the hop\'s own issuer.', await lk([await hop({ iss: 'a', aud: 'b', rc, key: srv('d') }), await hop({ iss: 'b', aud: SELF, rc })]));
 
@@ -188,12 +203,16 @@ export async function buildVectors(): Promise<Vector[]> {
   cbad('change-bad-signed-eddsa', 'A change signed EdDSA: a change is ES256 only.', await change({}, { key: srv('a'), alg: 'EdDSA' }));
   cbad('change-bad-revoked-key', 'A change under a `revoked` registry key.', await change({}, { key: reg.revoked }));
   cbad('change-bad-reissue-only-key', 'A change under a `reissue_only` registry key.', await change({}, { key: reg.reissue_only }));
+  cbad('change-bad-non-canonical-signature', 'A change whose signature segment is in a second base64url form.', nonCanonical(await change({})));
   cbad('change-bad-unknown-kid', 'A change whose `kid` is in no key at all: `unknownKid`, so a server fetches the directory once and tries again.', await change({}, { key: { ...reg.current, kid: srv('a').kid } as KeyEntry }), {}, true);
   cbad('change-bad-extra-claim', 'A change with a claim it does not have.', await change({ reason: 'x' }));
   cbad('change-bad-other-issuer', 'A change whose `iss` is not this registry.', await change({ iss: 'https://other.example' }));
   cbad('change-bad-unknown-change-kind', 'A change of a kind that does not exist.', await change({ change: 'deleted' }));
   for (const [name, seq, step] of [['below', 3, 'skip'], ['at', 4, 'skip'], ['plus-one', 5, 'apply'], ['above', 6, 'gap']] as const) {
     await cok(`change-seq-${name}-cursor`, `\`seqStep\`: a change numbered ${seq} when the cursor is 4 is \`${step}\`.`, await change({ seq }), { cursor: 4, step });
+  }
+  for (const [name, seq, step] of [['at', 4, 'skip'], ['plus-one', 5, 'gap']] as const) {
+    await cok(`change-noop-${name}-cursor`, `\`seqStep\` for a no-op numbered ${seq} with the cursor at 4 is \`${step}\`: a no-op carries the feed's last number, is never applied and never moves the cursor.`, await change({ change: 'noop', seq, id: undefined }), { cursor: 4, step });
   }
   return out;
 }
