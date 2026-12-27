@@ -54,12 +54,17 @@ function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGene
  * {@link FailedSignatureLimit.begin}'s `end`: a refusal by `authenticateServer`, never a request that passes, nor an
  * internal failure (amalit-registry#7, condition 4).
  *
- * An address is refused before its check when its refusals this minute PLUS its checks still running reach the limit.
- * Counting the checks in flight bounds a parallel burst: without them every request sent at once passed the gate,
- * because a refusal is counted only when its check ends (PR #55, LOCAL F1, SECURITY P3-1). Only the check is in flight
- * (from `begin` to `end`, a few milliseconds), not the whole request, so a busy server's requests occupy the count
- * only while they are being checked; a server that runs more checks at once than the limit from one address is told
- * to retry (`RATE_LIMITED`, `Retry-After: 60`).
+ * Every refusal by `authenticateServer` counts, not only a bad signature: an expired, replayed or suspended caller too.
+ * That is the issue's recorded choice (amalit-registry#7, "Every refusal by `authenticateServer` counts as a failed
+ * signature against the client address", kept by the gate as condition 4). Several servers behind one proxy address
+ * share the count until R12 sets `TRUST_PROXY_HOPS` (#20).
+ *
+ * An address is refused before its check when its refusals this minute reach the limit, or when its refusals plus its
+ * checks still running reach {@link IN_FLIGHT_FACTOR} times the limit. The second bound holds a parallel burst: a
+ * refusal is counted only when its check ends, so without it every request sent at once passed the gate (PR #55,
+ * LOCAL F1, SECURITY P3-1). It is a multiple of the limit, not the limit itself, so a busy server's good requests
+ * checked at the same moment are not refused at the 31st (PR #55, LOCAL F4, BLIND delta). Only the check is in flight
+ * (from `begin` to `end`, a few milliseconds), not the whole request.
  *
  * The library's `skipSuccessfulRequests`, by contrast, counts every request for its whole life and takes the good ones
  * back when they finish.
@@ -69,7 +74,10 @@ export interface FailedSignatureLimit {
   begin(req: Request): Promise<((refused: boolean) => Promise<void>) | null>;
 }
 
-function failedSignatureLimit(limit: number): FailedSignatureLimit {
+/** How many times the failure limit the refusals plus the checks in flight of one address may reach. */
+export const IN_FLIGHT_FACTOR = 4;
+
+export function failedSignatureLimit(limit: number): FailedSignatureLimit {
   const store = new MemoryStore();
   store.init({ windowMs: MINUTE } as Options);
   const inFlight = new Map<string, number>();
@@ -78,16 +86,17 @@ function failedSignatureLimit(limit: number): FailedSignatureLimit {
       const address = clientAddress(req);
       const refusals = (await store.get(address))?.totalHits ?? 0;
       const running = inFlight.get(address) ?? 0;
-      if (refusals + running >= limit) return null;
+      if (refusals >= limit || refusals + running >= limit * IN_FLIGHT_FACTOR) return null;
       inFlight.set(address, running + 1);
       let ended = false;
       return async (refused: boolean) => {
         if (ended) return;
         ended = true;
+        // The refusal is counted before the check leaves the running count, so the gate never sees neither.
+        if (refused) await store.increment(address).catch(() => undefined);
         const left = (inFlight.get(address) ?? 1) - 1;
         if (left > 0) inFlight.set(address, left);
         else inFlight.delete(address);
-        if (refused) await store.increment(address);
       };
     },
   };

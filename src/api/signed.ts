@@ -37,12 +37,12 @@ export function makeRequireServer(deps: { config: Config; db: PrismaClient; limi
     // A body the JSON parser did not read (another content type) cannot be checked against `bh`: refused, not taken
     // for an empty one (condition 3). It is no failed signature.
     if (req.rawBody === undefined && declaresBody(req)) return next(new RegistryError('BAD_REQUEST'));
-    void (async () => {
+    // Settles to what `next` is called with, once: undefined to go on, or the error.
+    const outcome = (async (): Promise<unknown> => {
       const end = await deps.limits.badSignature.begin(req);
-      if (!end) return next(refuseRateLimited(res));
-      let server;
+      if (!end) return refuseRateLimited(res);
       try {
-        server = await authenticateServer(
+        res.locals.server = await authenticateServer(
           deps.db,
           deps.config,
           { header: req.headers.authorization, method: req.method, originalUrl: req.originalUrl, rawBody: req.rawBody ?? NO_BODY },
@@ -51,13 +51,13 @@ export function makeRequireServer(deps: { config: Config; db: PrismaClient; limi
       } catch (err) {
         // Only a refusal counts against the address: an internal failure (the database, say) is not the caller's
         // (condition 4).
-        await end(err instanceof RegistryError).catch(() => undefined);
-        return next(err);
+        await end(err instanceof RegistryError);
+        return err;
       }
       await end(false);
-      res.locals.server = server;
-      next();
-    })().catch(next);
+      return undefined;
+    })().catch((err: unknown) => err);
+    void outcome.then((err) => (err === undefined ? next() : next(err)));
   };
   return (routeLimit) => chain([authenticate, deps.limits.signed, ...(routeLimit ? [routeLimit] : [])]);
 }

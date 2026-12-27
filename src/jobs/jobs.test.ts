@@ -135,9 +135,11 @@ describe('the jobs', () => {
     const jobs = startJobs([{ name: 'daily', everyMs: 86_400_000, lock: false, run: async () => void (runs += 1) }], { nodeEnv: 'development', firstRunMs: 5 });
     try {
       await until(() => runs === 1);
+      // The next run is a whole period after the first, not another first-run delay.
+      await new Promise((r) => setTimeout(r, 60));
+      expect(runs).toBe(1);
     } finally {
       await jobs.stop();
     }
-    expect(runs).toBe(1);
   });
 });

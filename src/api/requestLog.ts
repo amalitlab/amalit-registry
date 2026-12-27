@@ -3,21 +3,34 @@
  * read. The line is written once, when the response closes, with the route's PATTERN (`req.route.path`), or
  * `unmatched` where no route matched: never `req.originalUrl`, which can carry a name or a query string.
  *
- * From R4 the line also names the calling server (`res.locals.server`), but only on a route that matched and is not a
- * name or receipt route (U4, and the promise: the log does not record which server reserved or renamed a name). A
- * request no route matched never names one, whatever refused it.
+ * From R4 the line also names the calling server (`res.locals.server`), but only on a route that matched, and never on
+ * a request whose path is under `/v1/names/` or `/v1/receipts/`, in any case (U4, and the promise: the log does not
+ * record which server reserved or renamed a name). A request no route matched never names one, whatever refused it.
+ * The path is judged as received, not by `req.baseUrl`, which Express restores when an error leaves a mounted router
+ * (PR #55, BLIND delta, LOCAL F5); the route field stays the pattern alone, never caller text.
  */
 import { randomBytes } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthenticatedServer } from '../lib/authenticateServer.js';
 import { logRequest } from '../lib/log.js';
 
-/** The routes whose lines never name the server. */
-const NAME_ROUTES = /^\/v1\/(names|receipts)(\/|$)/;
+/** The paths whose lines never name the server, in any case. */
+const NAME_PATHS = /^\/+v1\/+(names|receipts)(\/|$)/i;
 
-/** The server the line may name: a signed caller, on a matched route outside the name and receipt routes. */
-export function serverOfLine(route: string | undefined, server: AuthenticatedServer | undefined): string | undefined {
-  if (route === undefined || server === undefined || NAME_ROUTES.test(route)) return undefined;
+/** The request's path as received, percent-decoded where it can be: no query string. */
+function pathOf(originalUrl: string): string {
+  const raw = originalUrl.split('?')[0] ?? '';
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** The server the line may name: a signed caller, on a matched route, outside the name and receipt paths. */
+export function serverOfLine(route: string | undefined, originalUrl: string, server: AuthenticatedServer | undefined): string | undefined {
+  if (route === undefined || server === undefined) return undefined;
+  if (NAME_PATHS.test(route) || NAME_PATHS.test(pathOf(originalUrl))) return undefined;
   return server.serverId;
 }
 
@@ -40,9 +53,8 @@ export function requestLog(req: Request, res: Response, next: NextFunction): voi
   const start = process.hrtime.bigint();
   res.once('close', () => {
     const path: unknown = (req.route as { path?: unknown } | undefined)?.path;
-    // With the router's mount point, so a route under `app.use('/v1/names', router)` is judged by its whole pattern.
-    const route = typeof path === 'string' ? `${req.baseUrl}${path}` : undefined;
-    const server = serverOfLine(route, res.locals.server as AuthenticatedServer | undefined);
+    const route = typeof path === 'string' ? path : undefined;
+    const server = serverOfLine(route, req.originalUrl, res.locals.server as AuthenticatedServer | undefined);
     logRequest({
       requestId: res.locals.requestId as string,
       route: route ?? 'unmatched',

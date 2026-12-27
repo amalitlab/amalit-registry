@@ -188,20 +188,35 @@ describe('the request line names the calling server (R4, U4)', () => {
     expect(lines[1]).toEqual(expect.objectContaining({ route: '/v1/test/echo', code: 'RATE_LIMITED', server: 'eu' }));
   });
 
-  it('a name route on a router mounted under /v1/names names no server (PR #55 LOCAL F3)', async () => {
+  it('a route on a router mounted under /v1/names names no server: passed, refused, or in another case (PR #55 LOCAL F3/F5, BLIND delta)', async () => {
     await resetDb();
     const eu = await seedSigningServer('eu');
-    const app = testApp({
-      routes: (router, signed) => {
-        const names = Router();
-        names.post('/test-sub', signed.requireServer(), (_req, res) => void res.status(204).end());
-        router.use('/v1/names', names);
-      },
-    });
+    const mounted = (env: NodeJS.ProcessEnv = {}) =>
+      testApp({
+        env,
+        routes: (router, signed) => {
+          const names = Router();
+          names.post('/test-sub', signed.requireServer(), (_req, res) => void res.status(204).end());
+          router.use('/v1/names', names);
+          router.use('/V1/Receipts', names);
+        },
+      });
+    const limited = mounted({ LIMIT_SIGNED_PER_MINUTE: '1' });
     const lines = await linesOf(async () => {
-      await send(app, eu, '/v1/names/test-sub');
+      await send(mounted(), eu, '/v1/names/test-sub');
+      await send(mounted(), eu, '/V1/NAMES/test-sub');
+      await send(mounted(), eu, '/v1/receipts/test-sub');
+      // Refused inside the mounted router: the error leaves it, and Express restores req.baseUrl.
+      await send(limited, eu, '/v1/names/test-sub');
+      await send(limited, eu, '/v1/names/test-sub');
     });
-    expect(lines).toEqual([expect.objectContaining({ route: '/v1/names/test-sub', code: 'OK' })]);
-    expect(lines[0]).not.toHaveProperty('server');
+    expect(lines.map((l) => [l.route, l.code])).toEqual([
+      ['/test-sub', 'OK'],
+      ['/test-sub', 'OK'],
+      ['/test-sub', 'OK'],
+      ['/test-sub', 'OK'],
+      ['/test-sub', 'RATE_LIMITED'],
+    ]);
+    for (const line of lines) expect(line).not.toHaveProperty('server');
   });
 });

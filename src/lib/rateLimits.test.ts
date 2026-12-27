@@ -1,5 +1,7 @@
 import type { Router } from 'express';
+import type { Request } from 'express';
 import { CompactSign } from 'jose';
+import { failedSignatureLimit, IN_FLIGHT_FACTOR } from './rateLimits.js';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SignedRoutes } from '../app.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
@@ -126,13 +128,47 @@ describe('the rate limits', () => {
     expect((await good(app, eu)).status).toBe(204);
   });
 
-  it('a parallel burst of failed signatures is bounded by the limit (PR #55 LOCAL F1, SECURITY P3-1)', async () => {
+  it('a parallel burst of failed signatures is bounded (PR #55 LOCAL F1, SECURITY P3-1)', async () => {
     const eu = await seedSigningServer('eu');
     const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '5' }) });
-    const tokens = await Promise.all(Array.from({ length: 40 }, () => tokenFor(eu, ECHO, BODY, { method: 'PUT' })));
+    const tokens = await Promise.all(Array.from({ length: 60 }, () => tokenFor(eu, ECHO, BODY, { method: 'PUT' })));
     const codes = await Promise.all(tokens.map(async (t) => codeOf(await sendSigned(app, ECHO, BODY, t, from('203.0.113.1')))));
-    expect(codes.filter((c) => c === 'REQUEST_SIGNATURE_INVALID').length).toBeLessThanOrEqual(5);
-    expect(codes.filter((c) => c === 'RATE_LIMITED').length).toBeGreaterThanOrEqual(35);
+    expect(codes.filter((c) => c === 'REQUEST_SIGNATURE_INVALID').length).toBeLessThanOrEqual(5 * IN_FLIGHT_FACTOR);
+    expect(codes.filter((c) => c === 'RATE_LIMITED').length).toBeGreaterThanOrEqual(60 - 5 * IN_FLIGHT_FACTOR);
+    // The minute is used up: the next one is refused before its check.
+    expect(codeOf(await good(app, eu))).toBe('RATE_LIMITED');
+  });
+
+  it('31 good requests checked at once from one address all pass at the default limit (PR #55 LOCAL F4)', async () => {
+    const eu = await seedSigningServer('eu');
+    const app = signedApp({ env: fromProxy({}) });
+    const tokens = await Promise.all(Array.from({ length: 31 }, () => tokenFor(eu, ECHO, BODY)));
+    const answers = await Promise.all(tokens.map((t) => sendSigned(app, ECHO, BODY, t, from('203.0.113.1'))));
+    expect(answers.map((a) => a.status)).toEqual(Array(31).fill(204));
+  });
+
+  it('the gate, step by step: checks in flight up to four times the limit, refusals up to the limit', async () => {
+    const limit = failedSignatureLimit(3);
+    const req = { ip: '203.0.113.9' } as Request;
+    const ends: ((refused: boolean) => Promise<void>)[] = [];
+    for (let i = 0; i < 3 * IN_FLIGHT_FACTOR; i++) ends.push((await limit.begin(req))!);
+    expect(await limit.begin(req)).toBeNull();
+    for (const end of ends.splice(0)) await end(false);
+    // Passed checks leave nothing counted.
+    const again = await limit.begin(req);
+    expect(again).not.toBeNull();
+    await again!(true);
+    await again!(true); // a second end is ignored
+    for (let i = 0; i < 2; i++) await (await limit.begin(req))!(true);
+    expect(await limit.begin(req)).toBeNull();
+    expect(await limit.begin({ ip: '203.0.113.10' } as Request)).not.toBeNull();
+  });
+
+  it('every refusal counts, not only a bad signature: the issue choice (#7, condition 4)', async () => {
+    const eu = await seedSigningServer('eu', 'suspended');
+    const app = signedApp({ env: fromProxy({ LIMIT_BAD_SIGNATURE_PER_MINUTE: '1' }) });
+    expect(codeOf(await good(app, eu))).toBe('SERVER_SUSPENDED');
+    expect(codeOf(await good(app, eu))).toBe('RATE_LIMITED');
   });
 
   it('a parallel burst of good requests under the limit all pass, and leaves nothing counted', async () => {
