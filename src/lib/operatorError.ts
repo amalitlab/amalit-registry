@@ -27,6 +27,11 @@ export const OPERATOR_REASONS = [
   'key-limit',
   'last-active-key',
   'suspension-not-open',
+  // R5a (amalit-registry#8): the reserved words
+  'name-invalid',
+  'name-claimed',
+  'not-a-reserved-word',
+  'fixed-reserved-word',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];

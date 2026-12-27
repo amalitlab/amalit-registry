@@ -28,6 +28,8 @@ export interface Config {
   trustProxyHops: number;
   /** The rate limits (plan A10), counted in memory on each host. */
   limits: Limits;
+  /** How long a name reservation holds the name, in seconds (D-2026-12-25-011: 60 minutes; the promise says up to about an hour). */
+  reservationTtlSeconds: number;
 }
 
 /** Calls a minute, except `suspendPerHour`. */
@@ -85,6 +87,10 @@ function isAddress(value: string, protocols: readonly string[]): boolean {
 const count = (min: number, fallback: number) =>
   z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= min && n <= 1_000_000).default(fallback);
 
+/** A reservation holds a name for at most an hour: the promise says "up to about an hour", so a longer setting is refused at boot. */
+export const MAX_RESERVATION_TTL_SECONDS = 3600;
+const reservationTtl = z.string().regex(/^[0-9]{1,7}$/).transform(Number).refine((n) => n >= 1 && n <= MAX_RESERVATION_TTL_SECONDS).default(MAX_RESERVATION_TTL_SECONDS);
+
 const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
   (typeof LIMIT_VARIABLES)[keyof Limits][0],
   ReturnType<typeof count>
@@ -110,6 +116,7 @@ const schema = z.object({
   // Judged below with the signer; never parsed by zod, whose message could quote it.
   SOFTWARE_SIGNER_JWK: z.string().optional(),
   TRUST_PROXY_HOPS: count(0, 0),
+  RESERVATION_TTL_SECONDS: reservationTtl,
   ...limitShape,
 });
 
@@ -167,6 +174,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     nodeEnv: v.NODE_ENV,
     signer: signerOf(v.SIGNER, present),
     trustProxyHops: v.TRUST_PROXY_HOPS,
+    reservationTtlSeconds: v.RESERVATION_TTL_SECONDS,
     limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,
   };
 }

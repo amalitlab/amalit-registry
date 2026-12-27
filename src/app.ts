@@ -7,11 +7,13 @@
  */
 import express, { Router, type Express } from 'express';
 import { errorHandler, notFound } from './api/errorHandler.js';
+import { nameRoutes } from './api/names.js';
 import { publicRoutes } from './api/public.js';
 import { requestId, requestLog } from './api/requestLog.js';
 import { makeRequireServer, type RequireServer } from './api/signed.js';
 import type { Config } from './config.js';
 import type { PrismaClient } from './generated/prisma/index.js';
+import type { ClaimCounter } from './lib/claimCounter.js';
 import type { Clock } from './lib/dbClock.js';
 import { createRateLimits, type RateLimits } from './lib/rateLimits.js';
 
@@ -22,12 +24,14 @@ export interface SignedRoutes {
 }
 
 /**
+ * @param deps.claimCounter this host's claim counter: the one `src/index.ts` makes and flushes, which the reserve route reads for the
+ *   day's claim limit. It is required, so that a second counter cannot be made by mistake.
  * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
  *   through the same request line and error handler; given the app's `requireServer` for signed test routes.
  */
 export function buildApp(
-  deps: { config: Config; db: PrismaClient; clock?: Clock },
+  deps: { config: Config; db: PrismaClient; claimCounter: ClaimCounter; clock?: Clock },
   testRoutes?: (router: Router, signed: SignedRoutes) => void,
 ): Express {
   const app = express();
@@ -48,6 +52,8 @@ export function buildApp(
   );
   // Mounted at the root, so `req.route.path` is the whole pattern (`/v1/info`).
   app.use(publicRoutes({ ...deps, limits }));
+  // The name routes, each mounted by its full path (src/api/names.ts).
+  app.use(nameRoutes({ ...deps, limits, requireServer: signed.requireServer }));
   if (testRoutes) {
     const router = Router();
     testRoutes(router, signed);

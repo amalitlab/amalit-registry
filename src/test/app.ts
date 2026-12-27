@@ -3,6 +3,7 @@ import type { Express, Router } from 'express';
 import { buildApp, type SignedRoutes } from '../app.js';
 import { loadConfig, type Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
+import { ClaimCounter } from '../lib/claimCounter.js';
 import type { Clock } from '../lib/dbClock.js';
 import { testDb } from './db.js';
 import { newP256Jwk } from './keys.js';
@@ -22,7 +23,10 @@ export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
 }
 
 export function testApp(
-  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; clock?: Clock; routes?: (router: Router, signed: SignedRoutes) => void } = {},
+  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; clock?: Clock; claimCounter?: ClaimCounter; routes?: (router: Router, signed: SignedRoutes) => void } = {},
 ): Express {
-  return buildApp({ config: testConfig(opts.env), db: opts.db ?? testDb, clock: opts.clock }, opts.routes);
+  return buildApp(
+    { config: testConfig(opts.env), db: opts.db ?? testDb, claimCounter: opts.claimCounter ?? new ClaimCounter(), clock: opts.clock },
+    opts.routes,
+  );
 }

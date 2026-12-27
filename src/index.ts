@@ -34,7 +34,7 @@ const config = loadConfigOrExit(process.env);
 log.level = config.logLevel;
 
 const db = getDb(config.databaseUrl);
-// This host's claim counts; the claim routes (R5b) take it too.
+// This host's claim counts: the reserve route (R5a) reads them, the claim routes (R5b) add to them.
 const claimCounter = new ClaimCounter();
 let server: Server | null = null;
 let jobs: { stop(): Promise<void> } | null = null;
@@ -81,7 +81,7 @@ async function boot(): Promise<void> {
   }
   if (stopping) return;
   // The routes that sign arrive with R5b; until then the signer is only checked here.
-  const app = buildApp({ config, db });
+  const app = buildApp({ config, db, claimCounter });
   server = app.listen(config.port, () => {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');
