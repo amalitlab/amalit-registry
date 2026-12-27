@@ -184,7 +184,8 @@ describe('the two tables have only their columns', () => {
         AND (data_type LIKE 'timestamp%' OR data_type = 'date' OR data_type LIKE 'time%') ORDER BY 1, 2`;
     expect(stamps).toEqual([{ table_name: 'handles', column_name: 'reservation_expires_at' }]);
     const [idCheck] = await testDb.$queryRaw<{ def: string }[]>`
-      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'chk_identities_id'`;
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conname = 'chk_identities_id' AND connamespace = current_schema()::regnamespace`;
     expect(idCheck.def).toContain('[0-9a-f]{32}');
   });
 

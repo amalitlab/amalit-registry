@@ -12,7 +12,7 @@
  * docs/PROMISE.md.
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
-import { isIdentityKey, isNameKey } from '../lib/handleIdentityKeys.js';
+import { isIdentityKey, isNameColumn } from '../lib/handleIdentityKeys.js';
 
 export const ALLOWED_NAME_AND_IDENTITY_TABLES: readonly string[] = [];
 
@@ -53,7 +53,7 @@ export async function findHandleIdentityLinks(db: PrismaClient): Promise<string[
   for (const table of tables) {
     if (ALLOWED_NAME_AND_IDENTITY_TABLES.includes(table)) continue;
     const mine = cols.filter((c) => c.table === table).map((c) => c.column);
-    const name = mine.find(isNameKey);
+    const name = mine.find(isNameColumn);
     const identity = mine.find(isIdentityKey);
     if (name && identity) lines.push(`table ${table} has a name column (${name}) and an identity column (${identity})`);
   }

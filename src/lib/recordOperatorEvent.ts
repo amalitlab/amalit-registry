@@ -5,7 +5,7 @@
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
-import { isIdentityKey, isIdShaped, isNameKey } from './handleIdentityKeys.js';
+import { containsId, isIdentityKey, isIdShaped, isNameKey } from './handleIdentityKeys.js';
 
 export type OperatorTargetKind = 'server' | 'server_key' | 'registry_key' | 'name' | 'identity' | 'suspension' | 'run';
 
@@ -19,25 +19,29 @@ export interface OperatorEvent {
 
 /**
  * True when the row holds a name and an id together (U10). The row is judged by its VALUES as well as its labels:
- *  - an id is an id-shaped string anywhere in the row (`action`, `target`, a `detail` value), or the `identity` target kind, or a
- *    `detail` key that names an identity (normal form, see handleIdentityKeys.ts);
- *  - a name is the `name` target kind, or a `detail` key that names one;
- *  - an id-shaped string is allowed in ONE place only: the `target` of an `identity` row, so no other row can carry an id
- *    beside a name the guard cannot see (a name has no shape);
+ *  - an id is FOUND (handleIdentityKeys `containsId`) in `actor`, `action`, a `detail` key or value, and in `target` unless the
+ *    row is an `identity` row; any id found there is refused, with or without a name beside it, because a name has no shape the
+ *    guard can see;
+ *  - an `identity` row's `target` must BE an id (32 hex), nothing else;
+ *  - a name is the `name` target kind, or a `detail` key that names one; an id is the `identity` kind or a `detail` key that
+ *    names one (normal form, see handleIdentityKeys.ts);
  *  - a `detail` value that is not a string, number, boolean or null is refused: JSON from a script can nest a key the flat type
  *    forbids.
- * A residual the guard cannot close: a free-text value (a `reason`) that happens to be a name has no shape to match.
+ * A residual the guard cannot close: a free-text value that happens to be a name has no shape to match. A key id (`kid`) of
+ * exactly 32 hex characters is refused as a target: mint key ids with a prefix.
  */
 export function holdsNameAndId(event: OperatorEvent): boolean {
   const detail = event.detail ?? {};
   const keys = Object.keys(detail);
   const values = Object.values(detail);
   if (values.some((v) => v !== null && typeof v === 'object')) return true;
-  const strings = [event.action, ...(event.targetKind === 'identity' ? [] : [event.target]), ...values.filter((v): v is string => typeof v === 'string')];
-  const idShapedOutsideIdentityTarget = strings.some(isIdShaped);
+  const identityRow = event.targetKind === 'identity';
+  if (identityRow && !isIdShaped(event.target)) return true;
+  const strings = [event.actor, event.action, ...(identityRow ? [] : [event.target]), ...keys, ...values.filter((v): v is string => typeof v === 'string')];
+  if (strings.some(containsId)) return true;
   const hasName = event.targetKind === 'name' || keys.some(isNameKey);
-  const hasId = event.targetKind === 'identity' || idShapedOutsideIdentityTarget || keys.some(isIdentityKey);
-  return idShapedOutsideIdentityTarget || (hasName && hasId);
+  const hasId = identityRow || keys.some(isIdentityKey);
+  return hasName && hasId;
 }
 
 export async function recordOperatorEvent(tx: Prisma.TransactionClient, event: OperatorEvent): Promise<void> {
