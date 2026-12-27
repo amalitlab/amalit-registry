@@ -7,6 +7,7 @@
  *
  * A script that records an event passes `ctx.actor` to recordOperatorEvent inside its own transaction.
  */
+import { ConfigError } from '../config.js';
 import { RegistryError } from '../lib/errors.js';
 import { OperatorError } from '../lib/operatorError.js';
 import { getDb } from '../lib/db.js';
@@ -57,6 +58,8 @@ export async function executeAdmin(
     }
     return { code: 0, line: 'ok', ...(more && more.length > 0 ? { more: [...more] } : {}) };
   } catch (err) {
+    // A refused configuration names its variables, as the boot does, and never a value (U5).
+    if (err instanceof ConfigError) return { code: 1, line: `failed: config.invalid: ${err.variables.join(' ')}` };
     const code = err instanceof OperatorError ? err.reason : err instanceof RegistryError ? err.code : 'INTERNAL';
     const kids = err instanceof OperatorError ? err.kids : [];
     return { code: 1, line: `failed: ${code}`, ...(kids.length > 0 ? { more: kids.map((k) => `${k.state} ${k.kid}`) } : {}) };

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../config.js';
 import { resetDb, testDb } from '../test/db.js';
 import { executeAdmin, parseArgs } from './runAdmin.js';
 import { recordOperatorEvent } from '../lib/recordOperatorEvent.js';
@@ -34,6 +35,12 @@ describe('runAdmin', () => {
   it('prints a code and never a message when main fails', async () => {
     const out = await executeAdmin(async () => { throw new Error('secret holger'); }, ['--actor', 'a'], env);
     expect(out).toEqual({ code: 1, line: 'failed: INTERNAL' });
+  });
+
+  it('a refused configuration prints the variable names and never a value (#42 item 5)', async () => {
+    const out = await executeAdmin(async () => { loadConfig({ DATABASE_URL: 'not-a-url-MARKER', REGISTRY_PUBLIC_URL: 'x' }); }, ['--actor', 'a'], env);
+    expect(out).toEqual({ code: 1, line: 'failed: config.invalid: DATABASE_URL KMS_KEY_ID REGISTRY_PUBLIC_URL' });
+    expect(out.line).not.toContain('MARKER');
   });
 
   it('parses --key value and --flag', () => {

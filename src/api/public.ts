@@ -9,6 +9,10 @@ import { asyncRoute, sendError } from './respond.js';
 
 const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
+/** The kids of the damaged rows already logged (memory only, never written out), and the most it holds. */
+const unreadableLogged = new Set<string>();
+const MAX_UNREADABLE_LOGGED = 1000;
+
 export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router {
   const router = Router();
 
@@ -45,8 +49,12 @@ export function publicRoutes(deps: { config: Config; db: PrismaClient }): Router
     const keys = rows.flatMap((row) => {
       const jwk = publicP256Of(row.publicJwk);
       if (!jwk) {
-        // A damaged row is left out, and seen: one line with no kid and no key (U4, U5). The boot check refuses one that is `current`.
-        log.warn('jwks.row_unreadable');
+        // A damaged row is left out, and seen: one line with no kid and no key (U4, U5), once per row per process, so a
+        // public route cannot fill the log. The kid is kept in memory only. The boot check refuses one that is `current`.
+        if (!unreadableLogged.has(row.kid) && unreadableLogged.size < MAX_UNREADABLE_LOGGED) {
+          unreadableLogged.add(row.kid);
+          log.warn('jwks.row_unreadable');
+        }
         return [];
       }
       return [{ ...jwk, kid: row.kid, alg: 'ES256', use: 'sig' }];
