@@ -171,6 +171,56 @@ describe('verifyLink', () => {
   });
 });
 
+describe('the hop length cap (check 4)', () => {
+  it('a hop over 1,024 characters is refused even when it is a valid hop (padding in its JSON text)', async () => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const claims = JSON.stringify({ v: 1, iss: 'a', aud: SELF, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
+    const padded = `${claims.slice(0, -1)}${' '.repeat(1100)}}`;
+    const linkWith = async (hop: string): Promise<string> =>
+      sign(srv('a'), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss: 'a', aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops: [hop] });
+    const small = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, claims);
+    const big = await sign(srv('a'), 'EdDSA', { typ: 'amalit-hop+jwt' }, padded);
+    expect(big.length).toBeGreaterThan(1024);
+    await verifyLink(await linkWith(small), ctx());
+    expect((await failure(verifyLink(await linkWith(big), ctx()))).check).toBe(4);
+  });
+});
+
+describe('the jti store is keyed by (iss, jti)', () => {
+  /** The store the doc of `claimJti` asks for: one entry per (issuer, jti), read from the link as the caller parses it. */
+  const store = (): { claim: (token: string) => Promise<boolean>; seen: Set<string> } => {
+    const seen = new Set<string>();
+    return {
+      seen,
+      claim: async (token) => {
+        const p = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { iss: string; jti: string };
+        const key = `${p.iss}\u0000${p.jti}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      },
+    };
+  };
+
+  it('two issuers may use one jti; the same issuer using it twice is a replay (check 2)', async () => {
+    const rc = await testReceipt(keys);
+    const now = TEST_NOW.getTime() / 1000;
+    const hop = (iss: string, aud: string): Promise<string> =>
+      sign(srv(iss), 'EdDSA', { typ: 'amalit-hop+jwt' }, { v: 1, iss, aud, sub: TEST_SUB, rcpt: receiptHash(rc), iat: now - 30 });
+    const linkOf = async (iss: string, hops: string[]): Promise<string> =>
+      sign(srv(iss), 'EdDSA', { typ: 'amalit-link+jwt' }, { v: 1, iss, aud: SELF, iat: now - 5, exp: now + 295, jti: 'AAAAAAAAAAAAAAAAAAAAAA', receipt: rc, hops });
+    const fromA = await linkOf('a', [await hop('a', SELF)]);
+    const fromB = await linkOf('b', [await hop('a', 'b'), await hop('b', SELF)]);
+    const s = store();
+    const withStore = (token: string) => verifyLink(token, ctx({ claimJti: async () => s.claim(token) }));
+    await withStore(fromA);
+    await withStore(fromB); // the same jti, another issuer: not a replay
+    expect((await failure(withStore(fromA))).check).toBe(2);
+    expect(s.seen.size).toBe(2);
+  });
+});
+
 describe('the header is exactly { alg, typ, kid }', () => {
   it('a link or a hop with another header member is refused: check 1 and check 4', async () => {
     const rc = await testReceipt(keys);
