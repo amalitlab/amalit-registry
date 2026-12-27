@@ -11,6 +11,7 @@ You need Node 22, pnpm 11 (`corepack enable`) and PostgreSQL.
 ```sh
 pnpm install
 pnpm prisma generate          # needs DATABASE_URL set; it does not connect
+pnpm build:client                # builds packages/registry-client: `src/` imports it as `@amalit/registry-client`, which resolves to its dist/ (tsc needs it)
 ```
 
 The variables are listed in [`.env.example`](.env.example). They are read from the environment: nothing loads a

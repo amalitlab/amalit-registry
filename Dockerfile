@@ -9,6 +9,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages ./packages/
 RUN pnpm install --frozen-lockfile
+# The shared package is built here, after the install: `src/` imports it as `@amalit/registry-client`, which resolves to its
+# `dist/` (types now; at run time from R6 on, which imports `verifyReceipt`).
+RUN pnpm --dir packages/registry-client build
 
 COPY prisma ./prisma/
 COPY prisma.config.ts tsconfig.json ./
