@@ -159,9 +159,18 @@ describe('addServerKey', () => {
       for (let i = 0; i < 20; i++) {
         await resetDb();
         await realServer();
-        const rev = inTx(a, (t) => revokeServer(t, 'eu'));
-        const addP = resultOf(inTx(b, (t) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() })));
-        const [, added] = await Promise.all([rev, addP]);
+        const startRev = () => inTx(a, (t) => revokeServer(t, 'eu'));
+        const startAdd = () => resultOf(inTx(b, (t) => addServerKey(t, { serverId: 'eu', publicJwk: newPublicJwk() })));
+        let added = '';
+        if (i % 2) {
+          const addP = startAdd();
+          const rev = startRev();
+          [added] = (await Promise.all([addP, rev])) as [string, unknown];
+        } else {
+          const rev = startRev();
+          const addP = startAdd();
+          [, added] = (await Promise.all([rev, addP])) as [unknown, string];
+        }
         expect(['ok', 'SERVER_REVOKED'], `round ${i}: the add answered ${added}`).toContain(added);
         expect(await activeKids(), `round ${i}`).toEqual([]);
       }
@@ -342,9 +351,18 @@ describe('replaceServerKeys (the operator)', () => {
       for (let i = 0; i < 20; i++) {
         await resetDb();
         await realServer();
-        const rev = inTx(a, (t) => revokeServer(t, 'eu'));
-        const rep = resultOf(replace({}, b));
-        const [, replaced] = await Promise.all([rev, rep]);
+        const startRev = () => inTx(a, (t) => revokeServer(t, 'eu'));
+        const startRep = () => resultOf(replace({}, b));
+        let replaced = '';
+        if (i % 2) {
+          const rep = startRep();
+          const rev = startRev();
+          [replaced] = (await Promise.all([rep, rev])) as [string, unknown];
+        } else {
+          const rev = startRev();
+          const rep = startRep();
+          [, replaced] = (await Promise.all([rev, rep])) as [unknown, string];
+        }
         expect(['ok', 'server-revoked'], `round ${i}: the replace answered ${replaced}`).toContain(replaced);
         expect(await activeKids(), `round ${i}`).toEqual([]);
       }
