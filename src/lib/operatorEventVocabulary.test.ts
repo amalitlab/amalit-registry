@@ -64,6 +64,8 @@ describe('the vocabulary of operator events', () => {
       expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', detail: detail as never }), JSON.stringify(detail)).not.toBeNull();
     }
     expect(eventShapeError({ action: 'suspension-lift', targetKind: 'suspension', detail: { identity: ID } })).toBe('detail-key');
+    // The replace event always carries the kid it added (#45 delta review): a null `added` is refused, unlike `retired` of a rotation.
+    expect(eventShapeError({ action: 'server-key-replace', targetKind: 'server', detail: { added: null, revoked: 0, retired: 0 } as never })).toBe('detail-value');
   });
 
   it('refuses a detail key the action does not list, and any detail on an action that lists none', () => {
