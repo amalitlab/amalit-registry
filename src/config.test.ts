@@ -78,6 +78,7 @@ describe('loadConfig: the rate limits and TRUST_PROXY_HOPS (R4)', () => {
       suspendPerHour: 60,
       suspendedPerMinute: 120,
       changesPerMinute: 60,
+      keysPerDay: 5,
     });
   });
 
@@ -93,10 +94,11 @@ describe('loadConfig: the rate limits and TRUST_PROXY_HOPS (R4)', () => {
       LIMIT_SUSPEND_PER_HOUR: '6',
       LIMIT_SUSPENDED_PER_MINUTE: '7',
       LIMIT_CHANGES_PER_MINUTE: '8',
+      LIMIT_KEYS_PER_DAY: '9',
     };
     const c = loadConfig(env);
     expect(c.trustProxyHops).toBe(2);
-    expect(Object.values(c.limits)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(Object.values(c.limits)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
   it('names a limit that is zero, negative or not a whole number, and hops that are not a count', () => {

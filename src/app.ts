@@ -6,6 +6,7 @@
  * Each app has its own rate limits, counted in memory: one app is one host (plan A10).
  */
 import express, { Router, type Express } from 'express';
+import { serverKeyRoutes } from './api/serverKeys.js';
 import { directoryRoutes } from './api/directory.js';
 import { errorHandler, notFound } from './api/errorHandler.js';
 import { nameRoutes } from './api/names.js';
@@ -69,6 +70,7 @@ export function buildApp(
   // The name routes, each mounted by its full path (src/api/names.ts).
   app.use(nameRoutes({ ...deps, limits, requireServer: signed.requireServer }));
   app.use(directoryRoutes(deps, signed));
+  app.use(serverKeyRoutes(deps, signed));
   if (testRoutes) {
     const router = Router();
     testRoutes(router, signed);

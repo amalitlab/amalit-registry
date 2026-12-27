@@ -34,7 +34,7 @@ export interface Config {
   commitWindowSeconds: number;
 }
 
-/** Calls a minute, except `suspendPerHour`. */
+/** Calls a minute, except `suspendPerHour` and `keysPerDay` (keys added a day). */
 export interface Limits {
   publicPerMinute: number;
   badSignaturePerMinute: number;
@@ -44,6 +44,7 @@ export interface Limits {
   suspendPerHour: number;
   suspendedPerMinute: number;
   changesPerMinute: number;
+  keysPerDay: number;
 }
 
 /** Each limit's variable and default. */
@@ -56,6 +57,7 @@ export const LIMIT_VARIABLES = {
   suspendPerHour: ['LIMIT_SUSPEND_PER_HOUR', 60],
   suspendedPerMinute: ['LIMIT_SUSPENDED_PER_MINUTE', 120],
   changesPerMinute: ['LIMIT_CHANGES_PER_MINUTE', 60],
+  keysPerDay: ['LIMIT_KEYS_PER_DAY', 5],
 } as const satisfies Record<keyof Limits, readonly [string, number]>;
 
 /**
