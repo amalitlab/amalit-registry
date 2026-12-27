@@ -9,6 +9,8 @@ export default defineConfig({
     pool: 'forks',
     fileParallelism: false,
     globalSetup: ['./src/test/globalSetup.ts'],
+    // Every file starts from a reset database (#75); this is the registry's run only, not packages/registry-client's own.
+    setupFiles: ['./src/test/resetBeforeFile.ts'],
     env: {
       DATABASE_URL: testDatabaseUrl(),
       NODE_ENV: 'test',
