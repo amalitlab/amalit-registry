@@ -13,7 +13,7 @@ import type { PrismaClient } from './generated/prisma/index.js';
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
  *   through the same request line and error handler.
  */
-export function buildApp(deps: { config: Config; db: PrismaClient }, testRoutes?: (router: Router) => void): Express {
+export function buildApp(deps: { config: Config; db: PrismaClient; now?: () => number }, testRoutes?: (router: Router) => void): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(requestId);

@@ -21,7 +21,7 @@ export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
 }
 
 export function testApp(
-  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; routes?: (router: Router) => void } = {},
+  opts: { env?: NodeJS.ProcessEnv; db?: PrismaClient; now?: () => number; routes?: (router: Router) => void } = {},
 ): Express {
-  return buildApp({ config: testConfig(opts.env), db: opts.db ?? testDb }, opts.routes);
+  return buildApp({ config: testConfig(opts.env), db: opts.db ?? testDb, now: opts.now }, opts.routes);
 }
