@@ -5,6 +5,7 @@ import { addChanges } from '../test/pushFixtures.js';
 import { seedIdentity, seedServer } from '../test/serverFixtures.js';
 import { executeAdmin } from './runAdmin.js';
 import { readStats } from '../lib/readStats.js';
+import { testConfig } from '../test/app.js';
 import { failFlagHours, stats } from './statsScript.js';
 
 beforeEach(() => resetDb());
@@ -112,5 +113,17 @@ describe('readStats marks a server by the same hours as the flag (the rule is th
     } finally {
       delete process.env.PUSH_FAIL_FLAG_HOURS;
     }
+  });
+});
+
+describe('the script and the registry read PUSH_FAIL_FLAG_HOURS the same way (one parser)', () => {
+  it.each(['1', '24', '48', '1000000', '1000001', '9999999', '12345678', '0', '-1', '1.5', 'abc', '1e3', '0x10', '10 h', ' 36 ', ''])('%j', (v) => {
+    let registry = 24; // an unset or blank value takes the default; a wrong one is refused at boot, where this script falls back to the default
+    try {
+      registry = testConfig({ PUSH_FAIL_FLAG_HOURS: v }).push.failFlagHours;
+    } catch {
+      registry = 24;
+    }
+    expect(failFlagHours(v)).toBe(registry);
   });
 });
