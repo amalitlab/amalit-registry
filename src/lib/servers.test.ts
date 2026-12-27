@@ -302,6 +302,36 @@ describe('revokeServer', () => {
     }
   });
 
+  it('a suspension this server sets while the revoke waits for an identity row is not closed behind its back: its identity keeps an open suspension and a state that matches it', async () => {
+    await seedServer(testDb, 'a', 'joined');
+    const first = await seedIdentity(testDb);
+    const late = await seedIdentity(testDb);
+    await seedSuspension(testDb, first, 'a');
+    await testDb.$transaction((t) => refreshIdentityState(t, first));
+    const held = await holdIdentityRow(first); // the revoke locked `first` only (the one open suspension it read) and waits here
+    const c = newClient();
+    try {
+      const revoke = c.$transaction((t) => revokeServer(t, 'a'), { timeout: 30_000 });
+      await waitForLockWait(testDb);
+      // A writer that keeps the R3a/R8a contract: the identity first, then the row, then the refresh, then commit.
+      await testDb.$transaction(async (t) => {
+        await lockIdentities(t, [late]);
+        await t.identitySuspension.create({ data: { identityId: late, serverId: 'a' } });
+        await refreshIdentityState(t, late);
+      });
+      held.release();
+      await held.done;
+      await revoke;
+      expect(await stateOf(first)).toBe('active');
+      // The late suspension was not locked, so it is not closed: the state and the open suspension agree, and a lift can clear it.
+      expect(await testDb.identitySuspension.count({ where: { identityId: late, liftedAt: null } })).toBe(1);
+      expect(await stateOf(late)).toBe('suspended');
+    } finally {
+      held.release();
+      await c.$disconnect();
+    }
+  });
+
   it('a revoke over several ids, in parallel with another server\'s suspension of one of them, neither deadlocks nor leaves a gap', async () => {
     await seedServer(testDb, 'a', 'joined');
     await seedServer(testDb, 'b', 'joined');

@@ -12,7 +12,7 @@
  * added a second one before the replace; the operator sees the kid in the list and revokes it.
  */
 import { calculateJwkThumbprint } from 'jose';
-import type { Prisma } from '../generated/prisma/index.js';
+import { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
 import { publicKeyOf } from './addServer.js';
 import { activeKidsOf, lockServer } from './lockServer.js';
@@ -46,7 +46,13 @@ export async function replaceServerKeys(tx: Prisma.TransactionClient, input: Rep
   if (input.retire.length > 0) {
     await tx.$executeRaw`UPDATE server_keys SET state = 'retired', retired_at = now() WHERE server_id = ${input.serverId} AND state = 'active' AND kid = ANY(${[...input.retire]}::text[])`;
   }
-  await tx.serverKey.create({ data: { kid, serverId: input.serverId, publicJwk: key, state: 'active' } });
+  // The same key replaced into two servers at once: the second insert meets the unique index on `kid` (the row lock serialises one server).
+  try {
+    await tx.serverKey.create({ data: { kid, serverId: input.serverId, publicJwk: key, state: 'active' } });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new OperatorError('key-known');
+    throw err;
+  }
 
   const active = await activeKidsOf(tx, input.serverId);
   if (active.length < 1 || active.length > 2) throw new OperatorError('key-limit');

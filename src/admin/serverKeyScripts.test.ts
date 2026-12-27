@@ -87,6 +87,15 @@ describe('server-key-revoke', () => {
     expect(e).toMatchObject({ actor: 'op', action: 'server-key-revoke', targetKind: 'server_key', target: k2 });
   });
 
+  it('a key that is revoked already: ok, the first revoked_at stays, and no second event is written', async () => {
+    const { k2 } = await twoKeyServer();
+    await executeAdmin(serverKeyRevoke, ['--id', 'eu', '--kid', k2], env);
+    const first = (await testDb.serverKey.findUniqueOrThrow({ where: { kid: k2 } })).revokedAt;
+    expect(await executeAdmin(serverKeyRevoke, ['--id', 'eu', '--kid', k2], env)).toEqual({ code: 0, line: 'ok' });
+    expect((await testDb.serverKey.findUniqueOrThrow({ where: { kid: k2 } })).revokedAt).toEqual(first);
+    expect((await events()).map((e) => e.action)).toEqual(['server-key-revoke']);
+  });
+
   it('the last active key is refused with last-active-key and no event is written', async () => {
     await seedServer(testDb, 'eu');
     const k = (await testDb.serverKey.findFirstOrThrow()).kid;

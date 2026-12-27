@@ -31,10 +31,12 @@ const kidList = (ctx: AdminContext, key: string): string[] => {
   return kids;
 };
 
-async function run<T>(ctx: AdminContext, op: (tx: Prisma.TransactionClient) => Promise<T>, event: (result: T) => OperatorEvent): Promise<T> {
+/** One operation and its event in one transaction; an `event` that answers `null` records none (nothing changed). */
+async function run<T>(ctx: AdminContext, op: (tx: Prisma.TransactionClient) => Promise<T>, event: (result: T) => OperatorEvent | null): Promise<T> {
   return ctx.db.$transaction(async (tx) => {
     const result = await op(tx);
-    await recordOperatorEvent(tx, event(result));
+    const recorded = event(result);
+    if (recorded !== null) await recordOperatorEvent(tx, recorded);
     return result;
   });
 }
@@ -53,7 +55,7 @@ export async function serverKeyReplace(ctx: AdminContext): Promise<string[]> {
   const out = await run(
     ctx,
     (tx) => replaceServerKeys(tx, { serverId, newPublicJwk, revoke, retire }),
-    (r) => ({ actor: ctx.actor, action: 'server-key-replace', targetKind: 'server', target: serverId, detail: { added: r.kid, revoked: revoke.length, retired: retire.length } }),
+    (r) => ({ actor: ctx.actor, action: 'server-key-replace', targetKind: 'server', target: serverId, detail: { added: r.kid, revoked: revoke.length, retired: retire.length } }), // counts of the kids the operator NAMED, not of rows changed
   );
   return out.active.map((kid) => `active ${kid}`);
 }
@@ -61,7 +63,8 @@ export async function serverKeyReplace(ctx: AdminContext): Promise<string[]> {
 export async function serverKeyRevoke(ctx: AdminContext): Promise<void> {
   const serverId = text(ctx, 'id');
   const kid = text(ctx, 'kid');
-  await run(ctx, (tx) => revokeServerKey(tx, { serverId, kid }), () => ({ actor: ctx.actor, action: 'server-key-revoke', targetKind: 'server_key', target: kid }));
+  // A key that was revoked already is a success that changes nothing, and records no event.
+  await run(ctx, (tx) => revokeServerKey(tx, { serverId, kid }), (changed) => (changed ? { actor: ctx.actor, action: 'server-key-revoke', targetKind: 'server_key', target: kid } : null));
 }
 
 export async function suspensionLift(ctx: AdminContext): Promise<void> {
