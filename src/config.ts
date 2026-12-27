@@ -32,6 +32,8 @@ export interface Config {
   reservationTtlSeconds: number;
   /** How long a name stays `pending` after the confirm, and `active` after the commit, for a repeat (R5b, D-2026-12-25-011: 15 minutes). */
   commitWindowSeconds: number;
+  /** The restore state (R12a, #118): read at start. `POST /v1/names/check` still answers joined servers; every other signed route answers 503. */
+  restoreState: boolean;
   /** The push of suspensions and lifts to joined servers (R8b, #14). */
   push: PushConfig;
 }
@@ -124,6 +126,11 @@ export function failFlagHoursOf(raw: string | undefined): number {
 
 const flag = z.enum(['true', 'false']).default('false');
 
+/** `RESTORE_STATE` as a put-back script reads it (R12a): only the exact word `true` (after trimming) is the restore state. */
+export function restoreStateOf(raw: string | undefined): boolean {
+  return (raw ?? '').trim() === 'true';
+}
+
 const limitShape = Object.fromEntries(Object.values(LIMIT_VARIABLES).map(([name, fallback]) => [name, count(1, fallback)])) as Record<
   (typeof LIMIT_VARIABLES)[keyof Limits][0],
   ReturnType<typeof count>
@@ -155,6 +162,7 @@ const schema = z.object({
   PUSH_FAIL_FLAG_HOURS: pushFailFlagHours,
   PUSH_MAX_IN_FLIGHT: count(1, 32),
   PUSH_ALLOW_PRIVATE_ADDRESSES: flag,
+  RESTORE_STATE: flag,
   ...limitShape,
 });
 
@@ -216,6 +224,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     trustProxyHops: v.TRUST_PROXY_HOPS,
     reservationTtlSeconds: v.RESERVATION_TTL_SECONDS,
     commitWindowSeconds: v.COMMIT_WINDOW_SECONDS,
+    restoreState: v.RESTORE_STATE === 'true',
     push: { intervalSeconds: v.PUSH_INTERVAL_SECONDS, failFlagHours: v.PUSH_FAIL_FLAG_HOURS, maxInFlight: v.PUSH_MAX_IN_FLIGHT, allowPrivateAddresses: v.PUSH_ALLOW_PRIVATE_ADDRESSES === 'true' },
     limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,
   };

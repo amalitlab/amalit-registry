@@ -36,6 +36,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `PUSH_FAIL_FLAG_HOURS` | `24` | After this many hours of failing pushes to one server, one `push-failing` operator event is written for it (it stays `joined`). From 1. |
 | `PUSH_MAX_IN_FLIGHT` | `32` | At most this many pushes to servers in the air at once, so servers that hang cannot use up the sockets. From 1. |
 | `PUSH_ALLOW_PRIVATE_ADDRESSES` | `false` | `true` lets a server's `push_url` be `http:` and name a loopback or private address (development and tests only; refused at boot unless `NODE_ENV` is `development` or `test`). Without it a `push_url` must be `https:` and resolve only to public addresses, checked on every connection. |
+| `RESTORE_STATE` | `false` | `true` puts the registry in the restore state (R12a): the registry is closed to servers while the operator puts names and identity numbers back after a restore. `POST /v1/names/check` still answers joined servers; every other signed route answers `503` (`{"error":{"code":"INTERNAL"}}`); the public routes stay open. Read at start (restart to change it). `admin:name-restore` and `admin:identity-restore` refuse unless it is exactly `true` in **their** environment too: set it for the script run as well as for the host. Any value but `true` or `false` stops the boot |
 | `LIMIT_PUBLIC_PER_MINUTE` | `60` | Calls a minute to the public routes, by client address |
 | `LIMIT_BAD_SIGNATURE_PER_MINUTE` | `30` | Signed requests refused a minute, by client address; past it the address is refused before its signature is checked |
 | `LIMIT_SIGNED_PER_MINUTE` | `600` | Signed calls a minute, by server |
@@ -131,6 +132,28 @@ pnpm admin:server-unsuspend --id <server>
 ```
 
 `pnpm admin:suspension-lift --server <server> --id <identity id>` lifts one server's suspension of one identity.
+
+### After a restore: the restore state and the put-back scripts (R12a)
+
+While the operator puts names and identity numbers back after a restore, the registry is closed to servers: start every host with
+`RESTORE_STATE=true`. In that state `POST /v1/names/check` still answers joined servers (they report which names are `free`), and
+every other signed route answers `503`. Reopen it by restarting without the setting. The two scripts refuse (`failed: not-in-restore-state`)
+unless `RESTORE_STATE=true` is also in their own environment:
+
+```sh
+RESTORE_STATE=true OPERATOR=me pnpm admin:name-restore --name <name> [--retire <old name>]
+RESTORE_STATE=true OPERATOR=me pnpm admin:identity-restore --id <identity id>
+```
+
+`name-restore` sets a name that is `free` to `active` and stores **the name only**: no id, no server, no time of taking. With
+`--retire` the old name is set to `retired` in the same transaction (one person never holds two live names after a rename; an old
+name the restore lost is stored as `retired` so nobody can claim it again). A name that is not free (`active`, `retired`, reserved,
+held by a live reservation, a library word or a `tmp-` name) is refused with `failed: name-not-free` and nothing changes.
+`identity-restore` inserts one identity number as `active` and refuses one that exists (`failed: identity-exists`); it takes an id
+and never a name. Neither prints anything but `ok`, neither keeps a copy of what it is given, and each writes one `operator_events` row
+that holds no name (`name-restore`: target `active`, detail `retired` 0 or 1; `identity-restore`: the id). The reports servers send the
+operator are outside the registry: the operator deletes them once names and numbers are back. Never put a name beside an identity
+number in one report or one command line (U10).
 
 ### Suspensions, blocks and the feed (R8a)
 

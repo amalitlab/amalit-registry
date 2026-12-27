@@ -18,6 +18,8 @@ export interface AdminContext {
   db: PrismaClient;
   actor: string;
   args: Record<string, string | true>;
+  /** The environment the script runs in: the put-back scripts read `RESTORE_STATE` from it. */
+  env: NodeJS.ProcessEnv;
 }
 
 export function parseArgs(argv: readonly string[]): Record<string, string | true> {
@@ -53,7 +55,7 @@ export async function executeAdmin(
     const db = getDb(url);
     let more: readonly string[] | void;
     try {
-      more = await main({ db, actor, args });
+      more = await main({ db, actor, args, env });
     } finally {
       await db.$disconnect();
     }
