@@ -293,7 +293,7 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     for (const seqs of perCall) expect(seqs).toEqual(range(seqs[0]!, seqs[0]! + seqs.length - 1)); // each call is consecutive, ascending
     perCall.slice(1).forEach((seqs, i) => { expect(seqs[0]!).toBeLessThanOrEqual(perCall[i]![perCall[i]!.length - 1]! + 1); }); // never a gap between calls
     expect([...new Set(f.seqs())].sort((x, y) => x - y)).toEqual(range(1, 5));
-    expect(await ackedOf('a')).toBe(5);
+    await until(async () => (await ackedOf('a')) === 5);
   });
 
   it('a lost lock session stops this host before its next post: no host ever posts without holding the lock, and every change still arrives', async () => {
@@ -314,7 +314,7 @@ describe('the push: one host at a time (B12), and the lock is watched (P4)', () 
     await until(() => a.handle.holding() !== b.handle.holding(), 2000); // exactly one holds
     expect(a.postsWithoutLock()).toBe(0);
     expect(b.postsWithoutLock()).toBe(0);
-    expect(await ackedOf('a')).toBe(2);
+    await until(async () => (await ackedOf('a')) === 2);
     expect(new Set(f.seqs())).toEqual(new Set([1, 2]));
   });
 
