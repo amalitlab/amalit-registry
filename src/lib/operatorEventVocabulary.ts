@@ -47,6 +47,8 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   // `identity-restore` targets the id it put back, as `identity-block` does.
   'name-restore': { targetKind: 'names', detail: { restored: { kind: 'count' }, retired: { kind: 'count' } } },
   'identity-restore': { targetKind: 'identity', detail: {} },
+  // R12b (amalit-registry#127): `feed-raise` records the feed number before and after the raise, two counts and no name or id (the target is the word `last-seq`).
+  'feed-raise': { targetKind: 'feed', detail: { from: { kind: 'count' }, to: { kind: 'count' } } },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
