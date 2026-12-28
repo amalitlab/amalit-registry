@@ -85,6 +85,26 @@ describe('check-pack.mjs', () => {
     expect(r.stderr).toContain('package/dist/extra.d.ts');
   });
 
+  it('requires `types` and `main` of the manifest even when no exports target names them, and a manifest that names no file at all fails', () => {
+    const repack = (edit: (json: Record<string, unknown>) => void, name: string) => {
+      const dir = mkdtempSync(join(scratch, `${name}-`));
+      ok('tar', ['xzf', built, '-C', dir]);
+      const file = join(dir, 'package/package.json');
+      const json = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      edit(json);
+      writeFileSync(file, JSON.stringify(json));
+      const tgz = join(dir, `${name}.tgz`);
+      ok('tar', ['czf', tgz, '-C', dir, 'package']);
+      return check(tgz);
+    };
+    const onlyTypes = repack((j) => { j.types = './dist/only-types.d.ts'; }, 'types');
+    expect([onlyTypes.status, onlyTypes.stderr]).toEqual([1, expect.stringContaining('package/dist/only-types.d.ts')]);
+    const onlyMain = repack((j) => { j.main = './dist/only-main.js'; }, 'main');
+    expect([onlyMain.status, onlyMain.stderr]).toEqual([1, expect.stringContaining('package/dist/only-main.js')]);
+    const nothing = repack((j) => { delete j.main; delete j.types; delete j.exports; }, 'nothing');
+    expect([nothing.status, nothing.stderr]).toEqual([1, expect.stringContaining('names no file')]);
+  });
+
   it('fails a tarball with no package.json, a file that is not a tarball, no argument and an argument that is missing', () => {
     const dir = mkdtempSync(join(scratch, 'nomanifest-'));
     mkdirSync(join(dir, 'package'));
@@ -137,8 +157,9 @@ describe('where the check is wired', () => {
     expect(pack).toBeGreaterThan(-1);
     expect(checkAt).toBeGreaterThan(pack);
     expect(upload).toBeGreaterThan(checkAt);
-    expect(verify).toMatch(/check-pack\.mjs "\$RUNNER_TEMP\/pkg"\/\*\.tgz/);
-    expect(jobText('publish')).not.toMatch(/check-pack|scripts\/|checkout|pnpm/);
+    expect(verify).toMatch(/node packages\/registry-client\/scripts\/check-pack\.mjs "\$RUNNER_TEMP"\/pkg\/\*\.tgz/);
+    const publishCode = jobText('publish').split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
+    expect(publishCode).not.toMatch(/check-pack|scripts\/|checkout|pnpm/);
     expect(verify).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
     expect(workflow).not.toMatch(/secrets\./);
   });

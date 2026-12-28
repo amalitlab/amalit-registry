@@ -28,6 +28,7 @@ release. A pull request that changes the package does not publish it.
    git tag registry-client-v0.1.0
    git push origin registry-client-v0.1.0
    ```
+   The tarball is also checked from inside (`packages/registry-client/scripts/check-pack.mjs`): it fails unless every file the tarball's own `package.json` names (`main`, `types`, every `exports` target) is listed. Version 0.1.0 reached npm without `dist/` because nothing looked; a version is never reused, so 0.1.1 replaced it. A publish by hand runs the same check (`prepublishOnly` builds first), but the supported path is the tag.
 4. Watch the `publish` run. Job `verify` checks that the tag equals `registry-client-v` and the package's version and that the commit is
    on `main` (`packages/registry-client/scripts/release-guard.sh`), installs with the lockfile, type-checks, tests, builds and packs;
    job `publish` then publishes that tarball with `npm publish --ignore-scripts`, with the OIDC permission and no repository code.
