@@ -10,7 +10,7 @@ afterAll(() => testDb.$disconnect());
 beforeEach(() => resetDb());
 
 const CLEAN: DatabaseSettings = {
-  settings: { log_statement: 'none', log_min_duration_statement: '-1', log_min_duration_sample: '-1', log_transaction_sample_rate: '0', log_parameter_max_length_on_error: '0', log_error_verbosity: 'default', track_commit_timestamp: 'off', shared_preload_libraries: '', session_preload_libraries: '' },
+  settings: { log_statement: 'none', log_min_duration_statement: '-1', log_min_duration_sample: '-1', log_transaction_sample_rate: '0', log_parameter_max_length_on_error: '0', log_error_verbosity: 'terse', track_commit_timestamp: 'off', shared_preload_libraries: '', session_preload_libraries: '' },
   extensions: ['plpgsql'], publications: [], logicalSlots: 0,
 };
 const GOOD_KEY = { keySpec: 'ECC_NIST_P256', keyUsage: 'SIGN_VERIFY', origin: 'AWS_KMS', keyState: 'Enabled' };
@@ -35,7 +35,7 @@ async function run(d: CheckHostDeps): Promise<{ code: number; lines: string[] }>
   const code = await runCheckHost(d, (l) => lines.push(l));
   return { code, lines };
 }
-const line = (lines: string[], check: string) => lines.find((l) => l.split(/\s+/)[1] === check);
+const line = (lines: string[], check: string) => lines.find((l) => l.split(/[\s:]+/)[1] === check);
 
 describe('check:host', () => {
   it('on a good host: every automatic check PASS, the manual lines MANUAL, exit 0', async () => {

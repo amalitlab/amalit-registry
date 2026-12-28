@@ -38,7 +38,9 @@
     "admin:name-reserve": "tsx src/admin/name-reserve.ts",
     "admin:name-unreserve": "tsx src/admin/name-unreserve.ts",
     "admin:names-reserved": "tsx src/admin/names-reserved.ts",
-    "admin:names-import": "tsx src/admin/names-import.ts"
+    "admin:names-import": "tsx src/admin/names-import.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "check:host": "tsx scripts/check-host.ts"
   },
   "dependencies": {
     "@amalit/registry-client": "workspace:*",

@@ -14,6 +14,7 @@ import { createSoftwareSigner } from '../src/lib/signer.js';
 import { postChanges } from '../src/lib/postChanges.js';
 import { TEST_SIGNER_JWK, testApp } from '../src/test/app.js';
 import { resetDb, testDb } from '../src/test/db.js';
+import { seedServer } from '../src/test/serverFixtures.js';
 import { addSigningKey } from '../src/test/signed.js';
 import { publicOf } from '../src/test/keys.js';
 import { runSmoke } from './smoke.js';
@@ -43,7 +44,9 @@ beforeEach(async () => {
   origin = `http://127.0.0.1:${port}`;
   const signer = await createSoftwareSigner(TEST_SIGNER_JWK);
   await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: publicOf(TEST_SIGNER_JWK) as object, state: 'current' } });
-  await testDb.server.create({ data: { id: 'smk', displayName: 'Smoke', baseUrl: 'https://smoke.example.test', region: 'us', prefixCode: 'sm', state: 'joined', canSuspend: true, pushUrl: `http://127.0.0.1:${pushPort}/push` } });
+  await seedServer(testDb, 'smk', 'joined', { pushUrl: `http://127.0.0.1:${pushPort}/push` });
+  await testDb.server.update({ where: { id: 'smk' }, data: { canSuspend: true } });
+  await testDb.serverKey.deleteMany({ where: { serverId: 'smk' } });
   const own = await addSigningKey('smk');
   keyFile = join(dir, 'key.jwk');
   writeFileSync(keyFile, JSON.stringify({ kid: own.kid, ...own.privateKey.export({ format: 'jwk' }) }));
