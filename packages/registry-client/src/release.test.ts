@@ -1,0 +1,127 @@
+/**
+ * The release path (R9c, amalit-registry#17): the guard script the `verify` job runs, and the shape of `publish.yml` that keeps the
+ * OIDC permission away from repository code. Nothing here publishes.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const guard = new URL('../scripts/release-guard.sh', import.meta.url).pathname;
+const workflow = readFileSync(new URL('../../../.github/workflows/publish.yml', import.meta.url), 'utf8');
+const scratch = mkdtempSync(join(tmpdir(), 'release-guard-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const ENV = { ...process.env, GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x' };
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+let counter = 0;
+/** A repository whose package is at `version`, with its commit as `origin/main` unless `onMain` is false. */
+function repo(version = '0.1.0', onMain = true): string {
+  const dir = join(scratch, `r${counter++}`);
+  mkdirSync(join(dir, 'packages/registry-client'), { recursive: true });
+  git(dir, 'init', '-q', '-b', 'work');
+  writeFileSync(join(dir, 'packages/registry-client/package.json'), JSON.stringify({ name: '@amalit/registry-client', version }));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'one');
+  if (onMain) git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return dir;
+}
+const run = (cwd: string, ...args: string[]) => spawnSync('bash', [guard, ...args], { cwd, encoding: 'utf8' });
+
+describe('release-guard.sh', () => {
+  it('passes a tag that is registry-client-v + the package version, on the tagged commit, on main (lightweight or annotated)', () => {
+    const dir = repo();
+    git(dir, 'tag', 'registry-client-v0.1.0');
+    expect(run(dir, 'registry-client-v0.1.0').status).toBe(0);
+    const annotated = repo('0.2.0');
+    git(annotated, 'tag', '-a', 'registry-client-v0.2.0', '-m', 'release');
+    expect(run(annotated, 'registry-client-v0.2.0').status).toBe(0);
+  });
+
+  it('refuses a tag that is not registry-client-v and a plain X.Y.Z', () => {
+    const dir = repo();
+    for (const tag of ['v0.1.0', 'registry-client-v0.1', 'registry-client-v01.0.0', 'registry-client-v0.1.0-rc1', 'registry-client-0.1.0', 'registry-client-v0.1.0 ']) {
+      git(dir, 'tag', '-f', tag.trim(), 'HEAD');
+      const r = run(dir, tag);
+      expect(r.status, tag).toBe(1);
+      expect(r.stderr).toContain('is not registry-client-v');
+    }
+  });
+
+  it('refuses a tag that does not equal the package version', () => {
+    const dir = repo('0.1.0');
+    git(dir, 'tag', 'registry-client-v0.2.0');
+    const r = run(dir, 'registry-client-v0.2.0');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('does not match the package version');
+  });
+
+  it('refuses a commit that is not on origin/main, a missing origin/main, a checkout that is not the tagged commit, and no tag', () => {
+    const off = repo('0.1.0');
+    writeFileSync(join(off, 'packages/registry-client/note'), 'later');
+    git(off, 'add', '-A');
+    git(off, 'commit', '-q', '-m', 'two');
+    git(off, 'tag', 'registry-client-v0.1.0');
+    const notOnMain = run(off, 'registry-client-v0.1.0');
+    expect([notOnMain.status, notOnMain.stderr]).toEqual([1, expect.stringContaining('is not on main')]);
+
+    const bare = repo('0.1.0', false);
+    git(bare, 'tag', 'registry-client-v0.1.0');
+    const noMain = run(bare, 'registry-client-v0.1.0');
+    expect([noMain.status, noMain.stderr]).toEqual([1, expect.stringContaining('origin/main is not fetched')]);
+
+    const moved = repo('0.1.0');
+    git(moved, 'tag', 'registry-client-v0.1.0');
+    writeFileSync(join(moved, 'packages/registry-client/note'), 'later');
+    git(moved, 'add', '-A');
+    git(moved, 'commit', '-q', '-m', 'two');
+    const other = run(moved, 'registry-client-v0.1.0');
+    expect([other.status, other.stderr]).toEqual([1, expect.stringContaining('not the tagged commit')]);
+
+    expect(run(moved).status).toBe(2);
+  });
+});
+
+/** The text of one job: from its key to the next job key, or the end. */
+function job(name: string): string {
+  const start = workflow.indexOf(`\n  ${name}:\n`);
+  expect(start, name).toBeGreaterThan(-1);
+  const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z][a-z-]*:\n/);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
+describe('publish.yml', () => {
+  it('starts on a registry-client-v tag only, and is the file npm matches', () => {
+    expect(workflow).toMatch(/^on:\n {2}push:\n {4}tags:\n {6}- 'registry-client-v\*'\n/m);
+    expect(workflow).not.toMatch(/pull_request|branches:|workflow_dispatch|schedule:/);
+  });
+
+  it('verify holds contents: read and no id-token; it checks out, guards, installs by the lockfile, tests, builds and packs', () => {
+    const verify = job('verify');
+    expect(verify).toMatch(/permissions:\n {6}contents: read\n/);
+    expect(verify).not.toContain('id-token');
+    for (const step of ['release-guard.sh', 'pnpm install --frozen-lockfile', 'registry-client typecheck', 'registry-client test', 'registry-client build', 'npm pack', 'upload-artifact']) expect(verify, step).toContain(step);
+    expect(verify).toContain('persist-credentials: false');
+  });
+
+  it('publish holds id-token: write and runs no repository code: no checkout, no pnpm, no install of the repository, no script of it', () => {
+    const publish = job('publish');
+    expect(publish).toMatch(/permissions:\n {6}contents: read\n {6}id-token: write\n/);
+    expect(publish).toContain('environment: npm-publish');
+    expect(publish).not.toMatch(/actions\/checkout|pnpm|npm ci|bash |scripts\//);
+    expect(publish).not.toMatch(/npm install(?! -g --ignore-scripts npm@)/);
+    expect(publish).toMatch(/npm publish --ignore-scripts "\.\/\$tgz"/);
+    expect(publish).toContain('needs: verify');
+    // every npm publish ignores scripts
+    for (const line of publish.split('\n').filter((l) => l.includes('npm publish'))) expect(line).toContain('--ignore-scripts');
+    // and the OIDC permission is in no other job
+    expect(workflow.match(/^\s+id-token:/gm)).toHaveLength(1);
+  });
+});

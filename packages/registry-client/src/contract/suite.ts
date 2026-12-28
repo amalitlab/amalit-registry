@@ -17,8 +17,9 @@ import { generateServerKeyPair } from '../request.js';
 
 export interface ContractTarget {
   /**
-   * A client for a joined server. At least `a` and `b` exist, and `a` has `can_suspend`. With `key`, a client that signs with that
-   * key instead of the server's own (the case that adds a key).
+   * A client for a joined server. Four exist: `a` (with `can_suspend`), `b` (without), `c` (a claim limit of 2 a day, for the case
+   * that exhausts it) and `d` (a server of its own for the case that fills the day's key limit of 5). With `key`, a client that signs
+   * with that key instead of the server's own (the case that adds a key).
    */
   client(serverId: string, key?: { kid: string; privateJwk: JsonWebKey }): RegistryClient;
   /** Lets the reservation window (60 minutes) and the commit window (15 minutes) pass: moves every deadline back by `seconds`. */
@@ -130,6 +131,13 @@ export function registryContract(describeTarget: () => Promise<ContractTarget>):
       expect((await b.reserve(name('lapse-confirmed'))).reservation).toBeTruthy();
     }, 30_000);
 
+    it('release after the commit changes nothing: the name stays active and a repeated commit still returns the receipt', async () => {
+      const { reservation, receipt } = await claim(a, name('rel-final'));
+      await a.release(reservation);
+      expect(await stateOf(b, name('rel-final'))).toBe('active');
+      expect((await a.commit(reservation)).receipt).toBe(receipt);
+    }, 30_000);
+
     it('an organization claim returns no id, and its receipt has no sub', async () => {
       const claimed = await claim(a, name('org'), 'org');
       expect(claimed.id).toBeUndefined();
@@ -228,6 +236,57 @@ export function registryContract(describeTarget: () => Promise<ContractTarget>):
       const activeKeys = own.directory.servers.find((s) => s.id === 'b')!.keys.filter((k) => k.state === 'active');
       expect(activeKeys).toHaveLength(1);
       expect(await codeOf(b.retireKey(activeKeys[0]!.kid))).toBe('LAST_ACTIVE_KEY');
+    }, 30_000);
+
+    // R9c, gate condition 2: the rules changed since the issue was drafted, each as far as a client can see it.
+
+    it('the daily claim limit counts at the reserve: a reserve that is released still counts, a refused reserve does not, and CLAIM_LIMIT_REACHED carries Retry-After', async () => {
+      const c = target.client('c'); // its limit is 2 a day
+      expect(await codeOf(c.reserve('tmp-refused'))).toBe('NAME_TAKEN'); // a refusal is not a claim
+      const first = await c.reserve(name('limit-1'));
+      await c.release(first.reservation); // given back to the name, not to the day's count
+      await c.reserve(name('limit-2'));
+      const err = await c.reserve(name('limit-3')).then(() => undefined, (e: unknown) => e as { code?: string; retryAfter?: number });
+      expect(err?.code).toBe('CLAIM_LIMIT_REACHED');
+      expect(err?.retryAfter).toBe(3600);
+      // the limit is checked before the name is looked at
+      expect(await codeOf(c.reserve('tmp-refused'))).toBe('CLAIM_LIMIT_REACHED');
+      // and it is this server's own: b is not held up
+      expect((await b.reserve(name('limit-b'))).reservation).toBeTruthy();
+    }, 30_000);
+
+    it('a server may lift without can_suspend: b\'s unsuspend answers the state, lifts nothing of a\'s, and an unknown id is IDENTITY_UNKNOWN', async () => {
+      const { id } = await claim(a, name('lift'));
+      expect(await a.suspend(id!)).toEqual({ state: 'suspended' });
+      expect(await b.unsuspend(id!)).toEqual({ state: 'suspended' }); // b has set no suspension of its own
+      expect((await a.suspended('')).ids).toContain(id);
+      expect(await a.unsuspend(id!)).toEqual({ state: 'active' });
+      expect(await b.unsuspend(id!)).toEqual({ state: 'active' });
+      expect(await codeOf(b.unsuspend('0'.repeat(32)))).toBe('IDENTITY_UNKNOWN');
+    }, 30_000);
+
+    it('a server may add five keys in a day, counting its first, and the sixth is RATE_LIMITED', async () => {
+      // Never more than two active: add a key with the one in use, then retire the one before it with the new one.
+      let client = target.client('d');
+      let current: string | undefined;
+      const first = await client.directory();
+      if (first.notModified) throw new Error('a first read cannot be notModified');
+      current = first.directory.servers.find((s) => s.id === 'd')!.keys.find((k) => k.state === 'active')!.kid;
+      for (let n = 0; n < 4; n++) {
+        const next = await generateServerKeyPair();
+        await client.addKey(next.publicJwk);
+        client = target.client('d', { kid: next.kid, privateJwk: next.privateJwk });
+        await client.retireKey(current);
+        current = next.kid;
+      }
+      // its own key and four added: five in the day
+      expect(await codeOf(client.addKey((await generateServerKeyPair()).publicJwk))).toBe('RATE_LIMITED');
+      // the refused call made no key: five are listed for d, one of them active
+      const dir = await client.directory();
+      if (dir.notModified) throw new Error('a first read cannot be notModified');
+      const own = dir.directory.servers.find((s) => s.id === 'd')!.keys;
+      expect(own).toHaveLength(5);
+      expect(own.filter((k) => k.state === 'active')).toHaveLength(1);
     }, 30_000);
   });
 }

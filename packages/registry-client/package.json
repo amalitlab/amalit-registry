@@ -1,6 +1,6 @@
 {
   "name": "@amalit/registry-client",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "What the Amalit registry and its clients share: token types and, from later slices, their schemas.",
   "type": "module",
   "license": "MIT",
@@ -11,10 +11,17 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./fake": {
+      "types": "./dist/fake/fakeRegistry.d.ts",
+      "import": "./dist/fake/fakeRegistry.js"
+    },
     "./contract": {
       "types": "./dist/contract/suite.d.ts",
       "import": "./dist/contract/suite.js"
     }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist",

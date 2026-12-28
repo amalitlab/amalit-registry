@@ -20,8 +20,10 @@ afterAll(() => testDb.$disconnect());
 
 async function realRegistry(): Promise<ContractTarget> {
   await resetDb();
-  const servers = new Map<string, TestServer>([['a', await seedSigningServer('a')], ['b', await seedSigningServer('b')]]);
+  const servers = new Map<string, TestServer>();
+  for (const id of ['a', 'b', 'c', 'd']) servers.set(id, await seedSigningServer(id));
   await testDb.server.update({ where: { id: 'a' }, data: { canSuspend: true } });
+  await testDb.server.update({ where: { id: 'c' }, data: { claimLimitPerDay: 2 } });
   const signer = publicOf(TEST_SIGNER_JWK);
   const { createSoftwareSigner } = await import('../lib/signer.js');
   const kid = (await createSoftwareSigner(TEST_SIGNER_JWK)).kid;
