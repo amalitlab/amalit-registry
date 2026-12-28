@@ -96,11 +96,22 @@ first server joins alone).
 6. **Add the first server**: `pnpm admin:server-add --id <id> --name <display name> --url <https address> --region <region> --prefix-code <code> --push-url <https address> --public-jwk <file>`,
    then `pnpm admin:server-approve --id <id>`, then `pnpm admin:server-set --id <id> --listed true` (and `--can-suspend true` for a server that
    may suspend). **The first server joins alone**: no other server is approved until its names are claimed.
-7. **The smoke test**: `pnpm smoke --registry https://registry.amalit.ai --server-id <id> --key-file <key file> --push-port <port>` from a
-   machine the server's `push_url` reaches. It reserves, confirms and commits a name, verifies the receipt, checks the name, and (when the
-   server may suspend) suspends the new identity, receives the pushed change and lifts it. It prints one line per step, no name and no id.
+7. **The smoke test, in two parts.** It signs as a server, so the operator never needs the real server's private key.
+   - *The names (the first server's own key).* The first server's administrator runs it on that server's host, with that server's own key file:
+     `pnpm smoke --registry https://registry.amalit.ai --server-id <first server id> --key-file <that server's key file>`, **without** `--push-port`
+     (it prints `ok push: not run`: the real server's `push_url` is its real endpoint, and the smoke run must never push to it). It reserves,
+     confirms and commits a name, verifies the receipt against the directory's keys and checks the name is `active`. One line per step, no name,
+     no id.
+   - *The push (a throw-away server of the operator's own), only after the first server has claimed its names* (until then the first server joins
+     alone). Make a new key pair for it, `pnpm admin:server-add --id smoke-1 ... --push-url <https address of the operator's machine> --public-jwk <file>`,
+     `pnpm admin:server-approve --id smoke-1`, `pnpm admin:server-set --id smoke-1 --can-suspend true` (not listed). In production a `push_url` must be
+     `https:` and public, so put a TLS terminator on the operator's machine that forwards to the port the smoke run listens on (confirm on the host
+     which machine and port). Then `pnpm smoke --registry https://registry.amalit.ai --server-id smoke-1 --key-file <its key file> --push-port <that port>`:
+     it suspends the new identity, receives the pushed change, verifies it and lifts it. Afterwards revoke the throw-away server
+     (`pnpm admin:server-revoke --id smoke-1 --confirm smoke-1`; note it, see [Backups](#backups-operator)). A pushed change goes to every joined
+     server, so the real servers also receive that one suspension and its lift: it names the smoke run's own identity and is lifted at once.
    **Each run leaves one `active` name behind** (`smoke-` and 12 hex characters), and a retired name is never freed: never run it in a loop.
-   The output is the evidence for the first deployment: keep it in the issue.
+   The output of both runs is the evidence for the first deployment: keep it in the issue.
 
 **Trying it first: the two-host test.** `deploy/two-hosts/run.sh` starts one PostgreSQL, two registry containers from one image behind a
 load balancer with no sticky sessions, adds and approves a server, runs the smoke test and the contract suite through the load balancer, and

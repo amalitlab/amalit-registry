@@ -17,13 +17,10 @@ proxy_set_header X-Forwarded-Proto $scheme;
 # The name and receipt routes: the access log has no client address, and the ERROR log for these locations goes nowhere. nginx's error log
 # cannot be reformatted: each entry holds the client's address and the request line, so an upstream failure on /v1/names/reserve would
 # record which server asked. (An error before a location is chosen is logged by the server's own error_log: keep that one at `crit`.)
-location /v1/names/ {
-    access_log /var/log/nginx/registry-names.log registry_noaddr;
-    error_log /dev/null crit;
-    proxy_pass http://registry_upstream;
-}
-
-location /v1/receipts/ {
+# ONE case-insensitive regex, mirroring `NAME_PATHS` in src/api/requestLog.ts: the registry (Express) serves /V1/NAMES/check and
+# /v1/Receipts/x too, and a case-sensitive prefix would let those fall to `location /` and be logged WITH the address. nginx merges
+# repeated slashes and decodes the path before it matches, as the registry's own line does.
+location ~* ^/+v1/+(names|receipts)(/|$) {
     access_log /var/log/nginx/registry-names.log registry_noaddr;
     error_log /dev/null crit;
     proxy_pass http://registry_upstream;

@@ -72,6 +72,13 @@ describe('the runbook', () => {
     expect(at.every((i) => i >= 0), String(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(first).toMatch(/docs\/MIGRATION\.md/);
+    // The smoke run signs as a server the operator holds a key for: the first server's own run has no push, the push half uses a throw-away server.
+    expect(first).toMatch(/that server's own key file/);
+    expect(first).toMatch(/\*\*without\*\* `--push-port`/);
+    expect(first).toMatch(/throw-away server/);
+    expect(first).toMatch(/only after the first server has claimed its names/);
+    expect(first).toMatch(/admin:server-revoke --id smoke-1/);
+    expect(first).toMatch(/must never push to it/);
   });
 
   it('every command and the compose file set NODE_ENV=development, never test, and say a software key is for tests only', () => {

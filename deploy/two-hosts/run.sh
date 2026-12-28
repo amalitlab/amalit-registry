@@ -68,9 +68,10 @@ step "the contract suite through the load balancer"
 REGISTRY_URL="$BASE" CONTRACT_DATABASE_URL=postgresql://registry:registry@127.0.0.1:5433/registry \
   pnpm -s vitest run --config deploy/two-hosts/vitest.config.ts --testNamePattern '^(?!.*the daily claim limit counts at the reserve)'
 
-step "both containers served requests (the registry's own request lines: one per request)"
+step "both containers served requests of the runs (the registry's own request lines: one per request; health checks do not count)"
 for host in registry-a registry-b; do
-  served=$($COMPOSE logs --no-log-prefix "$host" | grep -c '"route"' || true)
+  # Only the routes the smoke and contract runs call (/v1/...): the containers' own /healthz checks also leave a request line on each host.
+  served=$($COMPOSE logs --no-log-prefix "$host" | grep -c '"route":"/v1/' || true)
   echo "$host served $served requests"
   [ "$served" -gt 0 ] || die "$host served no request: the load balancer is not spreading them"
 done
@@ -90,6 +91,9 @@ $COMPOSE stop registry-a registry-b >/dev/null
 # Name routes first, with both upstreams down (nginx would log the failure with the client's address in its error log).
 client 'wget -q -O /dev/null --header "Content-Type: application/json" --post-data "{\"names\":[\"x\"]}" http://lb/v1/names/check || true'
 client 'wget -q -O /dev/null http://lb/v1/receipts/x || true'
+# The registry serves these routes in any letter case: the same address-free log must take them.
+client 'wget -q -O /dev/null --header "Content-Type: application/json" --post-data "{\"names\":[\"x\"]}" http://lb/V1/NAMES/check || true'
+client 'wget -q -O /dev/null http://lb/v1/Receipts/x || true'
 sleep 1
 if $COMPOSE logs --no-log-prefix lb 2>&1 | grep -F "$CLIENT_IP" >/dev/null; then
   die "the load balancer's own output holds the client address after a name-route request"
