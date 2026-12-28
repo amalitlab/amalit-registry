@@ -134,3 +134,11 @@ describe('the two-host compose file and run', () => {
     expect(workflow).toMatch(/bash deploy\/two-hosts\/run\.sh/);
   });
 });
+
+describe('the build', () => {
+  it('tsconfig.build.json compiles src only: scripts/ joined tsconfig.json for the type check, and a rootDir of src cannot hold it (pnpm build failed with TS6059)', () => {
+    const build = JSON.parse(read('tsconfig.build.json')) as { include?: string[]; compilerOptions?: { rootDir?: string } };
+    expect(build.compilerOptions?.rootDir).toBe('./src');
+    expect(build.include).toEqual(['src/**/*']);
+  });
+});
