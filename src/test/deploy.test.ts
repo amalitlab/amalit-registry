@@ -53,13 +53,16 @@ describe('the proxy (deploy/nginx)', () => {
     expect(code(locations) + code(twoHostsConf)).not.toMatch(/\$request_body/);
   });
 
-  it('/v1/names/ and /v1/receipts/ use the format without the address, and their error log goes nowhere', () => {
-    for (const loc of ['location /v1/names/', 'location /v1/receipts/']) {
-      const b = block(locations, loc);
-      expect(b, loc).toMatch(/access_log\s+\S+\s+registry_noaddr;/);
-      expect(b, loc).toMatch(/error_log\s+\/dev\/null\s+crit;/);
-      expect(b, loc).not.toMatch(/proxy_cache\b/);
-    }
+  it('the name and receipt routes are ONE case-insensitive location (the registry serves them in any letter case, requestLog NAME_PATHS is /i), with the format without the address and an error log that goes nowhere', () => {
+    const src = read('src/api/requestLog.ts');
+    expect(/const NAME_PATHS = \/(.+)\/i;/.exec(src)?.[1]).toBe('\\/+v1\\/+(names|receipts)(\\/|$)');
+    const header = 'location ~* ^/+v1/+(names|receipts)(/|$)';
+    const b = block(locations, header);
+    expect(b).toMatch(/access_log\s+\S+\s+registry_noaddr;/);
+    expect(b).toMatch(/error_log\s+\/dev\/null\s+crit;/);
+    expect(b).not.toMatch(/proxy_cache\b/);
+    // No case-sensitive prefix location for the two routes is left beside it.
+    expect(code(locations)).not.toMatch(/location\s+\/v1\/(names|receipts)\//);
     // The route that is not a name route never uses the address-free format by accident, and the general log never covers a name route.
     expect(block(locations, 'location / ')).toMatch(/registry;/);
   });
@@ -113,6 +116,8 @@ describe('the two-host compose file and run', () => {
     for (const part of [
       'pnpm -s smoke --registry "$BASE"', 'vitest run --config deploy/two-hosts/vitest.config.ts', 'registry-a registry-b',
       'registry-names.log', 'control failed', 'down -v', 'trap cleanup EXIT', 'stop registry-a registry-b',
+      '/V1/NAMES/check', '/v1/Receipts/x', // a differently cased name route reaches the same address-free log
+      "grep -c '\"route\":\"/v1/", // only the routes the smoke and contract runs call: the containers' own /healthz checks do not count
     ]) expect(runSh, part).toContain(part);
     expect(runSh).toMatch(/BASE=http:\/\/localhost:8080/);
     // The one case left out of the balancer run is named, with its reason (the claim counter settles across hosts once a minute).
