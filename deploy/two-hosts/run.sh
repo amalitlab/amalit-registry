@@ -61,8 +61,12 @@ step "the smoke run through the load balancer"
 pnpm -s smoke --registry "$BASE" --server-id smoke --key-file "$WORK/smoke.jwk" --push-port 9100
 
 step "the contract suite through the load balancer"
+# One case is left out, on purpose: "the daily claim limit counts at the reserve". Each host counts claims in memory and settles with the
+# others once a minute (plan A10, D-2026-12-25-009 as amended: "the limit holds across hosts after their flushes"), so with two hosts the
+# limit is exact per host and eventual across them: a run through a round-robin balancer cannot see CLAIM_LIMIT_REACHED on the third claim.
+# The single-host run (src/test/contract.test.ts) keeps that case.
 REGISTRY_URL="$BASE" CONTRACT_DATABASE_URL=postgresql://registry:registry@127.0.0.1:5433/registry \
-  pnpm -s vitest run --config deploy/two-hosts/vitest.config.ts
+  pnpm -s vitest run --config deploy/two-hosts/vitest.config.ts --testNamePattern '^(?!.*the daily claim limit counts at the reserve)'
 
 step "both containers served requests (the registry's own request lines: one per request)"
 for host in registry-a registry-b; do

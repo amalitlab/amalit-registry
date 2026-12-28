@@ -115,6 +115,9 @@ describe('the two-host compose file and run', () => {
       'registry-names.log', 'control failed', 'down -v', 'trap cleanup EXIT', 'stop registry-a registry-b',
     ]) expect(runSh, part).toContain(part);
     expect(runSh).toMatch(/BASE=http:\/\/localhost:8080/);
+    // The one case left out of the balancer run is named, with its reason (the claim counter settles across hosts once a minute).
+    expect(runSh).toMatch(/--testNamePattern '\^\(\?!\.\*the daily claim limit counts at the reserve\)'/);
+    expect(runSh).toMatch(/eventual across them/);
     expect(runSh.split('\n')[0]).toBe('#!/usr/bin/env bash');
   });
 

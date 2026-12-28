@@ -118,6 +118,7 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 - `pnpm admin:server-approve --id eu` (a server is approved by Amalit by hand, one at a time)
 - `pnpm admin:server-set --id eu --listed true --can-suspend true` (also `--claim-limit-per-day`, `--push-url`, `--name`, `--region`)
 - `pnpm admin:server-suspend --id eu` and `pnpm admin:server-unsuspend --id eu`
+- A server's daily claim limit (`--claim-limit-per-day`) is counted in memory on each host and settled across hosts once a minute: with more than one host it is exact per host and eventual across them (a server can pass it by a few claims for up to a minute). With one host, as at launch, it is exact.
 - `pnpm admin:server-revoke --id eu --confirm eu` (revoke is for good; note it, see [Backups](#backups-operator))
 
 **Server keys**
