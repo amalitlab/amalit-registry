@@ -44,6 +44,15 @@ describe('release-guard.sh', () => {
     expect(run(annotated, 'registry-client-v0.2.0').status).toBe(0);
   });
 
+  it('accepts registry-client-v0.1.1 on the commit that holds this package\'s version, and refuses 0.1.0 there', () => {
+    const current = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+    const dir = repo(current);
+    git(dir, 'tag', `registry-client-v${current}`);
+    expect(run(dir, `registry-client-v${current}`).status).toBe(0);
+    git(dir, 'tag', 'registry-client-v0.1.0');
+    expect(run(dir, 'registry-client-v0.1.0').status).toBe(current === '0.1.0' ? 0 : 1);
+  });
+
   it('refuses a tag that is not registry-client-v and a plain X.Y.Z', () => {
     const dir = repo();
     for (const tag of ['v0.1.0', 'registry-client-v0.1', 'registry-client-v01.0.0', 'registry-client-v0.1.0-rc1', 'registry-client-0.1.0', 'registry-client-v0.1.0 ']) {

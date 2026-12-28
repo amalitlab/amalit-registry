@@ -76,8 +76,7 @@ describe('the built package', () => {
     expect(JSON.parse(out)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
-  it('version 0.1.0, public access, and only dist and vectors are published', () => {
-    expect(manifest.version).toBe('0.1.0');
+  it('public access, and only dist and vectors are published', () => {
     expect(manifest.publishConfig).toEqual({ access: 'public' });
     expect(manifest.files).toEqual(['dist', 'vectors']);
   });
