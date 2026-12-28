@@ -3,7 +3,6 @@
  * as `src/test/contract.test.ts`, over HTTP to `REGISTRY_URL` (the load balancer), with the servers seeded by SQL into the one database
  * (`CONTRACT_DATABASE_URL`). The cases move the reservation windows by SQL too, so both hosts see the same moved deadlines.
  */
-import { randomBytes } from 'node:crypto';
 import { afterAll } from 'vitest';
 import { PrismaClient } from '../../src/generated/prisma/index.js';
 import { RegistryClient, generateServerKeyPair, type RegistryKeyView } from '../../packages/registry-client/src/index.js';
@@ -17,15 +16,15 @@ afterAll(() => db.$disconnect());
 
 async function throughTheLoadBalancer(): Promise<ContractTarget> {
   const servers = new Map<string, { serverId: string; kid: string; privateJwk: Record<string, unknown> }>();
-  const tag = randomBytes(3).toString('hex');
   // Four servers of this run: `a` may suspend, `c` has a claim limit of 2 a day (the suite's cases name them a, b, c, d).
   for (const id of ['a', 'b', 'c', 'd']) {
     const pair = await generateServerKeyPair();
-    const server = `ct${tag}${id}`;
+    // The suite's cases name the servers a, b, c and d (the directory case expects a and b), so the ids are those letters.
+    const server = id;
     await db.server.create({
       data: {
-        id: server, displayName: `Contract ${id}`, baseUrl: `https://${server}.example.test`, region: 'us', state: 'joined', listed: false,
-        handlePrefix: `tmp-${tag}${id}-`, pushUrl: `https://${server}.example.test/push`, approvedAt: new Date(),
+        id: server, displayName: `Contract ${id}`, baseUrl: `https://contract-${id}.example.test`, region: 'us', state: 'joined', listed: false,
+        handlePrefix: `tmp-${id}x-`, pushUrl: `https://contract-${id}.example.test/push`, approvedAt: new Date(),
         canSuspend: id === 'a', ...(id === 'c' ? { claimLimitPerDay: 2 } : {}),
       },
     });
