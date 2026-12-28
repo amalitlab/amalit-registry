@@ -42,6 +42,10 @@ jobs:
       - name: Pack
         run: mkdir -p "$RUNNER_TEMP/pkg" && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pkg"
         working-directory: packages/registry-client
+      # The pack is checked from inside: every file the tarball's own manifest names must be in it (0.1.0 went out without dist/).
+      # Here, in `verify`, which holds no secret; `publish` runs no repository code.
+      - name: Check the tarball lists every file its manifest names
+        run: node packages/registry-client/scripts/check-pack.mjs "$RUNNER_TEMP"/pkg/*.tgz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package

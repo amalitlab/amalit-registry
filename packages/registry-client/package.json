@@ -31,7 +31,8 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
-    "vectors:check": "tsx scripts/make-vectors.ts --check"
+    "vectors:check": "tsx scripts/make-vectors.ts --check",
+    "prepublishOnly": "pnpm run build && node scripts/check-pack.mjs --fresh"
   },
   "dependencies": {
     "jose": "^6.1.3",
