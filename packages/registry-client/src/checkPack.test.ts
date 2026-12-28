@@ -139,7 +139,7 @@ describe('where the check is wired', () => {
     return next === -1 ? rest : rest.slice(0, next + 1);
   };
 
-  it('the package version is 0.1.1 or later: 0.1.0 is on npm and a version is never reused', () => {
+  it('the package version is past 0.1.1: 0.1.0 and 0.1.2 are on npm and a version is never reused', () => {
     const [major, minor, patch] = manifest.version.split('.').map(Number) as [number, number, number];
     expect(major > 0 || minor > 1 || (minor === 1 && patch > 0)).toBe(true);
     expect(manifest.version).not.toBe('0.1.0');
