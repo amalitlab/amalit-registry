@@ -1,0 +1,15 @@
+# The http-level part of the proxy in front of the registry (R12, amalit-registry#20). Included inside `http { }` (a conf.d file is).
+# A Choice (not in the plan): what runs in front of the registry on us.amalit.ai's host was not read: confirm on the host, adapt, and keep
+# the four properties of the runbook: TLS, no client address in the log of the name and receipt routes, no body anywhere, caching only of
+# the two public GET routes.
+
+# The general access log: time, method, route (no query string), status, timing. It holds the client address: only for routes that
+# say nothing about a person (`/healthz`, `/v1/info`, the public lists). The name and receipt routes use the second format.
+log_format registry '$time_iso8601 $remote_addr $request_method $uri $status $request_time';
+
+# For /v1/names/ and /v1/receipts/: the same fields WITHOUT the client address (U4, U8). Never add `$remote_addr`, `$http_x_forwarded_for`,
+# `$request_body`, `$request` or `$request_uri` (the last two carry a query string).
+log_format registry_noaddr '$time_iso8601 $request_method $uri $status $request_time';
+
+# The one cache: the two public GET routes (U8). Nothing else is ever cached. The registry sends `Cache-Control: public, max-age=...` itself.
+proxy_cache_path /var/cache/nginx/registry levels=1:2 keys_zone=registry_public:1m max_size=10m inactive=10m use_temp_path=off;

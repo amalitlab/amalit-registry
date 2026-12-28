@@ -1,0 +1,37 @@
+# The proxy in front of the registry at registry.amalit.ai (R12, amalit-registry#20): a conf.d file (it is included inside `http { }`).
+# A Choice (not in the plan): the proxy on us.amalit.ai's host was not read. Confirm on the host; adapt; keep the four properties of
+# docs/RUNBOOK.md (TLS; no client address in the log of the name and receipt routes; no body anywhere; caching only the two public GETs).
+#
+# Install: copy this file to conf.d/registry.conf and the two other files of this directory to /etc/nginx/registry/ (the paths below), then
+# `nginx -t` and reload. Set TRUST_PROXY_HOPS=1 on the registry (one proxy in front). The registry's own X-Forwarded-For handling is
+# described in docs/RUNBOOK.md (Settings).
+
+include /etc/nginx/registry/registry-http.conf.example;
+
+# One registry host at launch (B12). To add a host, add its address here: round-robin, NO sticky sessions (no ip_hash, no hash, no sticky).
+upstream registry_upstream {
+    server 127.0.0.1:4100;
+}
+
+server {
+    listen 80;
+    server_name registry.amalit.ai;
+    access_log off;
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name registry.amalit.ai;
+
+    # Confirm on the host where the certificate and the key are (the paths are placeholders).
+    ssl_certificate     /etc/ssl/registry.amalit.ai/fullchain.pem;
+    ssl_certificate_key /etc/ssl/registry.amalit.ai/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # Errors before a location is chosen.
+    error_log /var/log/nginx/registry-error.log crit;
+
+    include /etc/nginx/registry/registry-locations.conf.example;
+}

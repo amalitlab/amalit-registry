@@ -4,6 +4,8 @@ Amalit's global name registry: unique handles and org names across servers, iden
 The service's public promise is [`docs/PROMISE.md`](docs/PROMISE.md). The plan is
 [amalitlab/amalit-registry#1](https://github.com/amalitlab/amalit-registry/issues/1).
 
+The registry runs at `registry.amalit.ai`, on Amalit's servers in the United States. To deploy and operate it, follow [`docs/RUNBOOK.md`](docs/RUNBOOK.md): the first deployment, the settings, the backups and the restore steps, the host check (`pnpm check:host`) and the smoke test (`pnpm smoke`).
+
 ## Develop
 
 You need Node 22, pnpm 11 (`corepack enable`) and PostgreSQL.

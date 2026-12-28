@@ -1,0 +1,37 @@
+name: two-hosts
+
+# R12 (amalit-registry#20): two registry containers behind a load balancer with no sticky sessions; the smoke test and the contract suite run
+# through the load balancer. Only when a change touches what a deployment is made of. (The software signer here is for this test only.)
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'prisma/**'
+      - 'packages/**'
+      - 'deploy/**'
+      - 'scripts/**'
+      - 'Dockerfile'
+      - '.github/workflows/two-hosts.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  two-hosts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # `prisma generate` reads DATABASE_URL and does not connect.
+      DATABASE_URL: postgresql://registry:registry@127.0.0.1:5433/registry
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma generate
+      - run: pnpm build:client
+      - run: bash deploy/two-hosts/run.sh
