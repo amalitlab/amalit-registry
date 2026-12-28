@@ -140,7 +140,7 @@ describe('pnpm smoke', () => {
   });
 
   it('refuses a missing flag, an unknown flag and a key file that is no key, with one FAIL line and no value', async () => {
-    for (const argv of [[], ['--registry', origin], ['--registry', origin, '--server-id', 'smk', '--key-file', keyFile, '--wat', '1']]) {
+    for (const argv of [[], ['--registry', origin], ['--registry', origin, '--server-id', 'smk', '--key-file', keyFile, '--wat', '1'], ['--registry', origin, '--registry', origin, '--server-id', 'smk', '--key-file', keyFile], ['--registry', origin, '--server-id', 'smk', '--key-file', keyFile, '--push-port', '0'], ['--registry', origin, '--server-id', 'smk', '--key-file', keyFile, '--push-port', '70000']]) {
       const lines: string[] = [];
       expect(await runSmoke(argv, (l) => lines.push(l)), argv.join(' ')).toBe(1);
       expect(lines).toHaveLength(1);

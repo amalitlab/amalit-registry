@@ -104,13 +104,15 @@ describe('check:host', () => {
   });
 
   it('FAIL on a signer that throws (the line says only that), and on a signature that does not verify', async () => {
-    const good = (await deps()).signer;
     const bad = await run(await deps({ signer: async () => { throw new Error('secret-detail-xyz'); } }));
     expect(line(bad.lines, 'signer')).toMatch(/^FAIL /);
     expect(bad.lines.join('\n')).not.toContain('secret-detail-xyz');
-    const s = await good();
-    const wrong = await run(await deps({ signer: async () => ({ ...s, signDigest: async () => new Uint8Array(64) }) }));
-    expect(line(wrong.lines, 'signer')).toMatch(/^FAIL /);
+    // The same key (so the kid and the public half match the current row), but a signature that is not one: only the verify can refuse it.
+    const base = await deps();
+    const s = await base.signer();
+    expect(line((await run(base)).lines, 'signer')).toMatch(/^PASS /);
+    const wrong = await run({ ...base, signer: async () => ({ ...s, signDigest: async () => new Uint8Array(64) }) });
+    expect(line(wrong.lines, 'signer')).toMatch(/^FAIL .*does not verify/);
   });
 
   it.each([
