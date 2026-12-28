@@ -198,6 +198,8 @@ function signerOf(kind: 'kms' | 'software', present: Record<string, string>): Si
 }
 
 const VARIABLES = Object.keys(schema.shape) as (keyof typeof schema.shape)[];
+/** Every variable the configuration reads (R12: the runbook's settings table is held to this list by a test). */
+export const CONFIG_VARIABLES: readonly string[] = VARIABLES;
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   // An empty or blank variable counts as unset, so that `FOO=` in an env file takes the default or is named missing.
