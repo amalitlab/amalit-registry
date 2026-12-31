@@ -458,3 +458,54 @@ describe('FakeRegistry', () => {
     }
   });
 });
+
+// R14a (amalit-registry#21): the presenting phase of a reissue, as the registry answers it.
+describe('FakeRegistry: reissue (presenting)', () => {
+  it('outside a reissue the route answers REISSUE_CLOSED', async () => {
+    const { a } = await scene();
+    expect(await codeOf(a.reissue({ done: true }))).toBe('REISSUE_CLOSED');
+  });
+
+  it('openReissue makes the old key reissue_only and a new one current, and notes what servers hold; it issues nothing', async () => {
+    const { fake, a, b } = await scene();
+    const one = await claim(a, nm('one'));
+    const two = await claim(a, nm('two'));
+    const oldKid = fake.registryKeys().find((k) => k.state === 'current')!.kid;
+    fake.openReissue();
+    const states = Object.fromEntries(fake.registryKeys().map((k) => [k.kid, k.state]));
+    expect(states[oldKid]).toBe('reissue_only');
+    expect(Object.values(states).filter((s) => s === 'current')).toHaveLength(1);
+    expect(() => fake.openReissue()).toThrow();
+    const answer = await a.reissue({ held: [one.receipt, 'junk', two.receipt], done: true });
+    expect(answer).toEqual({ held: [{ status: 'noted' }, { status: 'refused', code: 'RECEIPT_INVALID' }, { status: 'noted' }], done: true });
+    expect(JSON.stringify(answer)).not.toContain(one.receipt);
+    expect(fake.reissueNotes().map((n) => [n.kind, n.server, n.id])).toEqual([['held', 'a', one.id], ['held', 'a', two.id]]);
+    // b is not the holder; a name that is not active is stale; after done a list is BAD_REQUEST
+    expect((await b.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'refused', code: 'NOT_HOLDER' }]);
+    expect(await codeOf(a.reissue({ gone: [] , held: [one.receipt] }))).toBe('BAD_REQUEST');
+    expect(fake.reissueNotes()).toHaveLength(2);
+  });
+
+  it('notes gone and orphaned names for active names only, and a rename with an old-key receipt is REISSUE_OPEN', async () => {
+    const { fake, a, b } = await scene();
+    const held = await claim(b, nm('held'));
+    const name = verifyName(held.receipt);
+    fake.openReissue();
+    await a.reissue({ gone: [name, nm('nowhere')], orphaned: [name] });
+    expect(fake.reissueNotes().map((n) => [n.kind, n.server])).toEqual([['gone', 'a'], ['orphaned', 'a']]);
+    const { reservation } = await a.reserve(nm('new'));
+    expect(await codeOf(b.confirm({ reservation, kind: 'user', previousReceipt: held.receipt }))).toBe('REISSUE_OPEN');
+  });
+
+  it('refuses what the registry refuses: an invalid name or a list over 100 is BAD_REQUEST, and the client refuses the list before any call', async () => {
+    const { fake, a } = await scene();
+    fake.openReissue();
+    expect(await codeOf(a.reissue({ gone: ['NOT A NAME'] }))).toBe('BAD_REQUEST');
+    expect(await codeOf(Promise.resolve().then(() => a.reissue({ orphaned: Array.from({ length: 101 }, (_v, i) => `n${i}`) })))).toBe('BAD_REQUEST');
+    expect(fake.calls().filter((c) => c.path === '/v1/receipts/reissue')).toHaveLength(1);
+  });
+});
+
+function verifyName(receipt: string): string {
+  return (JSON.parse(Buffer.from(receipt.split('.')[1]!, 'base64url').toString('utf8')) as { name: string }).name;
+}

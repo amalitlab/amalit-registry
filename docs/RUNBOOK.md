@@ -57,6 +57,7 @@ table equal to that list. "Production" says whether the production deployment se
 | `TRUST_PROXY_HOPS` | `0` | the number of proxies in front | Must match, or the per-address limits count the proxy instead of the client |
 | `RESERVATION_TTL_SECONDS` | `3600` | default | How long a reservation holds a name (1 to 3600) |
 | `COMMIT_WINDOW_SECONDS` | `900` | default | The commit window (1 to 900) |
+| `REISSUE_MAX_NOTES_PER_SERVER` | `10000` | default | During a reissue, the most `gone` and `orphaned` notes one server may hold (`REISSUE_NOTE_LIMIT` past it); `held` notes are never capped |
 | `PUSH_INTERVAL_SECONDS` | `10` | default | How often the push holder wakes without a change |
 | `PUSH_FAIL_FLAG_HOURS` | `24` | default | Hours of failing pushes before a `push-failing` event for that server |
 | `PUSH_MAX_IN_FLIGHT` | `32` | default | Pushes in the air at once |
@@ -139,7 +140,8 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 
 **The registry's key**
 - `pnpm admin:registry-key-add --kms-key-id <id>`: the first key is `current`, a later one is `verify_only`.
-- `pnpm admin:registry-key-rotate --kid <kid>`: routine rotation (the old key stays `verify_only`).
+- `pnpm admin:registry-key-rotate --kid <kid>`: routine rotation (the old key stays `verify_only`). Both key scripts refuse while a reissue runs (`reissue-running`).
+- `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. Judging, issuing and the close are R14b.
 
 **Names and identities**
 - `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only).

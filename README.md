@@ -34,6 +34,7 @@ The variables are listed in [`.env.example`](.env.example). They are read from t
 | `TRUST_PROXY_HOPS` | `0` | How many proxies in front of the registry add `X-Forwarded-For` (Express's `trust proxy`). At `0` the client address is the connection's: behind a proxy every caller would then be one address, so set it there (R12) |
 | `RESERVATION_TTL_SECONDS` | `3600` | How long a name reservation holds the name (R5a), from 1 to `3600`: the promise says "up to about an hour", so a larger value stops the boot |
 | `COMMIT_WINDOW_SECONDS` | `900` | How long a name stays `pending` after the confirm, and `active` after the commit (so a repeat of either call, after a lost answer, still works), from 1 to `900`: the promise says "up to about an hour" in all, so a larger value stops the boot |
+| `REISSUE_MAX_NOTES_PER_SERVER` | `10000` | During a reissue (R14a), the most `gone` and `orphaned` notes one server may present in a run; past it the route answers `REISSUE_NOTE_LIMIT`. `held` notes are never capped. From 1 |
 | `PUSH_INTERVAL_SECONDS` | `10` | How often the host that holds the push lock wakes without a change (and probes its lock connection), and how often another host tries to take the lock over; a change wakes the holder at once. From 1. |
 | `PUSH_FAIL_FLAG_HOURS` | `24` | After this many hours of failing pushes to one server, one `push-failing` operator event is written for it (it stays `joined`). From 1. |
 | `PUSH_MAX_IN_FLIGHT` | `32` | At most this many pushes to servers in the air at once, so servers that hang cannot use up the sockets. From 1. |
@@ -234,6 +235,8 @@ A name is claimed in three signed calls: `POST /v1/names/reserve` (a reservation
 can be repeated for `COMMIT_WINDOW_SECONDS` if its answer is lost: a repeated confirm answers the same `id`, a repeated commit
 the same receipt, byte for byte, from any host. The row has one window: the confirm sets it to `COMMIT_WINDOW_SECONDS` from then, the commit sets it again from the commit, and every repeat (of either call) is answered until that window ends and does not move it. So a repeated confirm after the commit is bounded by the commit's window. A repeated confirm with the other `kind` is `BAD_REQUEST`. The receipt waits in the
 `handles` row sealed with a key derived from the reservation token (`src/lib/seal.ts`), so a copy of the table cannot read it.
+
+**Reissue (R14a).** `POST /v1/receipts/reissue` `{ held?, gone?, orphaned?, done? }` (lists up to 100) answers `{ held?, done }`: during a run, each `held` receipt under the old key is `noted` or `refused` (`RECEIPT_INVALID`, `NOT_HOLDER`, `RECEIPT_STALE`); outside a run it is `REISSUE_CLOSED`. It issues nothing. `pnpm admin:reissue-open` opens a run (see docs/RUNBOOK.md).
 
 The daily claim limit counts a claim when it is **reserved**, so a server cannot hold many reservations and confirm them later; a
 reservation that is released or lapses stays counted for the day, because the registry keeps no server beside a reservation.

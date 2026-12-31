@@ -21,6 +21,8 @@ describe('the vocabulary of operator events', () => {
       'push-failing',
       'registry-key-add',
       'registry-key-rotate',
+      'reissue-open',
+      'reissue-refused',
       'server-add',
       'server-approve',
       'server-key-replace',

@@ -42,6 +42,9 @@ export interface RegistryClientOptions {
 export type NameCheck = { name: string; state: 'free' | 'active' | 'taken' } | { name: string; error: { code: 'NAME_INVALID' } };
 export interface RegistryInfo { name: string; version: string; apiVersions: string[]; prefixLength: number; promise: string }
 export interface FeedChange { seq: number; id: string; change: 'suspended' | 'lifted' }
+/** One `held` receipt's answer on the reissue route (R14a): `noted`, or `refused` with the reason. */
+export type ReissueHeldResult = { status: 'noted' } | { status: 'refused'; code: 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' };
+export interface ReissueInput { held?: string[]; gone?: string[]; orphaned?: string[]; done?: boolean }
 export type DirectoryAnswer = { notModified: true } | { notModified: false; directory: Directory; etag: string };
 
 /** The longest id prefix a server may ask about: far under a whole id (32), and far over any prefix the registry accepts. */
@@ -66,6 +69,13 @@ const checkSchema = z.object({
 const reserveSchema = z.object({ reservation: z.string().min(1), expiresAt: z.string().min(1) });
 const confirmSchema = z.object({ id: z.string().regex(ID).optional(), commitBy: z.string().min(1) });
 const commitSchema = z.object({ receipt: z.string().min(1) });
+const reissueSchema = z.object({
+  held: z.array(z.union([
+    z.object({ status: z.literal('noted') }).strict(),
+    z.object({ status: z.literal('refused'), code: z.enum(['RECEIPT_INVALID', 'NOT_HOLDER', 'RECEIPT_STALE']) }).strict(),
+  ])).optional(),
+  done: z.boolean(),
+}).strict();
 const stateSchema = z.object({ state: z.string().min(1) });
 const changesSchema = z.object({
   changes: z.array(z.object({ seq: z.number().int().min(1), id: z.string().regex(ID), change: z.enum(['suspended', 'lifted']) })).optional(),
@@ -134,6 +144,26 @@ export class RegistryClient {
 
   commit(reservation: string): Promise<{ receipt: string }> {
     return this.json({ method: 'POST', path: '/v1/names/commit', body: { reservation } }, commitSchema);
+  }
+
+  /**
+   * `POST /v1/receipts/reissue` (R14a): during a reissue of the registry's key, what this server holds. `held` are receipts it holds as holder
+   * (up to 100), `gone` the names of accounts it held and deleted, `orphaned` names of receipts it stores whose holder is `revoked`, then
+   * `done`. Nothing is issued by this call; each `held` receipt is answered `noted` or `refused` with a code. Outside a reissue the registry
+   * answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`. Lists over 100 are refused here, before any call.
+   */
+  reissue(input: ReissueInput): Promise<{ held?: ReissueHeldResult[]; done: boolean }> {
+    for (const list of [input.held, input.gone, input.orphaned]) {
+      if (list !== undefined && (!Array.isArray(list) || list.length > 100 || list.some((v) => typeof v !== 'string'))) throw new RegistryClientError('BAD_REQUEST');
+    }
+    if (input.done !== undefined && typeof input.done !== 'boolean') throw new RegistryClientError('BAD_REQUEST');
+    const body = {
+      ...(input.held === undefined ? {} : { held: input.held }),
+      ...(input.gone === undefined ? {} : { gone: input.gone }),
+      ...(input.orphaned === undefined ? {} : { orphaned: input.orphaned }),
+      ...(input.done === undefined ? {} : { done: input.done }),
+    };
+    return this.json({ method: 'POST', path: '/v1/receipts/reissue', body }, reissueSchema).then((a) => ({ ...(a.held === undefined ? {} : { held: a.held }), done: a.done }));
   }
 
   /** `POST /v1/names/release`: 204, also for a token that matches no reservation. */

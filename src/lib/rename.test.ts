@@ -10,6 +10,7 @@ import { buildHop, generateServerKeyPair, verifyReceipt } from '../../packages/r
 import { resetDb, testDb } from '../test/db.js';
 import { TEST_SIGNER_JWK } from '../test/app.js';
 import { publicOf } from '../test/keys.js';
+import { openRun } from '../test/reissueFixtures.js';
 import { newClient } from '../test/serverFixtures.js';
 import { checkNames } from './checkNames.js';
 import { commitName } from './commitName.js';
@@ -326,5 +327,38 @@ describe('two renames from one receipt', () => {
     expect(await codeOf(commit(hostA, reservation))).toBe('RECEIPT_STALE');
     expect(await rowOf('new-name')).toBeUndefined();
     expect((await checkNames(testDb, ['new-name']))[0]).toEqual({ name: 'new-name', state: 'free' });
+  });
+});
+
+// R14a (amalit-registry#21): during a real reissue run, the old key's receipts are accepted only on /v1/receipts/reissue.
+describe('during a reissue', () => {
+  it('a rename with a receipt under the old key answers REISSUE_OPEN', async () => {
+    const old = await makeActive('old-name');
+    const { oldKid } = await openRun();
+    expect((await testDb.registryKey.findUniqueOrThrow({ where: { kid: oldKid } })).state).toBe('reissue_only');
+    const reservation = await reserve('new-name');
+    expect(await codeOf(confirm({ db: hostA.db, pool: noIdPool }, reservation, { previousReceipt: old.receipt }))).toBe('REISSUE_OPEN');
+    // nothing changed: the new name is still only reserved, the old one active
+    expect((await rowOf('new-name'))!.state).toBe('reserved');
+    expect((await rowOf('old-name'))!.state).toBe('active');
+  });
+
+  it('a rename with a receipt already under the new key works', async () => {
+    const run = await openRun();
+    const confirmUnderNew = async (reservation: string, previousReceipt?: string) =>
+      confirmName(
+        { db: hostA.db, signer: run.k2, issuer: ISSUER, pool: previousReceipt ? noIdPool : hostA.pool, commitWindowSeconds: 900 },
+        { reservation, kind: 'user', caller: eu, ...(previousReceipt === undefined ? {} : { previousReceipt }) },
+      );
+    const first = await reserve('new-key-name');
+    await confirmUnderNew(first);
+    const { receipt } = await commit(hostA, first);
+    expect(payloadOf(receipt).name).toBe('new-key-name');
+    const second = await reserve('renamed');
+    await confirmUnderNew(second, receipt);
+    const renamed = await commit(hostA, second);
+    expect(payloadOf(renamed.receipt).name).toBe('renamed');
+    expect((await rowOf('new-key-name'))!.state).toBe('retired');
+    expect((await rowOf('renamed'))!.state).toBe('active');
   });
 });
