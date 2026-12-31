@@ -26,3 +26,4 @@ export { COPY_MAX_AGE_SECONDS, IAT_SKEW_SECONDS, verifyChain, verifyLink, type V
 export { seqStep, stepOf, verifyChange, type VerifiedChange } from './change.js';
 export { BIND_METHODS, bindClaimSchema, MAX_TEAM, changeClaimsSchema, hopClaimsSchema, linkClaimsSchema, receiptClaimsSchema, type BindClaim, type BindMethod, type ChangeClaims, type HopClaims, type LinkClaims } from './schemas.js';
 export { type RegistryClientErrorExtra } from './errors.js';
+export { isRehomeCallCode, isReissueCallCode, REHOME_CALL_CODES, REISSUE_CALL_CODES, REISSUE_ITEM_CODES, type RehomeCallCode, type ReissueCallCode, type ReissueItemCode } from './reissueCodes.js';

@@ -517,6 +517,19 @@ describe('FakeRegistry: reissue (presenting)', () => {
     expect(await codeOf(b.confirm({ reservation, kind: 'user', previousReceipt: held.receipt }))).toBe('REISSUE_OPEN');
   });
 
+  it('REISSUE_NOTE_LIMIT: past the cap of gone and orphaned notes the whole call is refused and leaves no note of it; other servers and held are untouched', async () => {
+    const { fake, a, b } = await scene({ maxNotesPerServer: 2 });
+    const names: string[] = [];
+    for (let i = 0; i < 3; i++) names.push(verifyName((await claim(a, nm(`cap${i}`))).receipt));
+    const held = await claim(b, nm('theirs'));
+    fake.openReissue();
+    expect((await a.reissue({ gone: names.slice(0, 2) })).done).toBe(false);
+    expect(await codeOf(a.reissue({ orphaned: [names[2]!] }))).toBe('REISSUE_NOTE_LIMIT');
+    expect(fake.reissueNotes().filter((n) => n.server === 'a')).toHaveLength(2);
+    expect((await b.reissue({ held: [held.receipt] })).held).toEqual([{ status: 'noted' }]);
+    expect(fake.reissueNotes().filter((n) => n.server === 'b')).toHaveLength(1);
+  });
+
   it('refuses what the registry refuses: an invalid name or a list over 100 is BAD_REQUEST, and the client refuses the list before any call', async () => {
     const { fake, a } = await scene();
     fake.openReissue();

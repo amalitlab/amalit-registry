@@ -244,7 +244,11 @@ export class FakeRegistry {
   private rehomeRun: { server: string; notes: Array<{ name: string; server: string; verdict: 'noted' | 'review' | 'approved' | 'refused' }> } | null = null;
   private readonly routes: Map<string, Route>;
 
-  constructor(options: { url?: string; now?: Date } = {}) {
+  /** The most `gone` and `orphaned` notes one server may hold in a reissue (the registry's `REISSUE_MAX_NOTES_PER_SERVER`, default 10000). */
+  private readonly maxNotesPerServer: number;
+
+  constructor(options: { url?: string; now?: Date; maxNotesPerServer?: number } = {}) {
+    this.maxNotesPerServer = options.maxNotesPerServer ?? 10_000;
     const url = options.url ?? 'https://registry.test';
     let origin: string;
     try {
@@ -970,6 +974,7 @@ export class FakeRegistry {
     const newKid = this.currentKey().kid;
     for (const name of [...gone, ...orphaned]) if (verdictOf(name) === 'invalid') throw new Refusal('BAD_REQUEST');
     const out: { held?: HeldAnswer[]; done: boolean } = { done: alreadyDone };
+    const notesBefore = [...run.notes];
     if (input.held !== undefined) {
       out.held = [];
       for (const receipt of held) {
@@ -996,6 +1001,15 @@ export class FakeRegistry {
         if (this.names.get(name)?.state !== 'active') continue;
         if (!run.notes.some((n) => n.kind === kind && n.name === name && n.server === server.id)) run.notes.push({ name, server: server.id, kind });
       }
+    }
+    // The caps, as the registry has them: the whole call is refused and nothing it noted stays (`REISSUE_NOTE_LIMIT`). `gone` and `orphaned` notes
+    // per server are capped by the configuration; one name takes at most 8 `held` notes from one server; the number of names is never capped.
+    const mine = run.notes.filter((n) => n.server === server.id);
+    const perName = new Map<string, number>();
+    for (const n of mine) if (n.kind === 'held') perName.set(n.name, (perName.get(n.name) ?? 0) + 1);
+    if (mine.filter((n) => n.kind !== 'held').length > this.maxNotesPerServer || [...perName.values()].some((n) => n > 8)) {
+      run.notes = notesBefore;
+      throw new Refusal('REISSUE_NOTE_LIMIT');
     }
     if (input.done === true) {
       run.done.add(server.id);
