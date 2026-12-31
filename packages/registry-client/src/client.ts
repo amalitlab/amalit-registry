@@ -219,7 +219,7 @@ export class RegistryClient {
    * decision. Outside a rehome the registry answers `REHOME_CLOSED`; a chain it does not accept, `RECEIPT_INVALID`; a name no longer active,
    * `RECEIPT_STALE`. Never log the receipt or the hops.
    */
-  rehome(input: RehomeInput): Promise<RehomeAnswer> {
+  async rehome(input: RehomeInput): Promise<RehomeAnswer> {
     if (typeof input.receipt !== 'string' || !Array.isArray(input.hops) || input.hops.length < 1 || input.hops.length > 8 || input.hops.some((h) => typeof h !== 'string') || typeof input.storedAt !== 'string') {
       throw new RegistryClientError('BAD_REQUEST');
     }
