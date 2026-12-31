@@ -376,8 +376,11 @@ describe('the canary over a whole reissue', () => {
       const issued = json(await send(after, server, '/v1/receipts/reissue', { held: [org.receipt, two.receipt, 'canary-bad-receipt-string'] }));
       expect(issued.held.map((h: { status: string }) => h.status)).toEqual(['issued', 'issued', 'refused']);
       for (const h of issued.held) if (h.receipt) markers.push(h.receipt);
-      const linked = json(await send(after, other, '/v1/receipts/reissue', { linked: [org.receipt, forged], linkedDone: true }));
-      expect(linked.linked.map((h: { status: string }) => h.status)).toEqual(['matches', 'review']);
+      // A mismatch needs an active name since #144: another id for canary-reissue-one; the forged name, never active, is `invalid`.
+      const otherId = await forgeReceipt({ name: 'canary-reissue-one', server: SERVER_MARKER, sub: 'f'.repeat(32) });
+      markers.push(otherId);
+      const linked = json(await send(after, other, '/v1/receipts/reissue', { linked: [org.receipt, otherId, forged], linkedDone: true }));
+      expect(linked.linked.map((h: { status: string }) => h.status)).toEqual(['matches', 'review', 'invalid']);
       expect((await executeAdmin(issueMain, ['--actor', 'ops', '--server', 'canaryother', '--all-linked', '--decision', 'refuse'], env)).line).toBe('ok');
       expect((await send(after, server, '/v1/receipts/reissue', { linkedDone: true })).status).toBe(200);
       expect((await executeAdmin(reissueCloseMain(closeKms), ['--actor', 'ops', '--digest-kms-key-id', 'wrap', '--confirm', 'close'], env)).line).toBe('ok');

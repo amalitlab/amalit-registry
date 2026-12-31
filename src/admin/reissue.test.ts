@@ -94,6 +94,8 @@ describe('reissue-issue', () => {
   it('--all-linked settles every open linked note of one server with one event row', async () => {
     await presented();
     await judge();
+    // Active names (a `linked` receipt for any other is `invalid` and stores nothing, #144).
+    await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('zed', 'active'), ('yan', 'active')`;
     await present('b', { linked: [await forgeReceipt({ name: 'zed', server: 'a' }), await forgeReceipt({ name: 'yan', server: 'a' })] });
     const answer = await issue('--server', 'b', '--all-linked', '--decision', 'refuse');
     expect(answer.line).toBe('ok');
