@@ -101,6 +101,7 @@ export function reissueCloseMain(kms: CloseKms) {
     return [
       `reissue closed: ${closed.oldKid} is revoked; the notes, the done lists and the run are deleted`,
       `${n} ${n === 1 ? 'name' : 'names'} stayed without a good receipt: there is no way back for ${n === 1 ? 'it' : 'them'} (rehome and a later reissue refuse a receipt under the revoked key)`,
+      'Not counted: names whose new receipt was ready but never fetched (the registry keeps no record of what it issued).',
       ...(closed.incomplete.length > 0 ? [`accepted without linkedDone: ${closed.incomplete.join(', ')}`] : []),
       `The digest key's wrapping key is disabled and scheduled for deletion in ${DELETION_DAYS} days (longer than the 3-day backup window).`,
       'Every chain whose hops name an old receipt ends here: people link again from the holder.',

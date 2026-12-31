@@ -291,7 +291,7 @@ describe('the data key', () => {
 });
 
 describe('done', () => {
-  it('is recorded once; later `gone` and `orphaned` lists from that server are refused, and so is held under the old key (R14b: only the new key after `done`)', async () => {
+  it('is recorded once; later `gone` and `orphaned` lists from that server are refused, and held under the old key is REISSUE_CLOSED (R14b: only the new key after `done`)', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
     await makeReceipt('bob', 'b');
     await openRun();
@@ -299,7 +299,7 @@ describe('done', () => {
     expect(await present('a', { done: true })).toEqual({ done: true });
     expect(await testDb.reissueDone.count()).toBe(1);
     for (const input of [{ gone: ['bob'] }, { orphaned: ['bob'] }]) expect(await codeOf(present('a', input))).toBe('BAD_REQUEST');
-    expect(await present('a', { held: [receipt] })).toEqual({ held: [{ status: 'refused', code: 'RECEIPT_INVALID' }], done: true });
+    expect(await present('a', { held: [receipt] })).toEqual({ held: [{ status: 'refused', code: 'REISSUE_CLOSED' }], done: true });
     expect(await notes()).toHaveLength(1);
     // another server is unaffected
     expect(await present('b', { gone: ['alice'] })).toEqual({ done: false });

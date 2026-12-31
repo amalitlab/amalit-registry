@@ -45,10 +45,11 @@ export interface FeedChange { seq: number; id: string; change: 'suspended' | 'li
 /**
  * One `held` receipt's answer on the reissue route. Presenting (R14a): `noted`, or `refused` with the reason. Judged (R14b): `issued` with the
  * new receipt; `review` (the operator reviews the name); `refused` without a code (the operator refused it); or `refused` with a code.
+ * `REISSUE_CLOSED` as an item's code (judged only) is a receipt under a key other than the exposed one: it is still good, keep it.
  */
 export type ReissueHeldResult =
   | { status: 'noted' }
-  | { status: 'refused'; code: 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' }
+  | { status: 'refused'; code: 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' | 'REISSUE_CLOSED' }
   | { status: 'issued'; receipt: string }
   | { status: 'review' }
   | { status: 'refused' };
@@ -87,7 +88,7 @@ const commitSchema = z.object({ receipt: z.string().min(1) });
 const reissueSchema = z.object({
   held: z.array(z.union([
     z.object({ status: z.literal('noted') }).strict(),
-    z.object({ status: z.literal('refused'), code: z.enum(['RECEIPT_INVALID', 'NOT_HOLDER', 'RECEIPT_STALE']) }).strict(),
+    z.object({ status: z.literal('refused'), code: z.enum(['RECEIPT_INVALID', 'NOT_HOLDER', 'RECEIPT_STALE', 'REISSUE_CLOSED']) }).strict(),
     z.object({ status: z.literal('issued'), receipt: z.string().min(1) }).strict(),
     z.object({ status: z.literal('review') }).strict(),
     z.object({ status: z.literal('refused') }).strict(),

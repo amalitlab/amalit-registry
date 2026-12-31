@@ -12,7 +12,9 @@
  *    two with different ids (`reissue-ambiguous`: the operator then refuses, and the person links again after the close); when another
  *    server already has the name (`reissue-name-held-elsewhere`: another server's note is `clean` or `settled`, so its receipt may already
  *    be fetched, or it holds the name under a key other than the exposed one, whose receipt stays good; Victor's FIT point 6 on #141); or
- *    when the id is already settled `issue` for another name in this run (`reissue-id-has-name`: one id has one name, Bo 8255144382). Each
+ *    when the id is already settled `issue` for another name in this run, or held for another name under a key other than the exposed
+ *    one, whatever its verdict, since that receipt stays good (`reissue-id-has-name`: one id has one name, Bo 8255144382, Victor
+ *    8256427867). Each
  *    refusal changes nothing, so the note stays `review`, and names neither the other name nor the id.
  *  - `refuse`: every note of that server for that name becomes `refused` (`reissue-no-note` when there is none). Refused when that server's
  *    held note is `clean` or `settled` (`reissue-name-settled`): its new receipt may already be fetched, so the decision is final.
@@ -92,7 +94,7 @@ export async function settleReissueNote(tx: Prisma.TransactionClient, input: Set
   if (elsewhere.length > 0) throw new OperatorError('reissue-name-held-elsewhere');
   const idTaken = await tx.$queryRaw<{ one: number }[]>`
     SELECT 1 AS one FROM reissue_notes o
-    WHERE o.kind = 'held' AND o.verdict = 'settled' AND o.name <> ${name} AND o.id_digest IS NOT NULL
+    WHERE o.kind = 'held' AND (o.verdict = 'settled' OR NOT o.exposed) AND o.name <> ${name} AND o.id_digest IS NOT NULL
       AND o.id_digest IN (SELECT id_digest FROM reissue_notes WHERE name = ${name} AND server_id = ${server} AND kind = 'held' AND id_digest IS NOT NULL)
     LIMIT 1`;
   if (idTaken.length > 0) throw new OperatorError('reissue-id-has-name');

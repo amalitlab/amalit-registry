@@ -93,7 +93,7 @@ describe('issuing', () => {
     expect((await present('a', { held: [forged] })).held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }]);
   });
 
-  it('a receipt under the new key, or any other key, is RECEIPT_INVALID in the judged phase too', async () => {
+  it('in the judged phase a good receipt under the new key is REISSUE_CLOSED (still good), and junk is RECEIPT_INVALID', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
     const run = await openRun();
     await present('a', { held: [receipt] });
@@ -101,7 +101,7 @@ describe('issuing', () => {
     await judge();
     const underNew = await forgeReceipt({ name: 'alice', server: 'a', signer: run.k2 });
     expect((await present('a', { held: [underNew, 'junk'] })).held).toEqual([
-      { status: 'refused', code: 'RECEIPT_INVALID' },
+      { status: 'refused', code: 'REISSUE_CLOSED' },
       { status: 'refused', code: 'RECEIPT_INVALID' },
     ]);
   });

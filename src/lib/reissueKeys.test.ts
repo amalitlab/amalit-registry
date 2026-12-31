@@ -67,7 +67,7 @@ describe('after `done`: held under the new key, until the judging', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('after `done`, held under the exposed or an older key is RECEIPT_INVALID, and `gone` and `orphaned` are BAD_REQUEST', async () => {
+  it('after `done`, held under the exposed or an older key is REISSUE_CLOSED (a good receipt, never RECEIPT_INVALID), and `gone` and `orphaned` are BAD_REQUEST', async () => {
     const k0 = await olderKey();
     const alice = await makeReceipt('alice', 'a');
     const bob = await makeReceipt('bob', 'a');
@@ -75,8 +75,8 @@ describe('after `done`: held under the new key, until the judging', () => {
     await openRun();
     await present('a', { done: true });
     expect((await present('a', { held: [older, bob.receipt] })).held).toEqual([
-      { status: 'refused', code: 'RECEIPT_INVALID' },
-      { status: 'refused', code: 'RECEIPT_INVALID' },
+      { status: 'refused', code: 'REISSUE_CLOSED' },
+      { status: 'refused', code: 'REISSUE_CLOSED' },
     ]);
     for (const input of [{ gone: ['bob'] }, { orphaned: ['bob'] }, { held: [], gone: ['bob'] }]) expect(await codeOf(present('a', input))).toBe('BAD_REQUEST');
     expect(await notes()).toEqual([]);
@@ -87,13 +87,13 @@ describe('after `done`: held under the new key, until the judging', () => {
     await allDone();
     await judge();
     const carol = await makeReceipt('carol', 'a', 'user', run.k2);
-    expect((await present('a', { held: [carol.receipt] })).held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }]);
+    expect((await present('a', { held: [carol.receipt] })).held).toEqual([{ status: 'refused', code: 'REISSUE_CLOSED' }]);
     expect(await notes()).toEqual([]);
   });
 });
 
 describe('judged: only the exposed key is issued anew', () => {
-  it('one server with one id under two keys is one holder: clean, the exposed receipt is issued, the other is RECEIPT_INVALID', async () => {
+  it('one server with one id under two keys is one holder: clean, the exposed receipt is issued, the other is REISSUE_CLOSED', async () => {
     const k0 = await olderKey();
     const alice = await makeReceipt('alice', 'a');
     const older = await forgeReceipt({ name: 'alice', server: 'a', sub: alice.id!, signer: k0 });
@@ -103,7 +103,7 @@ describe('judged: only the exposed key is issued anew', () => {
     expect(await judge()).toMatchObject({ clean: 1, review: 0 });
     expect((await notes()).map((n) => [n.exposed, n.verdict]).sort()).toEqual([[false, 'clean'], [true, 'clean']]);
     expect((await present('a', { held: [alice.receipt] })).held![0]!.status).toBe('issued');
-    expect((await present('a', { held: [older] })).held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }]);
+    expect((await present('a', { held: [older] })).held).toEqual([{ status: 'refused', code: 'REISSUE_CLOSED' }]);
   });
 
   it('an exposed-key receipt whose id the server noted only under another key gets nothing: it matches no exposed note', async () => {
@@ -115,6 +115,35 @@ describe('judged: only the exposed key is issued anew', () => {
     await allDone();
     await judge();
     expect((await present('a', { held: [alice.receipt] })).held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }]);
+  });
+
+  it('one call with an issuable receipt and a late new-key held: the first is issued, the second is REISSUE_CLOSED (Bo 8256415278)', async () => {
+    const alice = await makeReceipt('alice', 'a');
+    const run = await openRun();
+    await present('a', { held: [alice.receipt] });
+    await allDone();
+    await judge();
+    const late = await makeReceipt('carol', 'a', 'user', run.k2);
+    const answer = await present('a', { held: [alice.receipt, late.receipt] });
+    expect(answer.held![0]!.status).toBe('issued');
+    expect(answer.held![1]).toEqual({ status: 'refused', code: 'REISSUE_CLOSED' });
+    expect((await notes()).map((n) => n.name)).toEqual(['alice']);
+  });
+
+  it('one id under an older key for one name: `issue` for a second name with that id is refused (Victor 8256427867)', async () => {
+    const k0 = await olderKey();
+    const alice = await makeReceipt('alice', 'a');
+    const older = await forgeReceipt({ name: 'alice', server: 'a', sub: alice.id!, signer: k0 });
+    await makeReceipt('bob', 'b');
+    await openRun();
+    const forgedBob = await forgeReceipt({ name: 'bob', server: 'b', sub: alice.id! });
+    await present('a', { held: [older] });
+    await present('b', { held: [forgedBob] });
+    await allDone();
+    await judge();
+    expect(await verdicts()).toEqual({ 'alice/a/held': 'review', 'bob/b/held': 'review' });
+    expect(await codeOf(settle({ name: 'bob', serverId: 'b', decision: 'issue' }))).toBe('reissue-id-has-name');
+    expect((await present('b', { held: [forgedBob] })).held).toEqual([{ status: 'review' }]);
   });
 
   it('`issue` is refused for a server whose notes for the name are all under another key, and for the forger beside it', async () => {

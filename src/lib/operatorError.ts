@@ -65,7 +65,7 @@ export const OPERATOR_REASONS = [
   // (its lines name the joined servers that have not sent `done`: server ids, never a name). Settling: `reissue-ambiguous` (the server has
   // two ids for the name), `reissue-no-held-note`, `reissue-no-exposed-note` (the server's notes for the name are all under a key other
   // than the exposed one: its receipt is still good), `reissue-name-held-elsewhere` (another server already has the name: a `clean` or
-  // `settled` note, or a held note under another key), `reissue-id-has-name` (the id is settled `issue` for another name in this run),
+  // `settled` note, or a held note under another key), `reissue-id-has-name` (the id is settled `issue` for another name in this run, or held for one under another key),
   // `reissue-name-settled` (a refusal of a `clean` or `settled` note, whose receipt may be fetched already), `reissue-no-linked-note`,
   // `reissue-no-note` (nothing of that server for that name). The
   // close: `reissue-linked-open` (a linked note is unsettled), `reissue-linked-incomplete` (its lines name the joined servers that have not

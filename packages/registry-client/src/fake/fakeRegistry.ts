@@ -422,7 +422,9 @@ export class FakeRegistry {
       );
       if (elsewhere) throw operatorRefusal('reissue-name-held-elsewhere');
       const ids = new Set(held.flatMap((n) => (n.id === undefined ? [] : [n.id])));
-      if (run.notes.some((n) => n.kind === 'held' && n.verdict === 'settled' && n.name !== input.name && n.id !== undefined && ids.has(n.id))) throw operatorRefusal('reissue-id-has-name');
+      if (run.notes.some((n) => n.kind === 'held' && (n.verdict === 'settled' || n.exposed !== true) && n.name !== input.name && n.id !== undefined && ids.has(n.id))) {
+        throw operatorRefusal('reissue-id-has-name');
+      }
       for (const n of run.notes) {
         if (n.name !== input.name || n.kind === 'linked') continue;
         n.verdict = n.server === input.server && n.kind === 'held' ? 'settled' : 'refused';
@@ -899,9 +901,13 @@ export class FakeRegistry {
       out.held = [];
       for (const receipt of held) {
         const kid = kidOf(receipt);
-        const claims = alreadyDone && kid !== newKid ? 'RECEIPT_INVALID' : await check(receipt);
+        const claims = await check(receipt);
         if (typeof claims === 'string') {
           out.held.push({ status: 'refused', code: claims });
+          continue;
+        }
+        if (alreadyDone && kid !== newKid) {
+          out.held.push({ status: 'refused', code: 'REISSUE_CLOSED' });
           continue;
         }
         const exposed = kid === run.oldKid;
@@ -945,8 +951,12 @@ export class FakeRegistry {
           out.held.push({ status: 'refused', code: claims });
           continue;
         }
-        // Only a receipt under the exposed key is issued anew; one under another key is still good (RECEIPT_INVALID here).
-        const note = kidOf(receipt) === run.oldKid ? holderNotes(claims.name, server.id, claims.kind, claims.sub).find((n) => n.exposed === true) : undefined;
+        // Only a receipt under the exposed key is issued anew; one under another key is still good (REISSUE_CLOSED for the item).
+        if (kidOf(receipt) !== run.oldKid) {
+          out.held.push({ status: 'refused', code: 'REISSUE_CLOSED' });
+          continue;
+        }
+        const note = holderNotes(claims.name, server.id, claims.kind, claims.sub).find((n) => n.exposed === true);
         if (!note) out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
         else if (note.verdict === 'clean' || note.verdict === 'settled') {
           out.held.push({ status: 'issued', receipt: this.signReceipt(claims.name, claims.kind, claims.sub, { server: claims.holder.server, kid: claims.holder.kid }) });

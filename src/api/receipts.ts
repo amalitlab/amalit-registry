@@ -9,7 +9,8 @@
  *  - R14b (amalit-registry#22), the judged phase: `{ held?, linked?, linkedDone? }` → 200 `{ held?, linked?, done, linkedDone }`. A clean
  *    `held` receipt is answered `{ status: 'issued', receipt }` (a new receipt under the new key, signed by this host's signer); `linked`
  *    items are `matches`, `pending`, `review`, `keep`, `refuse` or `invalid` (src/lib/presentForReissue.ts). `gone`, `orphaned` and `done` are
- *    `BAD_REQUEST`; `linked` and `linkedDone` are `BAD_REQUEST` while presenting. Each receipt of `held` and `linked` beyond the first counts
+ *    `BAD_REQUEST`; `linked` and `linkedDone` are `BAD_REQUEST` while presenting. A `held` item under a key other than the exposed one is
+ *    `{ status: 'refused', code: 'REISSUE_CLOSED' }` (still good, nothing to replace). Each receipt of `held` and `linked` beyond the first counts
  *    as one more signed call of the caller (Ruth's L3, Riana's P3-5): past the limit the call is `RATE_LIMITED` before anything is read.
  *
  * U4, U5: no name, id, digest or receipt in a log line or an error; the answer carries nothing of a receipt it noted.

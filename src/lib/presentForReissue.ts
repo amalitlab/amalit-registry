@@ -64,7 +64,8 @@ export interface PresentInput {
   linkedDone?: boolean;
 }
 
-export type RefusalCode = 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE';
+/** `REISSUE_CLOSED` (judged phase only, Bo 8256415278): a good receipt under another key than the exposed one; the noting window is closed. */
+export type RefusalCode = 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' | 'REISSUE_CLOSED';
 /**
  * One `held` receipt's answer. Presenting: `noted`, or `refused` with a code. Judged (R14b): `issued` with the new receipt; `review` (the
  * name is under the operator's review); `refused` with no code (the operator refused it); or `refused` with a code, as in presenting
@@ -172,12 +173,14 @@ interface Checked {
   claims: ReceiptClaims;
   /** The receipt was signed by the run's `old_kid`, the exposed key. */
   exposed: boolean;
+  kid: string | undefined;
 }
 
 async function verifyInRun(receipt: string, view: RegistryKeyView[], issuer: string, run: RunRow): Promise<Checked | null> {
   try {
     const claims = await verifyReceipt(receipt, view, { issuer });
-    return { claims, exposed: decodeProtectedHeader(receipt).kid === run.old_kid };
+    const { kid } = decodeProtectedHeader(receipt);
+    return { claims, exposed: kid === run.old_kid, kid };
   } catch {
     return null;
   }
@@ -208,13 +211,13 @@ class KeyOnce {
 }
 
 /**
- * Notes each `held` receipt. After the caller's `done` (`newKeyOnly`), the view is the run's new key alone: a receipt under the exposed, an
- * older or an unknown key is `RECEIPT_INVALID`, and what is noted is real evidence of a holder (the thief cannot sign with the new key), with
- * `exposed` false. No event is written per such note (Victor 8255084259: its time would tell when a name was taken); the judging counts them.
+ * Notes each `held` receipt. After the caller's `done` (`newKeyOnly`), only a receipt under the run's new key is noted: a good receipt
+ * under the exposed or an older key is `REISSUE_CLOSED` for that item (Bo 8256415278: a good receipt is never answered `RECEIPT_INVALID`),
+ * an unknown key or a bad receipt `RECEIPT_INVALID`. What is noted is real evidence of a holder (the thief cannot sign with the new key),
+ * with `exposed` false. No event is written per such note (Victor 8255084259: its time would tell when a name was taken); the judging counts them.
  */
 async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: RunRow, server: string, held: string[], newKeyOnly: boolean): Promise<HeldResult[]> {
-  const all = await runKeyView(tx, run);
-  const view = newKeyOnly ? all.filter((k) => k.kid === run.new_kid) : all;
+  const view = await runKeyView(tx, run);
   const key = new KeyOnce(deps.vault, run);
   const results: HeldResult[] = [];
   try {
@@ -224,7 +227,11 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
         results.push({ status: 'refused', code: checked });
         continue;
       }
-      const { claims, exposed } = checked;
+      const { claims, exposed, kid } = checked;
+      if (newKeyOnly && kid !== run.new_kid) {
+        results.push({ status: 'refused', code: 'REISSUE_CLOSED' });
+        continue;
+      }
       const digest = await key.digest(claims);
       await tx.$executeRaw`
         INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, exposed)
@@ -245,8 +252,9 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
  * are `BAD_REQUEST` here.
  *
  * `held`: the same three checks as when presenting; then, only for a receipt under the EXPOSED key, the caller's own exposed `held` note
- * with the receipt's name and digest (an org receipt: the name, the kind `org` and no digest). A receipt under another key is `refused`
- * `RECEIPT_INVALID`: it is still good, so there is nothing to replace. No note: `refused` `RECEIPT_INVALID`. `clean` or `settled`: a new receipt with the SAME `name`,
+ * with the receipt's name and digest (an org receipt: the name, the kind `org` and no digest). A receipt under another key (the new one, or
+ * an older one still valid) is `refused` `REISSUE_CLOSED` for that item (Bo 8256415278): it is still good, so there is nothing to replace,
+ * and the judging closed the window in which it would have been noted; never `RECEIPT_INVALID`, which would tell the server to drop it. No note: `refused` `RECEIPT_INVALID`. `clean` or `settled`: a new receipt with the SAME `name`,
  * `kind`, `sub` and `holder`, signed by this host's signer, which must be the run's new key (`INTERNAL` otherwise: a host that has not
  * restarted issues nothing). `review` (or a note never judged): `review`. `refused`: `refused`, no code. Each ask signs anew and nothing is
  * stored about what was issued.
@@ -276,7 +284,11 @@ async function presentJudged(tx: Prisma.TransactionClient, deps: PresentDeps, ru
           continue;
         }
         const { claims, exposed } = checked;
-        const verdict = exposed ? await heldVerdict(tx, claims.name, server, claims.kind, await key.digest(claims)) : undefined;
+        if (!exposed) {
+          out.held.push({ status: 'refused', code: 'REISSUE_CLOSED' });
+          continue;
+        }
+        const verdict = await heldVerdict(tx, claims.name, server, claims.kind, await key.digest(claims));
         if (verdict === undefined) out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
         else if (verdict === 'clean' || verdict === 'settled') {
           signer ??= await newKeySigner(deps, run);

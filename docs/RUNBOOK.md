@@ -199,7 +199,8 @@ servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and
    terminal only: do not paste it anywhere that keeps it. The decision is yours; the script only records it (one event row, no name).
    `issue` is refused, and the case stays open, when that server's notes for the name are all under another key than the exposed one
    (`reissue-no-exposed-note`: its receipt is still good), when another server already has the name (`reissue-name-held-elsewhere`), or
-   when the same person's id was already settled `issue` for another name (`reissue-id-has-name`: one id has one name). Decide those by
+   when the same person's id was already settled `issue` for another name, or is held for another name under another key
+   (`reissue-id-has-name`: one id has one name). Decide those by
    `refuse`. A decision you replace later cannot take back a receipt a server has already fetched.
 5. **Close.** **Every server must have fetched its new receipts and asked again for its `linked` answers BEFORE the close. A name whose
    server has not fetched its new receipt keeps only a receipt under the revoked key, which fails everywhere, and there is no way back:
@@ -212,13 +213,15 @@ servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and
    deletion in 7 days, longer than the 3-day backup window, so no backup's copy of the run can be opened after that. If the KMS refuses that
    step the script prints `failed: digest-key-not-disabled` and the two commands to run by hand; run them: **the reissue is not over until
    the wrapping key is disabled.** Nobody enables the wrapping key again or cancels its deletion. It prints how many names stayed without
-   a good receipt (no server can use a receipt for them).
+   a good receipt (no server can use a receipt for them). It does not count names whose new receipt was ready but never fetched: the
+   registry keeps no record of what it issued, so a count of 0 does not mean every server has its receipt.
 
 After the close:
 - **Every chain ends.** A link's hops name the receipt it was made from; an old receipt now fails everywhere, so people link again from
   the holder.
 - **No way back for a name left without a good receipt.** That includes every name whose holder was already `revoked` when the run
-  opened: only a holder gets a new receipt. The person keeps their account on the server, but cannot rename it or link it to another
+  opened and whose receipt is under the exposed key: only a holder gets a new receipt. (With a receipt under another key that is still
+  valid, `rehome` still works.) The person keeps their account on the server, but cannot rename it or link it to another
   server. Whether to build a way back is a product decision outside the reissue.
 - **Compare `identity_changes` with a backup** from before the exposure: whoever held the key could sign changes, and the feed cannot tell a
   forged suspension or lift from a real one. Restoring a forged or lost suspension is an operator step outside the reissue.
