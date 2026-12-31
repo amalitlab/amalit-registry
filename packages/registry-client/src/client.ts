@@ -157,7 +157,7 @@ export class RegistryClient {
    * `POST /v1/receipts/reissue` (R14a): during a reissue of the registry's key, what this server holds. `held` are receipts it holds as holder
    * (up to 100), `gone` the names of accounts it held and deleted, `orphaned` names of receipts it stores whose holder is `revoked`, then
    * `done`. Nothing is issued by this call; each `held` receipt is answered `noted` or `refused` with a code. Outside a reissue the registry
-   * answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`. Lists over 100 are refused here, before any call.
+   * answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the registry's cap. Lists over 100 are refused here, before any call.
    */
   reissue(input: ReissueInput): Promise<{ held?: ReissueHeldResult[]; done: boolean }> {
     for (const list of [input.held, input.gone, input.orphaned]) {

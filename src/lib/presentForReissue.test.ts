@@ -25,6 +25,12 @@ describe('outside a run', () => {
     expect(await notes()).toEqual([]);
   });
 
+  it('and so does a list of 101, which is not BAD_REQUEST there', async () => {
+    const many = Array.from({ length: 101 }, (_v, i) => `n${i}`);
+    expect(await codeOf(present('a', { gone: many }))).toBe('REISSUE_CLOSED');
+    expect(await testDb.operatorEvent.count({ where: { action: 'reissue-refused' } })).toBe(0);
+  });
+
   it('and so does a run past `presenting` (the phase `judged` is R14b\'s)', async () => {
     await openRun();
     await testDb.$executeRaw`UPDATE reissue_runs SET phase = 'judged'`;
@@ -84,17 +90,59 @@ describe('held receipts', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('a receipt under the new key, a forged signature, or another registry\'s receipt is refused with RECEIPT_INVALID', async () => {
+  it('a forged signature, a key that is not the registry\'s, or another registry\'s receipt is refused with RECEIPT_INVALID', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
-    const run = await openRun();
-    const underNew = await forgeReceipt({ name: 'alice', server: 'a', signer: run.k2 });
+    await openRun();
     const otherKey = await forgeReceipt({ name: 'alice', server: 'a', signer: await createSoftwareSigner(newP256Jwk()) });
     const otherRegistry = await forgeReceipt({ name: 'alice', server: 'a', issuer: 'https://other-registry.example' });
     const [h, p, sig] = receipt.split('.') as [string, string, string];
     const flipped = `${h}.${p}.${sig.slice(0, -2)}${sig.endsWith('AA') ? 'BB' : 'AA'}`;
-    const answer = await present('a', { held: [underNew, otherKey, otherRegistry, flipped, 'not-a-receipt'] });
-    expect(answer.held).toEqual(Array.from({ length: 5 }, () => ({ status: 'refused', code: 'RECEIPT_INVALID' })));
+    const answer = await present('a', { held: [otherKey, otherRegistry, flipped, 'not-a-receipt'] });
+    expect(answer.held).toEqual(Array.from({ length: 4 }, () => ({ status: 'refused', code: 'RECEIPT_INVALID' })));
     expect(await notes()).toEqual([]);
+  });
+
+  it('a receipt under a revoked key, or under another run\'s reissue_only key, is RECEIPT_INVALID', async () => {
+    await makeReceipt('alice', 'a');
+    const run = await openRun();
+    const revoked = await createSoftwareSigner(newP256Jwk());
+    const stale = await createSoftwareSigner(newP256Jwk());
+    for (const [signer, state] of [[revoked, 'revoked'], [stale, 'reissue_only']] as const) {
+      await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: signer.publicJwk as object, state } });
+    }
+    const answer = await present('a', { held: [await forgeReceipt({ name: 'alice', server: 'a', signer: revoked }), await forgeReceipt({ name: 'alice', server: 'a', signer: stale })] });
+    expect(answer.held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }, { status: 'refused', code: 'RECEIPT_INVALID' }]);
+    expect(run.newKid).toBeTruthy();
+    expect(await notes()).toEqual([]);
+  });
+
+  it('a real receipt under an older verify_only key, or under the new key, is noted too, and each note says whether its key was the exposed one', async () => {
+    // alice's real receipt is under K0, an older key that is verify_only; bob's was made under K1 (about to be exposed); carol's after the open, under K2.
+    const k0 = await createSoftwareSigner(newP256Jwk());
+    await testDb.registryKey.create({ data: { kid: k0.kid, publicJwk: k0.publicJwk as object, state: 'verify_only' } });
+    const alice = await makeReceipt('alice', 'a', 'user', undefined);
+    const bob = await makeReceipt('bob', 'a');
+    const run = await openRun();
+    const older = await forgeReceipt({ name: 'alice', server: 'a', sub: alice.id!, signer: k0 });
+    const carol = await makeReceipt('carol', 'a', 'user', run.k2);
+    const answer = await present('a', { held: [older, bob.receipt, carol.receipt] });
+    expect(answer.held).toEqual([{ status: 'noted' }, { status: 'noted' }, { status: 'noted' }]);
+    expect((await notes()).map((n) => [n.name, n.exposed])).toEqual([['alice', false], ['bob', true], ['carol', false]]);
+  });
+
+  it('a forged receipt for the same name under the exposed key is a second note beside the real older one, never uncontested', async () => {
+    const k0 = await createSoftwareSigner(newP256Jwk());
+    await testDb.registryKey.create({ data: { kid: k0.kid, publicJwk: k0.publicJwk as object, state: 'verify_only' } });
+    const real = await forgeReceipt({ name: 'ada', server: 'a', sub: 'e'.repeat(32), signer: k0 });
+    await makeReceipt('ada', 'a');
+    await openRun();
+    const forged = await forgeReceipt({ name: 'ada', server: 'b', sub: 'f'.repeat(32) });
+    await present('a', { held: [real] });
+    await present('b', { held: [forged] });
+    expect((await notes()).map((n) => [n.name, n.serverId, n.exposed])).toEqual([['ada', 'a', false], ['ada', 'b', true]]);
+    // the same real receipt twice is still one note
+    await present('a', { held: [real, real] });
+    expect(await notes()).toHaveLength(2);
   });
 
   it('answers each receipt in order, one bad item beside good ones', async () => {
@@ -132,6 +180,14 @@ describe('held receipts', () => {
     const ids = (await testDb.reissueNote.findMany()).map((n) => n.id);
     expect(ids).toHaveLength(12);
     expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
+  });
+});
+
+describe('an empty held list', () => {
+  it('is answered with an empty list, as the fake does', async () => {
+    await openRun();
+    expect(await present('a', { held: [] })).toEqual({ held: [], done: false });
+    expect(await present('a', {})).toEqual({ done: false });
   });
 });
 

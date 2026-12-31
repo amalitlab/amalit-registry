@@ -13,7 +13,7 @@ async function terminateLockSession(name: string): Promise<void> {
   const objid = Number(key & 0xffffffffn) >>> 0;
   await testDb.$executeRaw`
     SELECT pg_terminate_backend(pid) FROM pg_locks
-    WHERE locktype = 'advisory' AND granted AND classid = ${classid}::oid AND objid = ${objid}::oid AND pid <> pg_backend_pid()`;
+    WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid = ${classid}::oid AND objid = ${objid}::oid AND pid <> pg_backend_pid()`;
 }
 
 describe('holdLock', () => {
