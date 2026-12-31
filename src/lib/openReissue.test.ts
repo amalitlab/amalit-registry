@@ -16,6 +16,7 @@ import { readDirectory } from './readDirectory.js';
 import { reserveName } from './reserveName.js';
 import { openReissue } from './openReissue.js';
 import { OperatorError } from './operatorError.js';
+import { sealReceipt } from './seal.js';
 import { createSoftwareSigner } from './signer.js';
 
 afterAll(() => testDb.$disconnect());
@@ -177,5 +178,11 @@ describe('a pending commit under a revoked or an unknown key', () => {
     expect(await testDb.registryKey.count()).toBeGreaterThan(0);
     await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
     expect(await testDb.handle.findUnique({ where: { name: 'under-unknown' } })).toBeNull();
+  });
+  it('no readable kid in the sealed receipt (Baloo P2): RESERVATION_NOT_FOUND and the name is freed', async () => {
+    const reservation = await confirmed('under-nokid');
+    await testDb.$executeRaw`UPDATE handles SET confirm_seal = ${sealReceipt(Buffer.from(reservation, 'base64url'), 'under-nokid', { receipt: 'x.y.z' })} WHERE name = 'under-nokid'`;
+    await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
+    expect(await testDb.handle.findUnique({ where: { name: 'under-nokid' } })).toBeNull();
   });
 });
