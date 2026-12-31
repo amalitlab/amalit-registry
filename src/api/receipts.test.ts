@@ -184,6 +184,16 @@ describe(`POST ${PATH} in the judged phase (R14b, amalit-registry#22)`, () => {
     // A call of one receipt is one, as any signed call: the limit is spent for this minute.
     expect((await send(b, { linked: [receipt] })).status).toBe(429);
   });
+
+  it('the linked cap is the configured REISSUE_MAX_NOTES_PER_SERVER, through the route (#146 item 6, Coco F1)', async () => {
+    const { b, send } = await judgedApp({ REISSUE_MAX_NOTES_PER_SERVER: '1' });
+    for (const name of ['l-1', 'l-2']) await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES (${name}, 'active')`;
+    const [l1, l2] = await Promise.all(['l-1', 'l-2'].map((name) => forgeReceipt({ name, server: 'a' })));
+    expect(json(await send(b, { linked: [l1] })).linked).toEqual([{ status: 'review' }]);
+    const over = await send(b, { linked: [l2] });
+    expect([over.status, codeOf(over)]).toEqual([409, 'REISSUE_NOTE_LIMIT']);
+    expect(await testDb.reissueNote.count({ where: { kind: 'linked' } })).toBe(1);
+  });
 });
 
 // R15 (amalit-registry#23): POST /v1/receipts/rehome over HTTP.
