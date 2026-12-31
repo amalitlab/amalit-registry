@@ -12,7 +12,10 @@
  * with the run's row. The wrapping key that could open it is the script's to destroy (`reissue-close`, Riana's P2-2). After this no table
  * holds a name beside an id or a digest of one (U1), and the registry keeps no list of what it issued.
  *
- * It returns the number of names that stayed without a new receipt (names of which no note is `clean` or `settled`), as a count only.
+ * It returns the number of names that stayed without a good receipt, as a count only: names for which no server has an exposed held note
+ * `clean` or `settled` (a new receipt was issuable) and no server has a held note under another key (its receipt is still good; Victor's
+ * FIT on #141). There is no way back for those names after the close: their receipts are under the revoked key, which neither `rehome`
+ * nor a later reissue accepts (Victor 8255480641), so the operator closes only once the servers have fetched their new receipts.
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { OperatorError } from './operatorError.js';
@@ -45,7 +48,8 @@ export async function closeReissue(tx: Prisma.TransactionClient, opts: CloseOpti
 
   const [left] = await tx.$queryRaw<{ n: bigint }[]>`
     SELECT count(*) AS n FROM (
-      SELECT name FROM reissue_notes WHERE kind <> 'linked' GROUP BY name HAVING NOT bool_or(verdict IN ('clean', 'settled'))
+      SELECT name FROM reissue_notes WHERE kind <> 'linked' GROUP BY name
+      HAVING NOT bool_or(kind = 'held' AND ((exposed AND verdict IN ('clean', 'settled')) OR NOT exposed))
     ) AS names`;
 
   await tx.registryKey.update({ where: { kid: run.old_kid }, data: { state: 'revoked' } });

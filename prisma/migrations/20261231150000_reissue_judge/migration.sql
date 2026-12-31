@@ -5,7 +5,7 @@
 
 -- A fourth kind, `linked`: a receipt a server stores for an account it RECEIVED by link (not as holder) whose name, id and holder match no
 -- held note. The only row `linked` ever writes (Holger: "stores only the mismatches"). Part of the same planned exception to U1 as the
--- other notes, named in docs/PROMISE.md once that page is changed (the delta ships dark until then).
+-- other notes, named in docs/PROMISE.md since 58d9410e0c.
 ALTER TABLE "reissue_notes" DROP CONSTRAINT "chk_reissue_notes_kind";
 ALTER TABLE "reissue_notes" ADD CONSTRAINT "chk_reissue_notes_kind" CHECK ("kind" IN ('held', 'gone', 'orphaned', 'linked'));
 -- A `linked` note carries the receipt's kind and, for a user, the digest of its id, as a `held` note does.

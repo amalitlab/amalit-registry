@@ -204,6 +204,14 @@ interface ReissueRun {
 export interface ReissueNoteView { name: string; server: string; kind: NoteKind; id?: string; exposed?: boolean; verdict?: Verdict }
 type HeldAnswer = { status: 'noted' } | { status: 'refused'; code?: string } | { status: 'issued'; receipt: string } | { status: 'review' };
 type LinkedAnswer = { status: 'matches' | 'pending' | 'review' | 'keep' | 'refuse' } | { status: 'invalid'; code: 'RECEIPT_INVALID' };
+/** The `kid` of a JWS's header, `undefined` for anything that is not one (the signature check then refuses it). */
+const kidOf = (jws: string): string | undefined => {
+  try {
+    return decodeProtectedHeader(jws).kid;
+  } catch {
+    return undefined;
+  }
+};
 /** An operator refusal of the fake's reissue methods: its message is the registry's reason word. */
 const operatorRefusal = (reason: string): Error => new Error(`FakeRegistry: ${reason}`);
 
@@ -354,6 +362,7 @@ export class FakeRegistry {
       server: n.server,
       kind: n.kind,
       ...(n.id === undefined ? {} : { id: n.id }),
+      ...(n.exposed === undefined ? {} : { exposed: n.exposed }),
       ...(n.verdict === undefined ? {} : { verdict: n.verdict }),
     }));
   }
@@ -401,11 +410,19 @@ export class FakeRegistry {
       for (const n of linked) n.verdict = 'keep';
     } else if (input.decision === 'refuse') {
       if (of.length === 0) throw operatorRefusal('reissue-no-note');
+      if (of.some((n) => n.kind === 'held' && (n.verdict === 'clean' || n.verdict === 'settled'))) throw operatorRefusal('reissue-name-settled');
       for (const n of of) n.verdict = 'refused';
     } else {
       const held = of.filter((n) => n.kind === 'held');
       if (held.length === 0) throw operatorRefusal('reissue-no-held-note');
+      if (!held.some((n) => n.exposed === true)) throw operatorRefusal('reissue-no-exposed-note');
       if (new Set(held.map((n) => `${n.receiptKind}:${n.id ?? ''}`)).size > 1) throw operatorRefusal('reissue-ambiguous');
+      const elsewhere = run.notes.some(
+        (n) => n.name === input.name && n.server !== input.server && n.kind !== 'linked' && (n.verdict === 'clean' || n.verdict === 'settled' || (n.kind === 'held' && n.exposed !== true)),
+      );
+      if (elsewhere) throw operatorRefusal('reissue-name-held-elsewhere');
+      const ids = new Set(held.flatMap((n) => (n.id === undefined ? [] : [n.id])));
+      if (run.notes.some((n) => n.kind === 'held' && n.verdict === 'settled' && n.name !== input.name && n.id !== undefined && ids.has(n.id))) throw operatorRefusal('reissue-id-has-name');
       for (const n of run.notes) {
         if (n.name !== input.name || n.kind === 'linked') continue;
         n.verdict = n.server === input.server && n.kind === 'held' ? 'settled' : 'refused';
@@ -413,7 +430,7 @@ export class FakeRegistry {
     }
   }
 
-  /** `reissue-close` (R14b): the old key becomes `revoked` and the run with its notes is gone. Returns the count of names left without a receipt. */
+  /** `reissue-close` (R14b): the old key becomes `revoked` and the run with its notes is gone. Returns the count of names left without a good receipt. */
   closeReissue(opts: { acceptIncomplete?: boolean } = {}): { withoutReceipt: number; incomplete: string[] } {
     const run = this.reissue;
     if (!run) throw operatorRefusal('reissue-not-open');
@@ -422,7 +439,10 @@ export class FakeRegistry {
     const incomplete = [...this.servers.values()].filter((s) => s.state === 'joined' && !run.linkedDone.has(s.id)).map((s) => s.id).sort();
     if (incomplete.length > 0 && opts.acceptIncomplete !== true) throw operatorRefusal('reissue-linked-incomplete');
     const names = new Set(run.notes.filter((n) => n.kind !== 'linked').map((n) => n.name));
-    const issued = new Set(run.notes.filter((n) => n.verdict === 'clean' || n.verdict === 'settled').map((n) => n.name));
+    // A good receipt: an exposed held note that was issuable, or a held note under another key (still good).
+    const issued = new Set(
+      run.notes.filter((n) => n.kind === 'held' && (n.exposed !== true || n.verdict === 'clean' || n.verdict === 'settled')).map((n) => n.name),
+    );
     const old = this.registryKeyRows.find((k) => k.kid === run.oldKid);
     if (old) old.state = 'revoked';
     this.reissue = null;
@@ -870,18 +890,21 @@ export class FakeRegistry {
     if (input.linked !== undefined || input.linkedDone !== undefined) throw new Refusal('BAD_REQUEST');
     const { held = [], gone = [], orphaned = [] } = input;
     const alreadyDone = run.done.has(server.id);
-    if (alreadyDone && held.length + gone.length + orphaned.length > 0) throw new Refusal('BAD_REQUEST');
+    // After `done`, only `held` under the NEW key, until the judging (#22 point 4); `gone` and `orphaned` are what `done` closes.
+    if (alreadyDone && gone.length + orphaned.length > 0) throw new Refusal('BAD_REQUEST');
+    const newKid = this.currentKey().kid;
     for (const name of [...gone, ...orphaned]) if (verdictOf(name) === 'invalid') throw new Refusal('BAD_REQUEST');
     const out: { held?: HeldAnswer[]; done: boolean } = { done: alreadyDone };
     if (input.held !== undefined) {
       out.held = [];
       for (const receipt of held) {
-        const claims = await check(receipt);
+        const kid = kidOf(receipt);
+        const claims = alreadyDone && kid !== newKid ? 'RECEIPT_INVALID' : await check(receipt);
         if (typeof claims === 'string') {
           out.held.push({ status: 'refused', code: claims });
           continue;
         }
-        const exposed = decodeProtectedHeader(receipt).kid === run.oldKid;
+        const exposed = kid === run.oldKid;
         const same = run.notes.some(
           (n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.receiptKind === claims.kind && n.exposed === exposed,
         );
@@ -912,8 +935,8 @@ export class FakeRegistry {
   ): Promise<{ held?: HeldAnswer[]; linked?: LinkedAnswer[]; done: boolean; linkedDone: boolean }> {
     if (input.gone !== undefined || input.orphaned !== undefined || input.done !== undefined) throw new Refusal('BAD_REQUEST');
     const out: { held?: HeldAnswer[]; linked?: LinkedAnswer[]; done: boolean; linkedDone: boolean } = { done: run.done.has(server.id), linkedDone: false };
-    const holderNote = (name: string, holder: string, kind: 'user' | 'org', id: string | undefined) =>
-      run.notes.find((n) => n.kind === 'held' && n.name === name && n.server === holder && n.receiptKind === kind && n.id === id);
+    const holderNotes = (name: string, holder: string, kind: 'user' | 'org', id: string | undefined) =>
+      run.notes.filter((n) => n.kind === 'held' && n.name === name && n.server === holder && n.receiptKind === kind && n.id === id);
     if (input.held !== undefined) {
       out.held = [];
       for (const receipt of input.held) {
@@ -922,7 +945,8 @@ export class FakeRegistry {
           out.held.push({ status: 'refused', code: claims });
           continue;
         }
-        const note = holderNote(claims.name, server.id, claims.kind, claims.sub);
+        // Only a receipt under the exposed key is issued anew; one under another key is still good (RECEIPT_INVALID here).
+        const note = kidOf(receipt) === run.oldKid ? holderNotes(claims.name, server.id, claims.kind, claims.sub).find((n) => n.exposed === true) : undefined;
         if (!note) out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
         else if (note.verdict === 'clean' || note.verdict === 'settled') {
           out.held.push({ status: 'issued', receipt: this.signReceipt(claims.name, claims.kind, claims.sub, { server: claims.holder.server, kid: claims.holder.kid }) });
@@ -935,17 +959,18 @@ export class FakeRegistry {
       for (const receipt of input.linked) {
         let claims: Awaited<ReturnType<typeof verifyReceipt>>;
         try {
-          claims = await verifyReceipt(receipt, view, { issuer: this.url });
+          claims = await verifyReceipt(receipt, view.filter((k) => k.kid === run.oldKid), { issuer: this.url });
         } catch {
           out.linked.push({ status: 'invalid', code: 'RECEIPT_INVALID' });
           continue;
         }
-        const holder = holderNote(claims.name, claims.holder.server, claims.kind, claims.sub);
-        if (holder?.verdict === 'clean' || holder?.verdict === 'settled') {
+        // The holder's notes under any key: the name, id and holder are the same, so the account is genuine.
+        const holder = holderNotes(claims.name, claims.holder.server, claims.kind, claims.sub);
+        if (holder.some((n) => n.verdict === 'clean' || n.verdict === 'settled')) {
           out.linked.push({ status: 'matches' });
           continue;
         }
-        if (holder && (holder.verdict === 'review' || holder.verdict === undefined)) {
+        if (holder.some((n) => n.verdict === 'review' || n.verdict === undefined)) {
           out.linked.push({ status: 'pending' });
           continue;
         }

@@ -7,7 +7,7 @@ import { TEST_VAULT } from '../test/app.js';
 import { resetDb, testDb } from '../test/db.js';
 import { allDone, forgeReceipt, judge, makeReceipt, openRun, present, seedRegistry } from '../test/reissueFixtures.js';
 import { reissueCloseMain, type CloseKms } from './reissueClose.js';
-import { reissueIssueMain } from './reissueIssue.js';
+import { JUDGE_TIMEOUT_MS, reissueIssueMain } from './reissueIssue.js';
 import { executeAdmin } from './runAdmin.js';
 
 afterAll(() => testDb.$disconnect());
@@ -39,14 +39,28 @@ describe('reissue-issue', () => {
     expect(answer.line).toBe('ok');
     expect(answer.more).toEqual([
       'judged: 1 clean, 1 under review (names)',
-      'server a: 1 clean, 1 review (two-servers 1, gone-or-orphaned 1)',
-      'server b: 0 clean, 1 review (two-servers 1, gone-or-orphaned 1)',
+      'server a: 1 clean, 1 review, 0 under another key (two-servers 1, gone-or-orphaned 1)',
+      'server b: 0 clean, 1 review, 0 under another key (two-servers 1, gone-or-orphaned 1)',
     ]);
     const rows = await events();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ action: 'reissue-judge', targetKind: 'reissue', target: 'run', detail: { clean: 1, review: 1 } });
     expect(JSON.stringify(rows)).not.toMatch(NAMES);
   });
+
+  it('--judge runs in a transaction longer than Prisma\'s default 5 seconds: a judging that takes 6 still commits', async () => {
+    await presented();
+    await testDb.identity.create({ data: { id: 'e'.repeat(32), state: 'deleted' } });
+    // A vault that answers after 6 seconds stands in for a large run (many names, many deleted ids) or a slow KMS.
+    const slow = { generate: TEST_VAULT.generate.bind(TEST_VAULT), decrypt: async (...a: Parameters<typeof TEST_VAULT.decrypt>) => {
+      await new Promise((r) => setTimeout(r, 6_000));
+      return TEST_VAULT.decrypt(...a);
+    } };
+    const answer = await executeAdmin(reissueIssueMain(() => slow), ['--actor', 'ops-ann', '--judge'], env);
+    expect(answer.line).toBe('ok');
+    expect((await testDb.reissueRun.findFirstOrThrow()).phase).toBe('judged');
+    expect(JUDGE_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+  }, 20_000);
 
   it('--judge names the servers that are not done', async () => {
     await makeReceipt('alice', 'a');
@@ -151,7 +165,7 @@ describe('reissue-close', () => {
     const answer = await close(kms, ...CLOSE);
     expect(answer.line).toBe('ok');
     expect(calls).toEqual(['describe:wrap-key', 'decrypt', 'disable:wrap-key', 'delete:wrap-key:7']);
-    expect(answer.more!.join('\n')).toContain('1 name stayed without a new receipt');
+    expect(answer.more!.join('\n')).toContain('1 name stayed without a good receipt: there is no way back for it');
     expect(answer.more!.join('\n')).toMatch(/wrapping key is disabled.*deletion in 7 days/);
     expect(await testDb.reissueRun.count()).toBe(0);
     expect((await testDb.registryKey.findUniqueOrThrow({ where: { kid: run.oldKid } })).state).toBe('revoked');

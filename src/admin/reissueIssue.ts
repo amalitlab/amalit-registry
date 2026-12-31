@@ -3,7 +3,8 @@
  * issue, not of the plan, which says the script "lists the names under review, by name and server, and settles one"):
  *
  *  - `--judge`: runs `judgeReissue` and prints the counts of names clean and under review, then per server its notes by verdict and by
- *    reason (Riana's P2-5). One `operator_events` row (`reissue-judge`).
+ *    reason (Riana's P2-5) and how many of its held notes are under a key other than the exposed one. One `operator_events` row
+ *    (`reissue-judge`). The transaction is given {@link JUDGE_TIMEOUT_MS}: Prisma's default of 5 seconds would fail a large run every time.
  *  - `--list`: prints the notes under review, one line each: `<name> <server> <kind> <reasons>`. No id and no digest (U10). It changes
  *    nothing and writes no event row. The lines go to the operator's terminal and never through the logger: that is the review the plan asks for.
  *  - `--name <name> --server <id> --decision issue|refuse|keep`: settles one name at one server; `--server <id> --all-linked --decision
@@ -25,6 +26,9 @@ const text = (value: string | true | undefined): string | null => (typeof value 
 /** The vault of the operator's environment: the KMS for `SIGNER=kms`, the software vault for development and tests. */
 export const vaultFromEnv = (env: NodeJS.ProcessEnv): DigestKeyVault => createDigestVault(loadConfig(env));
 
+/** The judging's transaction timeout: it reads every note and hashes every `deleted` identity in batches, once per run. */
+export const JUDGE_TIMEOUT_MS = 15 * 60_000;
+
 export function reissueIssueMain(vault: (env: NodeJS.ProcessEnv) => DigestKeyVault = vaultFromEnv) {
   return async ({ db, actor, args, env }: AdminContext): Promise<readonly string[]> => {
     const judge = args.judge === true;
@@ -37,12 +41,12 @@ export function reissueIssueMain(vault: (env: NodeJS.ProcessEnv) => DigestKeyVau
         const judged = await judgeReissue(tx, vault(env));
         await recordOperatorEvent(tx, { actor, action: 'reissue-judge', targetKind: 'reissue', target: 'run', detail: { clean: judged.clean, review: judged.review } });
         return judged;
-      });
+      }, { timeout: JUDGE_TIMEOUT_MS, maxWait: 30_000 });
       return [
         `judged: ${result.clean} clean, ${result.review} under review (names)`,
         ...result.servers.map((s) => {
           const reasons = REVIEW_REASONS.filter((r) => s.reasons[r] !== undefined).map((r) => `${r} ${s.reasons[r]}`);
-          return `server ${s.serverId}: ${s.clean} clean, ${s.review} review${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`;
+          return `server ${s.serverId}: ${s.clean} clean, ${s.review} review, ${s.unexposed} under another key${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`;
         }),
       ];
     }

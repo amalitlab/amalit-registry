@@ -20,8 +20,13 @@
  * they are computed here in batches of {@link DELETED_BATCH}, sent once as the parameter of one comparison, and dropped. They are never
  * written anywhere, and the data key is zeroed when the judging ends (U4, U5; Riana's P3-6).
  *
+ * The rules count servers and ids, never rows: one server's notes for one id under two keys (an exposed and a new-key receipt, #140's
+ * `exposed` flag) are one holder, and the name stays `clean`. A new-key note beside an exposed-key note of another server or another id is
+ * a conflict by rules 1 and 2 (#22 point 4), so the exposed-key note is never issued without the operator.
+ *
  * It returns the counts of NAMES clean and under review, and per server the counts of its notes and of the reasons (Riana's P2-5: a server
- * that flooded the table stands out). Nothing in the result is a name.
+ * that flooded the table stands out) and of its held notes under a key other than the exposed one (`unexposed`: among them those sent
+ * after `done` under the new key, counted here rather than by an event per note, Victor 8255084259). Nothing in the result is a name.
  */
 import type { Prisma } from '../generated/prisma/index.js';
 import { idDigest, type DigestKeyVault } from './digestKey.js';
@@ -39,7 +44,7 @@ export interface JudgeResult {
   /** Names that went to review. */
   review: number;
   /** Per server, in server id order: its notes by verdict, and how often each reason is on them. */
-  servers: Array<{ serverId: string; clean: number; review: number; reasons: Partial<Record<ReviewReason, number>> }>;
+  servers: Array<{ serverId: string; clean: number; review: number; unexposed: number; reasons: Partial<Record<ReviewReason, number>> }>;
 }
 
 interface RunRow {
@@ -119,8 +124,9 @@ async function counts(tx: Prisma.TransactionClient): Promise<JudgeResult> {
   const [names] = await tx.$queryRaw<{ clean: bigint; review: bigint }[]>`
     SELECT count(DISTINCT name) FILTER (WHERE verdict = 'clean') AS clean, count(DISTINCT name) FILTER (WHERE verdict = 'review') AS review
     FROM reissue_notes WHERE kind <> 'linked'`;
-  const perServer = await tx.$queryRaw<{ server_id: string; clean: bigint; review: bigint }[]>`
-    SELECT server_id, count(*) FILTER (WHERE verdict = 'clean') AS clean, count(*) FILTER (WHERE verdict = 'review') AS review
+  const perServer = await tx.$queryRaw<{ server_id: string; clean: bigint; review: bigint; unexposed: bigint }[]>`
+    SELECT server_id, count(*) FILTER (WHERE verdict = 'clean') AS clean, count(*) FILTER (WHERE verdict = 'review') AS review,
+      count(*) FILTER (WHERE kind = 'held' AND NOT exposed) AS unexposed
     FROM reissue_notes WHERE kind <> 'linked' GROUP BY server_id ORDER BY server_id`;
   const perReason = await tx.$queryRaw<{ server_id: string; reason: ReviewReason; n: bigint }[]>`
     SELECT server_id, reason, count(*) AS n FROM reissue_notes, unnest(reasons) AS reason
@@ -134,7 +140,7 @@ async function counts(tx: Prisma.TransactionClient): Promise<JudgeResult> {
         const row = perReason.find((r) => r.server_id === s.server_id && r.reason === reason);
         if (row) reasons[reason] = Number(row.n);
       }
-      return { serverId: s.server_id, clean: Number(s.clean), review: Number(s.review), reasons };
+      return { serverId: s.server_id, clean: Number(s.clean), review: Number(s.review), unexposed: Number(s.unexposed), reasons };
     }),
   };
 }

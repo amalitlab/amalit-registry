@@ -11,8 +11,8 @@
  *     window, so a backup's copy of the run row cannot be opened after that. If the KMS refuses, the run is closed already and the script
  *     answers `digest-key-not-disabled` with the two commands to run by hand.
  *
- * It prints how many names stayed without a new receipt (a count, no name) and what follows: every chain that names an old receipt ends,
- * and people link again from the holder.
+ * It prints how many names stayed without a good receipt (a count, no name), that there is no way back for them (Victor 8255480641), and
+ * what follows: every chain that names an old receipt ends, and people link again from the holder.
  */
 import { DecryptCommand, DescribeKeyCommand, DisableKeyCommand, KMSClient, ScheduleKeyDeletionCommand } from '@aws-sdk/client-kms';
 import { closeReissue } from '../lib/closeReissue.js';
@@ -100,7 +100,7 @@ export function reissueCloseMain(kms: CloseKms) {
     const n = closed.withoutReceipt;
     return [
       `reissue closed: ${closed.oldKid} is revoked; the notes, the done lists and the run are deleted`,
-      `${n} ${n === 1 ? 'name' : 'names'} stayed without a new receipt`,
+      `${n} ${n === 1 ? 'name' : 'names'} stayed without a good receipt: there is no way back for ${n === 1 ? 'it' : 'them'} (rehome and a later reissue refuse a receipt under the revoked key)`,
       ...(closed.incomplete.length > 0 ? [`accepted without linkedDone: ${closed.incomplete.join(', ')}`] : []),
       `The digest key's wrapping key is disabled and scheduled for deletion in ${DELETION_DAYS} days (longer than the 3-day backup window).`,
       'Every chain whose hops name an old receipt ends here: people link again from the holder.',

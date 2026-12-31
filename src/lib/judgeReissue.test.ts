@@ -159,8 +159,8 @@ describe('the rules', () => {
       clean: 1,
       review: 1,
       servers: [
-        { serverId: 'a', clean: 0, review: 1, reasons: { 'two-servers': 1, 'gone-or-orphaned': 1 } },
-        { serverId: 'b', clean: 1, review: 1, reasons: { 'two-servers': 1, 'gone-or-orphaned': 1 } },
+        { serverId: 'a', clean: 0, review: 1, unexposed: 0, reasons: { 'two-servers': 1, 'gone-or-orphaned': 1 } },
+        { serverId: 'b', clean: 1, review: 1, unexposed: 0, reasons: { 'two-servers': 1, 'gone-or-orphaned': 1 } },
       ],
     });
     // Nothing in the result is a name.

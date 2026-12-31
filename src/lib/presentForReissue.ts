@@ -3,8 +3,8 @@
  * NOTES. It issues nothing: the thief could forge any receipt (R14b judges, issues and closes).
  *
  * One transaction. The run row is read `FOR SHARE` first (Riana's P3-2): `judgeReissue` takes it `FOR UPDATE`, so a present cannot insert a
- * note after the judge read the notes, and a server's own calls are serialised by an advisory lock, so a `held` after its `done` cannot
- * slip in beside it. No run is `REISSUE_CLOSED`. The phase `judged` (R14b, amalit-registry#22) is {@link presentJudged}, at the end.
+ * note after the judge read the notes (the judging closes the window: a `held` after it is the judged phase's, never a note), and a
+ * server's own calls are serialised by an advisory lock, so a list it sends beside its `done` cannot slip in. No run is `REISSUE_CLOSED`. The phase `judged` (R14b, amalit-registry#22) is {@link presentJudged}, at the end.
  *
  * A `held` receipt is checked, in this order, by the shared `verifyReceipt` against the run's `old_kid` (the exposed key, shown as `verify_only`)
  * and every `verify_only` or `current` key (Victor's FIT item 2: a real receipt under an older key is noted too, so a forged one for its name
@@ -16,8 +16,9 @@
  * `gone` and `orphaned` are names only, taken only for `active` names (Riana's P2-5: a name that is not active needs no review and may
  * not be used to fill the table), at most {@link MAX_LIST} a list. The notes of those two kinds per server are capped by
  * `maxNotesPerServer` (`REISSUE_NOTE_LIMIT`, the whole call refused and rolled back); the cap never applies to `held`, so a server that
- * holds more names than the cap presents all of them. An invalid name, a list over 100, or any list from a server that sent `done` is
- * `BAD_REQUEST` for the whole call. Each such refusal is counted per server in `operator_events` (a code, no name, no list), outside the
+ * holds more names than the cap presents all of them. An invalid name, a list over 100, or a `gone` or `orphaned` list from a server that
+ * sent `done` is `BAD_REQUEST` for the whole call. After `done`, `held` is still taken until the judging, but only under the run's NEW key
+ * (#22 point 4; {@link noteHeld}). Each such refusal is counted per server in `operator_events` (a code, no name, no list), outside the
  * refused transaction.
  *
  * The digest of a user's id is made in this process with the run's data key (decrypted for this call only, zeroed after): U4 and U5, no
@@ -124,13 +125,15 @@ async function present(tx: Prisma.TransactionClient, deps: PresentDeps, input: P
   // `linked` and `linkedDone` belong to the judged phase (the delta: "`linked` while presenting is BAD_REQUEST").
   if (input.linked !== undefined || input.linkedDone !== undefined) throw new RegistryError('BAD_REQUEST');
   const alreadyDone = (await tx.reissueDone.count({ where: { serverId: server } })) > 0;
-  if (alreadyDone && (held.length > 0 || gone.length > 0 || orphaned.length > 0)) throw new RegistryError('BAD_REQUEST');
+  // After `done`, only `held` stays open, and only for receipts under the run's NEW key (#22 point 4: Bo 8255032959, Riana 8255024760):
+  // a name claimed during the run is noted before the judging. `gone` and `orphaned` are what `done` closes.
+  if (alreadyDone && (gone.length > 0 || orphaned.length > 0)) throw new RegistryError('BAD_REQUEST');
 
   // Names first, whole call: one invalid name refuses everything before any note is written.
   for (const name of [...gone, ...orphaned]) if (validateRootName(name) === 'invalid') throw new RegistryError('BAD_REQUEST');
 
   const out: PresentResult = { done: alreadyDone };
-  if (input.held !== undefined) out.held = await noteHeld(tx, deps, run, server, held);
+  if (input.held !== undefined) out.held = await noteHeld(tx, deps, run, server, held, alreadyDone);
   for (const [kind, names] of [['gone', gone], ['orphaned', orphaned]] as const) {
     for (const name of names) {
       await tx.$executeRaw`
@@ -204,8 +207,14 @@ class KeyOnce {
   }
 }
 
-async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: RunRow, server: string, held: string[]): Promise<HeldResult[]> {
-  const view = await runKeyView(tx, run);
+/**
+ * Notes each `held` receipt. After the caller's `done` (`newKeyOnly`), the view is the run's new key alone: a receipt under the exposed, an
+ * older or an unknown key is `RECEIPT_INVALID`, and what is noted is real evidence of a holder (the thief cannot sign with the new key), with
+ * `exposed` false. No event is written per such note (Victor 8255084259: its time would tell when a name was taken); the judging counts them.
+ */
+async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: RunRow, server: string, held: string[], newKeyOnly: boolean): Promise<HeldResult[]> {
+  const all = await runKeyView(tx, run);
+  const view = newKeyOnly ? all.filter((k) => k.kid === run.new_kid) : all;
   const key = new KeyOnce(deps.vault, run);
   const results: HeldResult[] = [];
   try {
@@ -235,15 +244,17 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
  * The judged phase (R14b, amalit-registry#22; plan R14 step 4 and the delta "`linked` in the judged phase"). `gone`, `orphaned` and `done`
  * are `BAD_REQUEST` here.
  *
- * `held`: the same three checks as when presenting; then the caller's own `held` note with the receipt's name and digest (an org receipt:
- * the name, the kind `org` and no digest). No note: `refused` `RECEIPT_INVALID`. `clean` or `settled`: a new receipt with the SAME `name`,
+ * `held`: the same three checks as when presenting; then, only for a receipt under the EXPOSED key, the caller's own exposed `held` note
+ * with the receipt's name and digest (an org receipt: the name, the kind `org` and no digest). A receipt under another key is `refused`
+ * `RECEIPT_INVALID`: it is still good, so there is nothing to replace. No note: `refused` `RECEIPT_INVALID`. `clean` or `settled`: a new receipt with the SAME `name`,
  * `kind`, `sub` and `holder`, signed by this host's signer, which must be the run's new key (`INTERNAL` otherwise: a host that has not
  * restarted issues nothing). `review` (or a note never judged): `review`. `refused`: `refused`, no code. Each ask signs anew and nothing is
  * stored about what was issued.
  *
  * `linked` (QAIN = narrow): each receipt is checked under the old key only (else `invalid`, never `refuse`: Ruth's L1); then the HOLDER's
- * note is looked for: kind `held`, the receipt's name, the receipt's holder as server, the same digest (an org receipt: no digest on either,
- * L4). `clean` or `settled`: `matches`, nothing stored. Still under review: `pending`, nothing stored. Anything else is a mismatch: one
+ * notes are looked for: kind `held`, the receipt's name, the receipt's holder as server, the same digest (an org receipt: no digest on either,
+ * L4), under whatever key (Victor's FIT on #141: name, id and holder are the same, so the account is genuine). One of them `clean` or
+ * `settled`: `matches`, nothing stored. Else one still under review: `pending`, nothing stored. Anything else is a mismatch: one
  * `linked` note per name and caller (verdict `review`, inserted once), and the answer is that note's verdict: `review`, `keep` or `refuse`.
  * This is the only row `linked` writes.
  *
@@ -264,8 +275,8 @@ async function presentJudged(tx: Prisma.TransactionClient, deps: PresentDeps, ru
           out.held.push({ status: 'refused', code: checked });
           continue;
         }
-        const { claims } = checked;
-        const verdict = await heldVerdict(tx, claims.name, server, claims.kind, await key.digest(claims));
+        const { claims, exposed } = checked;
+        const verdict = exposed ? await heldVerdict(tx, claims.name, server, claims.kind, await key.digest(claims)) : undefined;
         if (verdict === undefined) out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
         else if (verdict === 'clean' || verdict === 'settled') {
           signer ??= await newKeySigner(deps, run);
@@ -281,8 +292,10 @@ async function presentJudged(tx: Prisma.TransactionClient, deps: PresentDeps, ru
       }
     }
     if (input.linked !== undefined) {
+      // A `linked` receipt is one under the exposed key (a server presents only those): the old key alone, as the delta says.
+      const oldOnly = view.filter((k) => k.kid === run.old_kid);
       out.linked = [];
-      for (const receipt of input.linked) out.linked.push(await answerLinked(tx, view, deps.issuer, run, key, server, receipt));
+      for (const receipt of input.linked) out.linked.push(await answerLinked(tx, oldOnly, deps.issuer, run, key, server, receipt));
     }
   } finally {
     key.zero();
@@ -292,14 +305,28 @@ async function presentJudged(tx: Prisma.TransactionClient, deps: PresentDeps, ru
   return out;
 }
 
-/** The verdict of `server`'s held note for the name and id, `undefined` when there is none. A note never judged reads as `review`. */
+/** The verdict of `server`'s EXPOSED held note for the name and id (the only kind that is issued anew), `undefined` when there is none. A note never judged reads as `review`. */
 async function heldVerdict(tx: Prisma.TransactionClient, name: string, server: string, kind: 'user' | 'org', digest: Buffer | null): Promise<string | undefined> {
   const rows = await tx.$queryRaw<{ verdict: string | null }[]>`
     SELECT verdict FROM reissue_notes
-    WHERE kind = 'held' AND name = ${name} AND server_id = ${server} AND receipt_kind = ${kind}
+    WHERE kind = 'held' AND exposed AND name = ${name} AND server_id = ${server} AND receipt_kind = ${kind}
       AND COALESCE(id_digest, ''::bytea) = COALESCE(${digest}::bytea, ''::bytea)`;
   if (rows.length === 0) return undefined;
   return rows[0]!.verdict ?? 'review';
+}
+
+/**
+ * The holder's standing for a `linked` receipt: its held notes for the name and id under ANY key. `matches` when one is `clean` or
+ * `settled`, `pending` when none is but one is under review (or never judged), `undefined` otherwise (none, or all refused).
+ */
+async function holderStanding(tx: Prisma.TransactionClient, name: string, holder: string, kind: 'user' | 'org', digest: Buffer | null): Promise<'matches' | 'pending' | undefined> {
+  const rows = await tx.$queryRaw<{ verdict: string | null }[]>`
+    SELECT verdict FROM reissue_notes
+    WHERE kind = 'held' AND name = ${name} AND server_id = ${holder} AND receipt_kind = ${kind}
+      AND COALESCE(id_digest, ''::bytea) = COALESCE(${digest}::bytea, ''::bytea)`;
+  if (rows.some((r) => r.verdict === 'clean' || r.verdict === 'settled')) return 'matches';
+  if (rows.some((r) => r.verdict === null || r.verdict === 'review')) return 'pending';
+  return undefined;
 }
 
 async function answerLinked(tx: Prisma.TransactionClient, view: RegistryKeyView[], issuer: string, run: RunRow, key: KeyOnce, server: string, receipt: string): Promise<LinkedResult> {
@@ -307,9 +334,8 @@ async function answerLinked(tx: Prisma.TransactionClient, view: RegistryKeyView[
   if (checked === null) return { status: 'invalid', code: 'RECEIPT_INVALID' };
   const { claims } = checked;
   const digest = await key.digest(claims);
-  const holder = await heldVerdict(tx, claims.name, claims.holder.server, claims.kind, digest);
-  if (holder === 'clean' || holder === 'settled') return { status: 'matches' };
-  if (holder === 'review') return { status: 'pending' };
+  const holder = await holderStanding(tx, claims.name, claims.holder.server, claims.kind, digest);
+  if (holder !== undefined) return { status: holder };
   // A mismatch: no holder note, another id or holder, or the holder's note refused. One `linked` note per name and caller.
   await tx.$executeRaw`
     INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, verdict, reasons)
