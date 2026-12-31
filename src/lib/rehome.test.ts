@@ -19,6 +19,9 @@ import { commitName } from './commitName.js';
 import { IdentityPool } from './identityPool.js';
 import { reserveName } from './reserveName.js';
 import { k1 } from '../test/reissueFixtures.js';
+import { revokeServer } from './revokeServer.js';
+import { newClient, waitForLockWait } from '../test/serverFixtures.js';
+import { presentForRehome } from './presentForRehome.js';
 
 afterAll(() => testDb.$disconnect());
 let world: RehomeWorld;
@@ -279,6 +282,78 @@ describe('two servers and the operator', () => {
     };
     await rename(issued.receipt, 'alice-new');
     expect(await codeOf((async () => { const { reservation } = await reserveName(testDb, 'alice-newer', 3600); return confirmName(deps, { reservation, kind: 'user', caller: b, previousReceipt: p.receipt }); })())).toBe('RECEIPT_STALE');
+  });
+});
+
+describe('the real revocation, the registry key and the locks', () => {
+  it('a chain stored before the real server-revoke of X is noted (server-revoke sets both times in one transaction)', async () => {
+    const p = await personOn(world, 'alice');
+    await testDb.$transaction((tx) => revokeServer(tx, 'x'));
+    await openRun();
+    expect(await rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() })).toEqual({ status: 'noted' });
+  });
+
+  it('a retired key of X, revoked with X by server-revoke, still counts', async () => {
+    const p = await personOn(world, 'alice');
+    await testDb.$executeRaw`UPDATE server_keys SET state = 'retired', retired_at = now() WHERE server_id = 'x'`;
+    await testDb.$transaction((tx) => revokeServer(tx, 'x'));
+    await openRun();
+    expect(await codeOf(rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() }))).toBe('none');
+  });
+
+  it('a receipt under a registry key that is reissue_only or revoked is RECEIPT_INVALID; verify_only is accepted', async () => {
+    const p = await personOn(world, 'alice');
+    await revoke('x');
+    await openRun();
+    const kid = (await k1).kid;
+    const go = () => codeOf(rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() }));
+    for (const [state, want] of [['reissue_only', 'RECEIPT_INVALID'], ['revoked', 'RECEIPT_INVALID'], ['verify_only', 'none']] as const) {
+      await testDb.registryKey.update({ where: { kid }, data: { state } });
+      expect(await go(), state).toBe(want);
+    }
+  });
+
+  it('a present that races a close waits for it, then answers REHOME_CLOSED and leaves no note behind', async () => {
+    const p = await personOn(world, 'alice');
+    await revoke('x');
+    await openRun();
+    const other = newClient();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held!: () => void;
+    const heldP = new Promise<void>((r) => { held = r; });
+    const closing = other.$transaction(async (tx) => { await closeRehome(tx); held(); await gate; }, { timeout: 30_000 });
+    await heldP;
+    const racing = codeOf(rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() }));
+    await waitForLockWait(testDb);
+    release();
+    await closing;
+    expect(await racing).toBe('REHOME_CLOSED');
+    expect(await notes()).toEqual([]);
+    await other.$disconnect();
+  });
+
+  it('a settle waits for a present in flight (the run row is read FOR SHARE by the present, FOR UPDATE by the settle)', async () => {
+    const p = await personOn(world, 'alice');
+    await revoke('x');
+    await openRun();
+    await rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() });
+    const other = newClient();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let held!: () => void;
+    const heldP = new Promise<void>((r) => { held = r; });
+    const presenting = other.$transaction(async (tx) => { await tx.$queryRaw`SELECT server_id FROM rehome_runs FOR SHARE`; held(); await gate; }, { timeout: 30_000 });
+    await heldP;
+    const settling = testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'alice', serverId: 'b', decision: 'approve' }));
+    await waitForLockWait(testDb);
+    expect((await notes())[0]!.verdict).toBe('noted');
+    release();
+    await presenting;
+    await settling;
+    expect((await notes())[0]!.verdict).toBe('approved');
+    await other.$disconnect();
+    void presentForRehome;
   });
 });
 
