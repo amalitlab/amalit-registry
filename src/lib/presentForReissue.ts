@@ -263,12 +263,14 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
  * restarted issues nothing). `review` (or a note never judged): `review`. `refused`: `refused`, no code. Each ask signs anew and nothing is
  * stored about what was issued.
  *
- * `linked` (QAIN = narrow): each receipt is checked under the old key only (else `invalid`, never `refuse`: Ruth's L1); then the HOLDER's
+ * `linked` (QAIN = narrow): each receipt is checked under the old key only (else `invalid`, never `refuse`: Ruth's L1), and for a name
+ * that is `active` (else `invalid`, nothing stored: amalit-registry#144); then the HOLDER's
  * notes are looked for: kind `held`, the receipt's name, the receipt's holder as server, the same digest (an org receipt: no digest on either,
  * L4), under whatever key (Victor's FIT on #141: name, id and holder are the same, so the account is genuine). One of them `clean` or
  * `settled`: `matches`, nothing stored. Else one still under review: `pending`, nothing stored. Anything else is a mismatch: one
  * `linked` note per name and caller (verdict `review`, inserted once), and the answer is that note's verdict: `review`, `keep` or `refuse`.
- * This is the only row `linked` writes.
+ * This is the only row `linked` writes. A server's `linked` notes are capped by `maxNotesPerServer` (amalit-registry#144: its own `linked`
+ * notes only; `REISSUE_NOTE_LIMIT` past it, the whole call rolled back).
  *
  * `linkedDone: true` is recorded beside `done` (Bo's point 5); `reissue-close` waits for it from every joined server.
  */
@@ -312,6 +314,12 @@ async function presentJudged(tx: Prisma.TransactionClient, deps: PresentDeps, ru
       const oldOnly = view.filter((k) => k.kid === run.old_kid);
       out.linked = [];
       for (const receipt of input.linked) out.linked.push(await answerLinked(tx, oldOnly, deps.issuer, run, key, server, receipt));
+      // The cap of #140's `gone` and `orphaned` notes, applied to `linked` (amalit-registry#144): this server's `linked` notes only, so
+      // another server's notes and its own presenting-phase notes never count against it. Past it the whole call is refused and rolled back.
+      if (out.linked.some((r) => r.status !== 'invalid' && r.status !== 'matches' && r.status !== 'pending')) {
+        const [{ n }] = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM reissue_notes WHERE server_id = ${server} AND kind = 'linked'`;
+        if (n > BigInt(deps.maxNotesPerServer)) throw new RegistryError('REISSUE_NOTE_LIMIT');
+      }
     }
   } finally {
     key.zero();
@@ -349,6 +357,10 @@ async function answerLinked(tx: Prisma.TransactionClient, view: RegistryKeyView[
   const checked = await verifyInRun(receipt, view, issuer, run);
   if (checked === null) return { status: 'invalid', code: 'RECEIPT_INVALID' };
   const { claims } = checked;
+  // A name that is not `active` needs no review and may not be used to fill the table (Riana's P2-5 for `gone` and `orphaned`, applied to
+  // `linked` by amalit-registry#144): `invalid`, nothing stored. Its account has no name to keep, so the server dropping it loses nothing.
+  const active = await tx.$queryRaw<{ one: number }[]>`SELECT 1 AS one FROM handles WHERE name = ${claims.name} AND state = 'active'`;
+  if (active.length === 0) return { status: 'invalid', code: 'RECEIPT_INVALID' };
   const digest = await key.digest(claims);
   const holder = await holderStanding(tx, claims.name, claims.holder.server, claims.kind, digest);
   if (holder !== undefined) return { status: holder };

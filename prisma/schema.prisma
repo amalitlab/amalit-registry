@@ -170,6 +170,8 @@ model Server {
   reissueNotes        ReissueNote[]
   reissueDone         ReissueDone?
   reissueTold         ReissueTold?
+  rehomeRuns          RehomeRun[]
+  rehomeNotes         RehomeNote[]
   reissueLinkedDone   ReissueLinkedDone?
 
   @@map("servers")
@@ -300,4 +302,30 @@ model ReissueTold {
   server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
 
   @@map("reissue_told")
+}
+
+/// One row while a rehome runs (R15, amalit-registry#23): the revoked server X whose people are being rehomed. The partial unique index
+/// rehome_runs_single is in the migration SQL.
+model RehomeRun {
+  id       Int      @id @default(autoincrement())
+  serverId String   @map("server_id")
+  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamptz
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@map("rehome_runs")
+}
+
+/// A name beside the joined server that presented it, for the length of a rehome only: the planned exception to U1, named in
+/// docs/PROMISE.md. No identity column, no foreign key to handles or identities; the key is (name, server), not a serial.
+model RehomeNote {
+  name     String
+  serverId String @map("server_id")
+  verdict  String @default("noted")
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@id([name, serverId])
+  @@index([serverId])
+  @@map("rehome_notes")
 }

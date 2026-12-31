@@ -194,6 +194,8 @@ async function runCycle(app: Express, push: FakePush) {
       expectCode(await post(server, '/v1/names/commit', { reservation: 'canaryunknowntokencanaryunknowntokencanary1' }), 'RESERVATION_NOT_FOUND');
       // R14a: the reissue route, outside a run, with the receipt of a name and a name in its body.
       expectCode(await post(server, '/v1/receipts/reissue', { held: [renamedReceipt], gone: ['canary-handle-two'] }), 'REISSUE_CLOSED');
+      // R15: the rehome route, outside a run, with the receipt of a name in its body.
+      expectCode(await post(server, '/v1/receipts/rehome', { receipt: renamedReceipt, hops: [renamedReceipt], storedAt: new Date().toISOString() }), 'REHOME_CLOSED');
       const third = json(await post(server, '/v1/names/reserve', { name: 'canary-third' }));
       markers.push(third.reservation);
       expectCode(await post(server, '/v1/names/confirm', { reservation: third.reservation, kind: 'user', previousReceipt: 'canary-bad-receipt-string' }), 'RECEIPT_INVALID');
@@ -306,12 +308,12 @@ describe('the canary over a whole life of a name and an identity', () => {
     }
   }, 60_000);
 
-  it('the registered routes are the seventeen of the app as METHOD path, and a new route or a new method on a called path fails the comparison', () => {
+  it('the registered routes are the eighteen of the app as METHOD path, and a new route or a new method on a called path fails the comparison', () => {
     const routes = registeredRoutes(testApp());
     expect(routes).toEqual([
       'GET /.well-known/jwks.json', 'GET /healthz', 'GET /v1/directory', 'GET /v1/identities/changes', 'GET /v1/info', 'GET /v1/servers',
       'POST /v1/identities/suspend', 'POST /v1/identities/suspended', 'POST /v1/identities/unsuspend', 'POST /v1/names/check', 'POST /v1/names/commit',
-      'POST /v1/names/confirm', 'POST /v1/names/release', 'POST /v1/names/reserve', 'POST /v1/receipts/reissue', 'POST /v1/server/keys', 'POST /v1/server/keys/retire',
+      'POST /v1/names/confirm', 'POST /v1/names/release', 'POST /v1/names/reserve', 'POST /v1/receipts/rehome', 'POST /v1/receipts/reissue', 'POST /v1/server/keys', 'POST /v1/server/keys/retire',
     ]);
     const withNew = registeredRoutes(testApp({ routes: (router) => router.get('/v1/canary-new', (_req, res) => void res.status(204).end()) }));
     expect(withNew).toContain('GET /v1/canary-new');
@@ -376,8 +378,11 @@ describe('the canary over a whole reissue', () => {
       const issued = json(await send(after, server, '/v1/receipts/reissue', { held: [org.receipt, two.receipt, 'canary-bad-receipt-string'] }));
       expect(issued.held.map((h: { status: string }) => h.status)).toEqual(['issued', 'issued', 'refused']);
       for (const h of issued.held) if (h.receipt) markers.push(h.receipt);
-      const linked = json(await send(after, other, '/v1/receipts/reissue', { linked: [org.receipt, forged], linkedDone: true }));
-      expect(linked.linked.map((h: { status: string }) => h.status)).toEqual(['matches', 'review']);
+      // A mismatch needs an active name since #144: another id for canary-reissue-one; the forged name, never active, is `invalid`.
+      const otherId = await forgeReceipt({ name: 'canary-reissue-one', server: SERVER_MARKER, sub: 'f'.repeat(32) });
+      markers.push(otherId);
+      const linked = json(await send(after, other, '/v1/receipts/reissue', { linked: [org.receipt, otherId, forged], linkedDone: true }));
+      expect(linked.linked.map((h: { status: string }) => h.status)).toEqual(['matches', 'review', 'invalid']);
       expect((await executeAdmin(issueMain, ['--actor', 'ops', '--server', 'canaryother', '--all-linked', '--decision', 'refuse'], env)).line).toBe('ok');
       expect((await send(after, server, '/v1/receipts/reissue', { linkedDone: true })).status).toBe(200);
       expect((await executeAdmin(reissueCloseMain(closeKms), ['--actor', 'ops', '--digest-kms-key-id', 'wrap', '--confirm', 'close'], env)).line).toBe('ok');

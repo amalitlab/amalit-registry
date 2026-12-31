@@ -67,6 +67,11 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   },
   'reissue-close': { targetKind: 'reissue', detail: { withoutReceipt: { kind: 'count' }, incomplete: { kind: 'count' } } },
   'reissue-accept-incomplete': { targetKind: 'reissue', detail: { servers: { kind: 'servers' } } },
+  // R15 (amalit-registry#23): the target is a server id (X for `rehome-open`, `rehome-close` and `--all-single`, B for one decision) and never a
+  // name: a name from a settled note has no place in an event. `decision` is a fixed word; `count` counts notes.
+  'rehome-open': { targetKind: 'rehome', detail: {} },
+  'rehome-issue': { targetKind: 'rehome', detail: { decision: { kind: 'enum', values: ['approve', 'refuse', 'approve-single'] }, count: { kind: 'count' } } },
+  'rehome-close': { targetKind: 'rehome', detail: { notes: { kind: 'count' } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
   // R8b (amalit-registry#14): the push job writes this one, not a script, so it is the exception to "the name of the script that writes it":

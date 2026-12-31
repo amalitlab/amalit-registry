@@ -42,6 +42,9 @@ export interface RegistryClientOptions {
 export type NameCheck = { name: string; state: 'free' | 'active' | 'taken' } | { name: string; error: { code: 'NAME_INVALID' } };
 export interface RegistryInfo { name: string; version: string; apiVersions: string[]; prefixLength: number; promise: string }
 export interface FeedChange { seq: number; id: string; change: 'suspended' | 'lifted' }
+/** The answer of the rehome route (R15): the note's state, or the new receipt once the operator approved the name. */
+export type RehomeAnswer = { status: 'noted' | 'review' | 'refused' } | { status: 'issued'; receipt: string };
+export interface RehomeInput { receipt: string; hops: string[]; storedAt: string }
 /**
  * One `held` receipt's answer on the reissue route. Presenting (R14a): `noted`, or `refused` with the reason. Judged (R14b): `issued` with the
  * new receipt; `review` (the operator reviews the name); `refused` without a code (the operator refused it); or `refused` with a code.
@@ -102,6 +105,10 @@ const reissueSchema = z.object({
   done: z.boolean(),
   linkedDone: z.boolean().optional(),
 }).strict();
+const rehomeSchema = z.union([
+  z.object({ status: z.enum(['noted', 'review', 'refused']) }).strict(),
+  z.object({ status: z.literal('issued'), receipt: z.string().min(1) }).strict(),
+]);
 const stateSchema = z.object({ state: z.string().min(1) });
 const changesSchema = z.object({
   changes: z.array(z.object({ seq: z.number().int().min(1), id: z.string().regex(ID), change: z.enum(['suspended', 'lifted']) })).optional(),
@@ -180,7 +187,8 @@ export class RegistryClient {
    * received by link (up to 100), each answered as {@link ReissueLinkedResult}; and `linkedDone` once none of its answers is `pending`.
    * Outside a reissue the registry answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server
    * that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the
-   * registry's cap. Lists over 100 are refused here, before any call.
+   * registry's cap. Once judged, the same code past the cap of this server's `linked` mismatches (amalit-registry#144): it does not send
+   * `linkedDone` and tells its operator. A `linked` receipt for a name that is no longer `active` is `invalid`. Lists over 100 are refused here, before any call.
    */
   async reissue(input: ReissueInput): Promise<ReissueAnswer> {
     for (const list of [input.held, input.gone, input.orphaned, input.linked]) {
@@ -202,6 +210,20 @@ export class RegistryClient {
       done: a.done,
       ...(a.linkedDone === undefined ? {} : { linkedDone: a.linkedDone }),
     };
+  }
+
+  /**
+   * `POST /v1/receipts/rehome` (R15): during a rehome of a revoked server's people, this server presents the old receipt, the chain of hops it
+   * stored (1 to 8) and the ISO time it stored them. The answer is `noted` (waiting for the operator), `review` (the name came from two servers),
+   * `refused`, or `issued` with the NEW receipt (same name and id, this server the holder) once the operator approved. Call again after the
+   * decision. Outside a rehome the registry answers `REHOME_CLOSED`; a chain it does not accept, `RECEIPT_INVALID`; a name no longer active,
+   * `RECEIPT_STALE`. Never log the receipt or the hops.
+   */
+  rehome(input: RehomeInput): Promise<RehomeAnswer> {
+    if (typeof input.receipt !== 'string' || !Array.isArray(input.hops) || input.hops.length < 1 || input.hops.length > 8 || input.hops.some((h) => typeof h !== 'string') || typeof input.storedAt !== 'string') {
+      throw new RegistryClientError('BAD_REQUEST');
+    }
+    return this.json({ method: 'POST', path: '/v1/receipts/rehome', body: { receipt: input.receipt, hops: input.hops, storedAt: input.storedAt } }, rehomeSchema);
   }
 
   /** `POST /v1/names/release`: 204, also for a token that matches no reservation. */
