@@ -54,6 +54,21 @@ describe('a linked receipt for a name that is not active', () => {
     expect((await present('b', { linked: [zed!] })).linked).toEqual([{ status: 'review' }]);
     expect((await linkedNotes()).map((n) => [n.name, n.serverId])).toEqual([['zed', 'b']]);
   });
+
+  it('is checked before the holder standing: a retired name whose holder has a `clean` note is `invalid`, not `matches` (#146 item 1)', async () => {
+    const { alice } = await judgedRun();
+    await testDb.$executeRaw`UPDATE handles SET state = 'retired' WHERE name = 'alice'`;
+    expect((await present('b', { linked: [alice.receipt] })).linked).toEqual([{ status: 'invalid', code: 'RECEIPT_INVALID' }]);
+    expect(await linkedNotes()).toEqual([]);
+  });
+
+  it('a `pending` name (confirmed, not yet committed) is `invalid` and stores nothing (#146 item 2)', async () => {
+    await judgedRun();
+    await testDb.$executeRaw`INSERT INTO handles (name, state, reservation_hash, reservation_expires_at, confirm_seal) VALUES ('half-way', 'pending', ${Buffer.alloc(32, 1)}, now() + interval '15 minutes', ${Buffer.alloc(32, 2)})`;
+    const [halfWay] = await forgedFor(['half-way']);
+    expect((await present('b', { linked: [halfWay!] })).linked).toEqual([{ status: 'invalid', code: 'RECEIPT_INVALID' }]);
+    expect(await linkedNotes()).toEqual([]);
+  });
 });
 
 describe('the cap on linked notes', () => {
@@ -100,5 +115,63 @@ describe('the cap on linked notes', () => {
     await activate('l-1');
     const [l1] = await forgedFor(['l-1']);
     expect((await present('b', { linked: [alice.receipt, l1!] }, { max: 1 })).linked).toEqual([{ status: 'matches' }, { status: 'review' }]);
+  });
+
+  it('a mixed call, `held` issued and `linked` past the cap, is refused whole: no receipt is answered and nothing is stored (#146 item 4)', async () => {
+    const { alice } = await judgedRun();
+    await activate('l-1', 'l-2');
+    const linked = await Promise.all(['l-1', 'l-2'].map((name) => forgeReceipt({ name, server: 'b' })));
+    // Alone, the held receipt is issued: the refusal below is the cap's, not the held receipt's.
+    expect((await present('a', { held: [alice.receipt] }, { max: 1 })).held).toMatchObject([{ status: 'issued' }]);
+    const before = await notes();
+    expect(await codeOf(present('a', { held: [alice.receipt], linked }, { max: 1 }))).toBe('REISSUE_NOTE_LIMIT');
+    expect(await notes()).toEqual(before);
+    expect(await linkedNotes()).toEqual([]);
+  });
+});
+
+describe("one server's calls are serialised by its advisory lock (#146 item 3)", () => {
+  /** Holds `reissue:<server>`'s transaction lock, as a call of that server in flight does, until `release` is called. */
+  async function holdLock(server: string) {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const isHeld = new Promise<void>((resolve) => (held = resolve));
+    const done = testDb.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reissue:${server}`}, 0))`;
+        held();
+        await gate;
+      },
+      { timeout: 20_000 },
+    );
+    await isHeld;
+    return { release, done };
+  }
+
+  it("a call waits while the server's lock is held, and another server's call does not", async () => {
+    await judgedRun();
+    await activate('l-1', 'l-2');
+    const [l1, l2] = await forgedFor(['l-1', 'l-2']);
+    const lock = await holdLock('b');
+    let answered = false;
+    const waiting = present('b', { linked: [l1!] }, { max: 1 }).then((r) => ((answered = true), r));
+    expect((await present('c', { linked: [l2!] }, { max: 1 })).linked).toEqual([{ status: 'review' }]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(answered).toBe(false);
+    lock.release();
+    await lock.done;
+    expect((await waiting).linked).toEqual([{ status: 'review' }]);
+  });
+
+  it('two parallel calls of one server at a cap of one: one is taken, the other is REISSUE_NOTE_LIMIT, and one note is stored', async () => {
+    await judgedRun();
+    await activate('l-1', 'l-2');
+    const [l1, l2] = await forgedFor(['l-1', 'l-2']);
+    const outcomes = await Promise.all(
+      [l1!, l2!].map((r) => present('b', { linked: [r] }, { max: 1 }).then((a) => a.linked![0]!.status, (e: unknown) => (e as { code?: string }).code)),
+    );
+    expect(outcomes.sort()).toEqual(['REISSUE_NOTE_LIMIT', 'review']);
+    expect(await linkedNotes()).toHaveLength(1);
   });
 });
