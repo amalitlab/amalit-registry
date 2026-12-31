@@ -6,9 +6,10 @@
  * note after the judge read the notes, and a server's own calls are serialised by an advisory lock, so a `held` after its `done` cannot
  * slip in beside it. No run, or a run past `presenting`, is `REISSUE_CLOSED` (the phase `judged` is R14b's).
  *
- * A `held` receipt is checked, in this order, against the OLD key only: the shared `verifyReceipt` with a key view of exactly one key, the
- * run's `old_kid`, shown as `verify_only` (Riana's P2-4: one verifier, never a second hand-written one; it refuses a high S, extra claims,
- * a wrong `typ` or `alg`, and another registry's `iss`); then the name must be `active`; then the caller must be the holder. A refusal
+ * A `held` receipt is checked, in this order, by the shared `verifyReceipt` against the run's `old_kid` (the exposed key, shown as `verify_only`)
+ * and every `verify_only` or `current` key (Victor's FIT item 2: a real receipt under an older key is noted too, so a forged one for its name
+ * never looks uncontested); a `revoked` or unknown key is `RECEIPT_INVALID`. Riana's P2-4: one verifier, never a second hand-written one; it
+ * refuses a high S, extra claims, a wrong `typ` or `alg`, and another registry's `iss`. The note records whether the key was the exposed one; then the name must be `active`; then the caller must be the holder. A refusal
  * is that item's `status`, `code` (the issue's Choice) and writes nothing. A noted receipt answers `noted` and returns nothing of it.
  * A name from one server with another id is a SECOND note (R14b judges "two ids"); the same note twice is one.
  *
@@ -22,6 +23,7 @@
  * The digest of a user's id is made in this process with the run's data key (decrypted for this call only, zeroed after): U4 and U5, no
  * name, id, digest or receipt in a log or an error.
  */
+import { decodeProtectedHeader } from 'jose';
 import { verifyReceipt, type RegistryKeyView } from '@amalit/registry-client';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { idDigest, type DigestKeyVault } from './digestKey.js';
@@ -94,7 +96,7 @@ async function present(tx: Prisma.TransactionClient, deps: PresentDeps, input: P
       await tx.$executeRaw`
         INSERT INTO reissue_notes (name, server_id, kind)
         SELECT ${name}, ${server}, ${kind} WHERE EXISTS (SELECT 1 FROM handles WHERE name = ${name} AND state = 'active')
-        ON CONFLICT (name, server_id, kind, COALESCE(id_digest, ''::bytea)) DO NOTHING`;
+        ON CONFLICT (name, server_id, kind, COALESCE(id_digest, ''::bytea), exposed) DO NOTHING`;
     }
   }
   if (gone.length + orphaned.length > 0) {
@@ -109,9 +111,15 @@ async function present(tx: Prisma.TransactionClient, deps: PresentDeps, input: P
 }
 
 async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: RunRow, server: string, held: string[]): Promise<HeldResult[]> {
-  const oldKey = await tx.registryKey.findUnique({ where: { kid: run.old_kid } });
-  // The one key a receipt may be checked against here, shown as `verify_only` to the shared verifier and never leaving this function.
-  const view: RegistryKeyView[] = oldKey ? [{ kid: oldKey.kid, publicJwk: oldKey.publicJwk as RegistryKeyView['publicJwk'], state: 'verify_only' }] : [];
+  // ONE verifier (Riana's P2-4) with a wider key view (Victor's FIT item 2, Bo and Riana's answer): the run's `old_kid` (the exposed key, shown as
+  // `verify_only` so the shared check accepts it here and nowhere else), and every `verify_only` or `current` key (an older key still valid, or the new
+  // one). A real receipt under an older key must be noted too, or a forged one for the same name would come out uncontested in R14b. `revoked`,
+  // `reissue_only` (other than this run's) and unknown keys are not in the view: `RECEIPT_INVALID`. The note records whether the key was the exposed one.
+  const view: RegistryKeyView[] = (await tx.registryKey.findMany({ where: { OR: [{ kid: run.old_kid }, { state: { in: ['verify_only', 'current'] } }] } })).map((k) => ({
+    kid: k.kid,
+    publicJwk: k.publicJwk as RegistryKeyView['publicJwk'],
+    state: k.kid === run.old_kid ? ('verify_only' as const) : (k.state as 'verify_only' | 'current'),
+  }));
   let key: Uint8Array | undefined;
   const results: HeldResult[] = [];
   try {
@@ -133,15 +141,16 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
         refused('NOT_HOLDER');
         continue;
       }
+      const exposed = decodeProtectedHeader(receipt).kid === run.old_kid;
       let digest: Buffer | null = null;
       if (claims.kind === 'user') {
         key ??= await deps.vault.decrypt(run.digest_key, { run: run.new_kid });
         digest = idDigest(key, claims.sub!);
       }
       await tx.$executeRaw`
-        INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind)
-        VALUES (${claims.name}, ${server}, 'held', ${digest}, ${claims.kind})
-        ON CONFLICT (name, server_id, kind, COALESCE(id_digest, ''::bytea)) DO NOTHING`;
+        INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, exposed)
+        VALUES (${claims.name}, ${server}, 'held', ${digest}, ${claims.kind}, ${exposed})
+        ON CONFLICT (name, server_id, kind, COALESCE(id_digest, ''::bytea), exposed) DO NOTHING`;
       results.push({ status: 'noted' });
     }
   } finally {

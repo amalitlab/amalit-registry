@@ -265,6 +265,8 @@ model ReissueNote {
   idDigest    Bytes?  @map("id_digest")
   receiptKind String? @map("receipt_kind")
   verdict     String?
+  /// A held note whose receipt was under the exposed key (the run's old_kid); only these can be issued anew.
+  exposed     Boolean @default(false)
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
 

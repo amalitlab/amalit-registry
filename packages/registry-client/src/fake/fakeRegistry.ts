@@ -187,11 +187,11 @@ const bodies = {
 /** A reissue in progress (R14a): the old key's kid, the notes taken, and the servers that sent `done`. Like all of the fake, it holds ids in memory. */
 interface ReissueRun {
   oldKid: string;
-  notes: Array<{ name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string }>;
+  notes: Array<{ name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string; exposed?: boolean }>;
   done: Set<string>;
 }
 /** What a test may look at of a note (the real registry keeps a digest of the id; the fake keeps the id, as it keeps names beside ids anyway). */
-export interface ReissueNoteView { name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string }
+export interface ReissueNoteView { name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string; exposed?: boolean }
 
 type Route = { signed: boolean; run: (ctx: Context, fake: FakeRegistry) => Answer | Promise<Answer> };
 
@@ -764,7 +764,10 @@ export class FakeRegistry {
     const alreadyDone = run.done.has(server.id);
     if (alreadyDone && held.length + gone.length + orphaned.length > 0) throw new Refusal('BAD_REQUEST');
     for (const name of [...gone, ...orphaned]) if (verdictOf(name) === 'invalid') throw new Refusal('BAD_REQUEST');
-    const view = this.registryKeys().filter((k) => k.kid === run.oldKid).map((k) => ({ ...k, state: 'verify_only' as const }));
+    // One verifier over the exposed key (shown as verify_only) and every verify_only or current key: a real receipt under an older key is noted too.
+    const view = this.registryKeys()
+      .filter((k) => k.kid === run.oldKid || k.state === 'verify_only' || k.state === 'current')
+      .map((k) => ({ ...k, state: k.kid === run.oldKid ? ('verify_only' as const) : k.state }));
     const out: { held?: Array<{ status: 'noted' } | { status: 'refused'; code: string }>; done: boolean } = { done: alreadyDone };
     if (input.held !== undefined) {
       out.held = [];
@@ -779,8 +782,9 @@ export class FakeRegistry {
         if (this.names.get(claims.name)?.state !== 'active') out.held.push({ status: 'refused', code: 'RECEIPT_STALE' });
         else if (claims.holder.server !== server.id) out.held.push({ status: 'refused', code: 'NOT_HOLDER' });
         else {
-          const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub);
-          if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', ...(claims.sub === undefined ? {} : { id: claims.sub }) });
+          const exposed = decodeProtectedHeader(receipt).kid === run.oldKid;
+          const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.exposed === exposed);
+          if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', exposed, ...(claims.sub === undefined ? {} : { id: claims.sub }) });
           out.held.push({ status: 'noted' });
         }
       }
