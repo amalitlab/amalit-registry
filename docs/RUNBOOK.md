@@ -203,9 +203,9 @@ name beside the server that presented it, and deletes all of it at `rehome-close
    that a rehome happened for a name: only the receipts the servers hold show it.
 
 **When a rehome cannot help.** (a) A person whose receipt is under the exposed key of a reissue: during and after the reissue the answer is
-`RECEIPT_INVALID` (anyone with that key could have forged the receipt); they claim afresh. (b) A person whose chain has a hop signed with a key
+`RECEIPT_INVALID` (anyone with that key could have forged the receipt); they need a new name, the old one stays taken. (b) A person whose chain has a hop signed with a key
 of X that was revoked **before** X was (or a key of X with no revocation time): the hop is refused, because that key was distrusted already and a
-hop's time is the key holder's word; they claim afresh. (c) A name noted in an earlier run of the same X: the close deletes the notes, so the
+hop's time is the key holder's word; they need a new name, the old one stays taken. (c) A name noted in an earlier run of the same X: the close deletes the notes, so the
 registry cannot tell a second run for the same X from a first. Do not open one for an X you have already rehomed unless you mean it.
 
 Every script writes one `operator_events` row with a server id and never a name. A refusal prints `failed: <reason>` and writes nothing. The
