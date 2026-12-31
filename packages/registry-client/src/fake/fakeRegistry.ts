@@ -12,7 +12,7 @@
  * count, the day's key count) go by the fake's clock, which `advance` moves. A request's signature is judged by the wall clock, as
  * the client signs with the wall clock; moving the fake's clock never makes a signed call expire.
  *
- * Not imitated: the per-minute rate limits (use `failNext` for a 429), the judging and closing of a reissue (R14b) and the `rehome` routes, and the push's delivery
+ * Not imitated: the per-minute rate limits (use `failNext` for a 429), the judging and closing of a reissue (R14b) and the push's delivery
  * (`pendingPush` gives the tokens; the server's test posts them to its own route).
  */
 import { createHash, createPublicKey, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto';
@@ -20,9 +20,9 @@ import { compactVerify, decodeProtectedHeader, importJWK } from 'jose';
 import { z } from 'zod';
 import { RegistryClient } from '../client.js';
 import type { Directory } from '../directory.js';
-import { verifyReceipt, type RegistryKeyView } from '../receipt.js';
+import { receiptHash, verifyReceipt, type RegistryKeyView } from '../receipt.js';
 import { generateServerKeyPair } from '../request.js';
-import { KID, SERVER_ID } from '../schemas.js';
+import { hopClaimsSchema, KID, SERVER_ID } from '../schemas.js';
 import { makeSigningKey, signCompact, thumbprintOf, type SigningKey } from './es256.js';
 
 // ---- the registry's vocabulary, copied from its issues -------------------------------------------------------------------------
@@ -32,7 +32,7 @@ const STATUS: Record<string, number> = {
   UNAUTHENTICATED: 401, REQUEST_SIGNATURE_INVALID: 401, REQUEST_EXPIRED: 401, REQUEST_REPLAYED: 401, KEY_NOT_ACTIVE: 401,
   SERVER_NOT_JOINED: 403, SERVER_SUSPENDED: 403, SERVER_REVOKED: 403, NOT_PERMITTED: 403, NOT_HOLDER: 403,
   RESERVATION_NOT_FOUND: 404, IDENTITY_UNKNOWN: 404, NOT_FOUND: 404,
-  NAME_TAKEN: 409, RECEIPT_STALE: 409, REISSUE_OPEN: 409, REISSUE_CLOSED: 409, REISSUE_NOTE_LIMIT: 409, KEY_LIMIT_REACHED: 409, LAST_ACTIVE_KEY: 409,
+  NAME_TAKEN: 409, RECEIPT_STALE: 409, REISSUE_OPEN: 409, REISSUE_CLOSED: 409, REISSUE_NOTE_LIMIT: 409, REHOME_CLOSED: 409, KEY_LIMIT_REACHED: 409, LAST_ACTIVE_KEY: 409,
   RATE_LIMITED: 429, CLAIM_LIMIT_REACHED: 429, INTERNAL: 500,
 };
 
@@ -176,6 +176,7 @@ const bodies = {
     publicJwk: z.object({ kty: z.literal('OKP'), crv: z.literal('Ed25519'), x: z.string().length(43), kid: z.string().optional(), alg: z.string().optional(), use: z.string().optional() }).strict(),
   }).strict(),
   retireKey: z.object({ kid: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict(),
+  rehome: z.object({ receipt: z.string().min(1).max(4096), hops: z.array(z.string().min(1).max(1024)).min(1).max(8), storedAt: z.string().min(1).max(64) }).strict(),
   reissue: z.object({
     held: z.array(z.string().min(1).max(4096)).max(100).optional(),
     gone: z.array(z.string().min(1).max(256)).max(100).optional(),
@@ -217,6 +218,8 @@ export class FakeRegistry {
   private readonly callLog: Call[] = [];
   private prefixLength = 0;
   private reissue: ReissueRun | null = null;
+  /** A rehome in progress (R15): the revoked server, and the notes `{ name, server, verdict }`. */
+  private rehomeRun: { server: string; notes: Array<{ name: string; server: string; verdict: 'noted' | 'review' | 'approved' | 'refused' }> } | null = null;
   private readonly routes: Map<string, Route>;
 
   constructor(options: { url?: string; now?: Date } = {}) {
@@ -331,6 +334,36 @@ export class FakeRegistry {
       this.byToken.delete(row.token);
     }
     this.reissue = { oldKid: old.kid, notes: [], done: new Set() };
+  }
+
+  /** Opens a rehome (R15, `rehome-open`) for `serverId`, which must be revoked. */
+  openRehome(serverId: string): void {
+    if (this.rehomeRun) throw new Error('FakeRegistry.openRehome: a rehome is open');
+    if (this.servers.get(serverId)?.state !== 'revoked') throw new Error('FakeRegistry.openRehome: the server is not revoked');
+    this.rehomeRun = { server: serverId, notes: [] };
+  }
+
+  /** The notes of the open rehome (name, server, verdict), as `rehome-issue --list` prints them. */
+  rehomeNotes(): Array<{ name: string; server: string; verdict: string }> {
+    return (this.rehomeRun?.notes ?? []).map((n) => ({ ...n }));
+  }
+
+  /** `rehome-issue --name --server --decision`: `approve` refuses every other server's note for the name. */
+  settleRehome(name: string, server: string, decision: 'approve' | 'refuse'): void {
+    const run = this.rehomeRun;
+    const note = run?.notes.find((n) => n.name === name && n.server === server);
+    if (!run || !note) throw new Error('FakeRegistry.settleRehome: no such note');
+    if (decision === 'refuse') note.verdict = 'refused';
+    else {
+      if (run.notes.some((n) => n.name === name && n.server !== server && n.verdict === 'approved')) throw new Error('FakeRegistry.settleRehome: the name is settled');
+      note.verdict = 'approved';
+      for (const n of run.notes) if (n.name === name && n.server !== server) n.verdict = 'refused';
+    }
+  }
+
+  /** `rehome-close`: the notes and the run are deleted. */
+  closeRehome(): void {
+    this.rehomeRun = null;
   }
 
   /** The notes of the open reissue, in no order a caller may rely on. */
@@ -609,6 +642,7 @@ export class FakeRegistry {
     add('POST', '/v1/names/confirm', true, async (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: await f.confirmName(c.server, c.kid, parse(bodies.confirm, c.body)) }));
     add('POST', '/v1/names/commit', true, (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: f.commitName(parse(reservationBody, c.body).reservation) }));
 
+    add('POST', '/v1/receipts/rehome', true, async (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: await f.presentForRehome(c.server, c.kid, parse(bodies.rehome, c.body)) }));
     add('POST', '/v1/receipts/reissue', true, async (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: await f.presentForReissue(c.server, parse(bodies.reissue, c.body)) }));
 
     add('POST', '/v1/identities/suspend', true, (c, f) => {
@@ -753,6 +787,45 @@ export class FakeRegistry {
     if (this.names.get(claims.name)?.state !== 'active') throw new Refusal('RECEIPT_STALE');
     if (server.id !== claims.holder.server) throw new Refusal('NOT_HOLDER');
     return { name: claims.name, ...(claims.sub === undefined ? {} : { sub: claims.sub }) };
+  }
+
+  /**
+   * `POST /v1/receipts/rehome` (R15). Imitated: the order of the checks 1 to 4 and the chain's shape (the first hop's issuer is the revoked server,
+   * each `aud` is the next `iss`, the last is the caller, each hop names the receipt's id and hash) and the notes and verdicts. NOT imitated: the
+   * hops' signatures and the times (`storedAt` and each `iat` against the revocation), which the real registry judges.
+   */
+  private async presentForRehome(server: ServerRow, kid: string, input: z.infer<typeof bodies.rehome>): Promise<{ status: string; receipt?: string }> {
+    const run = this.rehomeRun;
+    if (!run) throw new Refusal('REHOME_CLOSED');
+    let claims: Awaited<ReturnType<typeof verifyReceipt>>;
+    try {
+      claims = await verifyReceipt(input.receipt, this.registryKeys(), { issuer: this.url });
+    } catch {
+      throw new Refusal('RECEIPT_INVALID');
+    }
+    if (claims.kind !== 'user' || claims.sub === undefined || claims.holder.server !== run.server) throw new Refusal('RECEIPT_INVALID');
+    if (this.names.get(claims.name)?.state !== 'active') throw new Refusal('RECEIPT_STALE');
+    const hops = input.hops.map((h) => {
+      try {
+        return hopClaimsSchema.parse(JSON.parse(Buffer.from(h.split('.')[1] ?? '', 'base64url').toString('utf8')));
+      } catch {
+        throw new Refusal('RECEIPT_INVALID');
+      }
+    });
+    const rcpt = receiptHash(input.receipt);
+    const linked = hops.every((h, i) => h.sub === claims.sub && h.rcpt === rcpt && (i === 0 ? h.iss === run.server : h.iss === hops[i - 1]!.aud));
+    if (!linked || hops[hops.length - 1]!.aud !== server.id) throw new Refusal('RECEIPT_INVALID');
+    const others = run.notes.filter((n) => n.name === claims.name && n.server !== server.id);
+    let mine = run.notes.find((n) => n.name === claims.name && n.server === server.id);
+    if (!mine) {
+      mine = { name: claims.name, server: server.id, verdict: others.some((n) => n.verdict === 'approved') ? 'refused' : 'noted' };
+      run.notes.push(mine);
+    }
+    if (others.some((n) => n.verdict !== 'refused') && !others.some((n) => n.verdict === 'approved')) {
+      for (const n of [mine, ...others]) if (n.verdict === 'noted') n.verdict = 'review';
+    }
+    if (mine.verdict === 'approved') return { status: 'issued', receipt: this.signReceipt(claims.name, 'user', claims.sub, { server: server.id, kid }) };
+    return { status: mine.verdict };
   }
 
   /** `POST /v1/receipts/reissue` as the registry answers it in the presenting phase: it checks and notes, and issues nothing. */

@@ -175,6 +175,33 @@ key's time; find them with `pnpm admin:stats` and the server's own report).
 `reissue-open`. The exposed key also still shows as `current` in a directory copy fetched before `reissue-open`: expect forged changes to be
 applied until the servers refetch.
 
+### Rehome (operator)
+
+Emergency only, never part of the first deployment. It gives a person a new holder server when their holder X is revoked or gone: a joined
+server B presents X's receipt with the chain of hops B stored, the operator judges each name, and the registry issues a new receipt with the same
+name and id and B as holder. It is the planned exception to the promise that `docs/PROMISE.md` names: while a run is open the registry keeps a
+name beside the server that presented it, and deletes all of it at `rehome-close`. One X at a time.
+
+1. **Revoke X first**, if it is only gone: `pnpm admin:server-revoke --id <X>`. The revocation time is the line every hop and every stored
+   chain is judged against (only a chain B stored before it counts).
+2. `pnpm admin:rehome-open --server <X> --actor <you>`. It refuses a server that is not revoked (`server-not-revoked`) and a second run
+   (`rehome-already-open`). Outside a run the route answers `REHOME_CLOSED`.
+3. Tell the admins of the servers that took X's people in: each person signed in there asks B to present (`POST /v1/receipts/rehome`). B is
+   answered `noted` (waiting for you), `review` (the name came from two servers) or `refused`.
+4. `pnpm admin:rehome-issue --list` prints name, server and verdict. It writes no event. **Check each case with B's admin before you approve:**
+   a hop made later with X's stolen key can be backdated, and the registry cannot tell it from a real one. `rehome-issue` is always your
+   judgement and never automatic.
+5. `pnpm admin:rehome-issue --name <name> --server <B> --decision approve|refuse`. `approve` makes every other server's note for the name
+   `refused`; a name from two servers stays in `review` until you decide. `--all-single` approves every `noted` name that came from one server
+   in one event (and leaves a name from two servers in review); use it only when you checked them all as in step 4.
+6. B calls again and, for an approved name, receives the new receipt. It stores it; from then on the person renames or links onward from B (X's
+   old receipt answers `RECEIPT_STALE` after B's rename).
+7. When the servers are done: `pnpm admin:rehome-close --confirm close` deletes every note and the run. After it the registry keeps no record
+   that a rehome happened for a name: only the receipts the servers hold show it.
+
+Every script writes one `operator_events` row with a server id and never a name. A refusal prints `failed: <reason>` and writes nothing. The
+migration is additive (two new tables), so the previous image works against it.
+
 ## Backups (operator)
 
 Daily snapshots of the database and a WAL archive, **each kept 3 days**, never longer, and the same for any disk or machine snapshot of the

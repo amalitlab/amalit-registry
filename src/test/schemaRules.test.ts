@@ -193,3 +193,15 @@ describe('U1 and the reissue notes', () => {
     expect(fks.map((f) => f.to)).toEqual(['servers']);
   });
 });
+
+// R15 (amalit-registry#23): the rehome notes hold a name and a server and nothing that is an identity, so they need no allow-list entry.
+describe('U1 and the rehome notes', () => {
+  it('rehome_notes holds no identity column, and is not on the allow-list', async () => {
+    const cols = (await testDb.$queryRaw<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns WHERE table_name = 'rehome_notes' ORDER BY column_name`).map((c) => c.column_name);
+    expect(cols).toEqual(['name', 'server_id', 'verdict']);
+    expect(ALLOWED_NAME_AND_IDENTITY_TABLES).not.toContain('rehome_notes');
+    expect(await findNameAndIdentityTables(testDb)).toEqual([]);
+    const fks = await testDb.$queryRaw<{ to: string }[]>`SELECT c.confrelid::regclass::text AS "to" FROM pg_constraint c WHERE c.conrelid = 'rehome_notes'::regclass AND c.contype = 'f'`;
+    expect(fks.map((f) => f.to)).toEqual(['servers']);
+  });
+});

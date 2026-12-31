@@ -15,7 +15,7 @@ import { RegistryError } from './errors.js';
 import { containsId, isIdentityKey, isIdShaped, isNameKey } from './handleIdentityKeys.js';
 import { eventShapeError } from './operatorEventVocabulary.js';
 
-export type OperatorTargetKind = 'server' | 'server_key' | 'registry_key' | 'name' | 'names' | 'identity' | 'suspension' | 'run' | 'feed';
+export type OperatorTargetKind = 'server' | 'server_key' | 'registry_key' | 'name' | 'names' | 'identity' | 'suspension' | 'run' | 'feed' | 'rehome';
 
 export interface OperatorEvent {
   actor: string;

@@ -8,7 +8,7 @@
 export { TYP, type TokenType } from './typ.js';
 
 export { RegistryClientError } from './errors.js';
-export { MAX_PREFIX_LENGTH, RegistryClient, type DirectoryAnswer, type FeedChange, type NameCheck, type ReissueHeldResult, type ReissueInput, type RegistryClientOptions, type RegistryInfo } from './client.js';
+export { MAX_PREFIX_LENGTH, RegistryClient, type DirectoryAnswer, type FeedChange, type NameCheck, type RehomeAnswer, type RehomeInput, type ReissueHeldResult, type ReissueInput, type RegistryClientOptions, type RegistryInfo } from './client.js';
 export { receiptHash, verifyReceipt, type ReceiptClaims, type RegistryKeyView } from './receipt.js';
 export { bodyHash, generateServerKeyPair, REQUEST_LIFETIME_SECONDS, signRequest, type RequestClaims, type SignRequestInput } from './request.js';
 export type {

@@ -60,6 +60,14 @@ export const OPERATOR_REASONS = [
   'old-key-enabled',
   // R14a: `registry-key-add` and `registry-key-rotate` refuse while a run exists (a rotate of a `verify_only` key would demote the run's new key).
   'reissue-running',
+  // R15 (amalit-registry#23): rehome. `rehome-already-open`: a run exists. `server-not-revoked`: X must be revoked first (`server-revoke`).
+  // `rehome-not-open`: settling or closing with no run. `rehome-note-unknown`: no such note. `rehome-name-settled`: another server's note
+  // for the name is already approved.
+  'rehome-already-open',
+  'server-not-revoked',
+  'rehome-not-open',
+  'rehome-note-unknown',
+  'rehome-name-settled',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
