@@ -45,7 +45,9 @@ export interface FeedChange { seq: number; id: string; change: 'suspended' | 'li
 /**
  * One `held` receipt's answer on the reissue route. Presenting (R14a): `noted`, or `refused` with the reason. Judged (R14b): `issued` with the
  * new receipt; `review` (the operator reviews the name); `refused` without a code (the operator refused it); or `refused` with a code.
- * `REISSUE_CLOSED` as an item's code (judged only) is a receipt under a key other than the exposed one: it is still good, keep it.
+ * `REISSUE_CLOSED` as an item's code is a good receipt refused only by the run's phase, never a bad one: keep it. It comes after `done`
+ * for a receipt under the exposed or an older key (send an exposed-key one again after the judging, to get its new receipt), and after the
+ * judging for one under the new or an older valid key (nothing to replace).
  */
 export type ReissueHeldResult =
   | { status: 'noted' }
