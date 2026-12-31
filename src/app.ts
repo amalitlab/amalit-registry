@@ -75,7 +75,7 @@ export function buildApp(
   app.use(publicRoutes({ ...deps, limits }));
   // The name routes, each mounted by its full path (src/api/names.ts).
   app.use(nameRoutes({ ...deps, limits, requireServer: signed.requireServer }));
-  app.use(receiptRoutes({ ...deps, requireServer: signed.requireServer }));
+  app.use(receiptRoutes({ ...deps, limits, requireServer: signed.requireServer }));
   app.use(directoryRoutes(deps, signed));
   app.use(serverKeyRoutes(deps, signed));
   app.use(identityRoutes(deps, signed));

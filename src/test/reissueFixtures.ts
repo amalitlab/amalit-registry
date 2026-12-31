@@ -12,6 +12,10 @@ import { presentForReissue, type PresentInput, type PresentResult } from '../lib
 import { signReceipt } from '../lib/receipt.js';
 import { reserveName } from '../lib/reserveName.js';
 import { RegistryError } from '../lib/errors.js';
+import { OperatorError } from '../lib/operatorError.js';
+import { judgeReissue } from '../lib/judgeReissue.js';
+import { listReissueReview, settleReissueNote, type SettleInput } from '../lib/settleReissue.js';
+import { closeReissue, type CloseOptions } from '../lib/closeReissue.js';
 import { TEST_SIGNER_JWK, TEST_VAULT } from './app.js';
 import { testDb } from './db.js';
 import { newP256Jwk, publicOf } from './keys.js';
@@ -60,17 +64,46 @@ export interface OpenedRun {
   encrypted: Uint8Array;
 }
 
+/** The new key of the last run `openRun` opened: the signer the judged phase issues with, as a restarted host would hold it. */
+let runSigner: DigestSigner | undefined;
+export function lastRunSigner(): DigestSigner {
+  if (!runSigner) throw new Error('lastRunSigner: no run opened');
+  return runSigner;
+}
+
 /** `reissue-open` without the KMS: a second key K2 becomes `current`, K1 `reissue_only`, and the digest key is made with the test vault. */
 export async function openRun(): Promise<OpenedRun> {
   const jwk = newP256Jwk();
   const k2 = await createSoftwareSigner(jwk);
   const made = await TEST_VAULT.generate({ run: k2.kid });
   const { oldKid } = await testDb.$transaction((tx) => openReissue(tx, { newKid: k2.kid, newPublicJwk: { ...publicOf(jwk) } as Record<string, unknown>, encryptedDigestKey: made.encrypted }));
+  runSigner = k2;
   return { oldKid, newKid: k2.kid, k2, plaintext: made.plaintext, encrypted: made.encrypted };
 }
 
-export const present = (server: string, input: Omit<PresentInput, 'caller'> = {}, o: { max?: number } = {}): Promise<PresentResult> =>
-  presentForReissue({ db: testDb, vault: TEST_VAULT, issuer: ISSUER, maxNotesPerServer: o.max ?? 10_000 }, { caller: { serverId: server }, ...input });
+export const present = (server: string, input: Omit<PresentInput, 'caller'> = {}, o: { max?: number; signer?: DigestSigner } = {}): Promise<PresentResult> => {
+  const signer = o.signer ?? runSigner;
+  return presentForReissue(
+    { db: testDb, vault: TEST_VAULT, issuer: ISSUER, maxNotesPerServer: o.max ?? 10_000, ...(signer === undefined ? {} : { signer }) },
+    { caller: { serverId: server }, ...input },
+  );
+};
+
+/** R14b: every joined server sends `done`, so the judging may run. */
+export async function allDone(): Promise<void> {
+  for (const s of await testDb.server.findMany({ where: { state: 'joined' } })) await present(s.id, { done: true });
+}
+
+/** R14b's operations, each in its own transaction as the scripts run them. */
+export const judge = () => testDb.$transaction((tx) => judgeReissue(tx, TEST_VAULT));
+export const settle = (input: SettleInput) => testDb.$transaction((tx) => settleReissueNote(tx, input));
+export const reviewList = () => testDb.$transaction((tx) => listReissueReview(tx));
+export const closeRun = (o: CloseOptions = {}) => testDb.$transaction((tx) => closeReissue(tx, o));
+
+/** The verdict of each note, as `name/server/kind` → verdict. */
+export async function verdicts(): Promise<Record<string, string | null>> {
+  return Object.fromEntries((await notes()).map((n) => [`${n.name}/${n.serverId}/${n.kind}`, n.verdict]));
+}
 
 /** The code a promise is refused with, `'none'` when it is not, `'other'` for any other failure. */
 export async function codeOf(p: Promise<unknown>): Promise<string> {
@@ -78,7 +111,7 @@ export async function codeOf(p: Promise<unknown>): Promise<string> {
     await p;
     return 'none';
   } catch (err) {
-    return err instanceof RegistryError ? err.code : 'other';
+    return err instanceof RegistryError ? err.code : err instanceof OperatorError ? err.reason : 'other';
   }
 }
 

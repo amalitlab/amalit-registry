@@ -56,9 +56,9 @@ model Identity {
   id    String        @id
   state IdentityState @default(active)
 
-  operatorBlocks     OperatorBlock[]
+  operatorBlocks      OperatorBlock[]
   identitySuspensions IdentitySuspension[]
-  identityChanges    IdentityChange[]
+  identityChanges     IdentityChange[]
 
   @@map("identities")
 }
@@ -109,7 +109,7 @@ model IdentityChange {
   identityId String             @map("identity_id")
   change     IdentityChangeKind
 
-  identity Identity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+  identity Identity     @relation(fields: [identityId], references: [id], onDelete: Restrict)
   token    ChangeToken?
 
   @@map("identity_changes")
@@ -170,6 +170,7 @@ model Server {
   reissueNotes        ReissueNote[]
   reissueDone         ReissueDone?
   reissueTold         ReissueTold?
+  reissueLinkedDone   ReissueLinkedDone?
 
   @@map("servers")
 }
@@ -258,13 +259,15 @@ model ReissueRun {
 /// A name beside the server that holds or reports it, for the length of a reissue only: the planned exception to U1, named in
 /// docs/PROMISE.md. No foreign key to handles or identities. The unique index reissue_notes_unique is in the migration SQL.
 model ReissueNote {
-  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name        String
-  serverId    String  @map("server_id")
+  serverId    String   @map("server_id")
   kind        String
-  idDigest    Bytes?  @map("id_digest")
-  receiptKind String? @map("receipt_kind")
+  idDigest    Bytes?   @map("id_digest")
+  receiptKind String?  @map("receipt_kind")
   verdict     String?
+  /// R14b: why the note went to review, as fixed words (chk_reissue_notes_reasons); never a name, an id or a count.
+  reasons     String[] @default([])
   /// A held note whose receipt was under the exposed key (the run's old_kid); only these can be issued anew.
   exposed     Boolean @default(false)
 
@@ -280,6 +283,15 @@ model ReissueDone {
   server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
 
   @@map("reissue_done")
+}
+
+/// R14b (amalit-registry#22): the servers that said their `linked` answers are complete; reissue-close refuses while a joined one is missing.
+model ReissueLinkedDone {
+  serverId String @id @map("server_id")
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@map("reissue_linked_done")
 }
 
 model ReissueTold {

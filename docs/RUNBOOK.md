@@ -57,7 +57,7 @@ table equal to that list. "Production" says whether the production deployment se
 | `TRUST_PROXY_HOPS` | `0` | the number of proxies in front | Must match, or the per-address limits count the proxy instead of the client |
 | `RESERVATION_TTL_SECONDS` | `3600` | default | How long a reservation holds a name (1 to 3600) |
 | `COMMIT_WINDOW_SECONDS` | `900` | default | The commit window (1 to 900) |
-| `REISSUE_MAX_NOTES_PER_SERVER` | `10000` | default | During a reissue, the most `gone` and `orphaned` notes one server may hold (`REISSUE_NOTE_LIMIT` past it); `held` notes are never capped; if an honest server hits it (more than that many deleted accounts), the operator checks the server, raises the value and restarts the hosts, and the server presents the rest (it sends no `done` after the code), because a deleted name left unreported can come out `clean` for a thief |
+| `REISSUE_MAX_NOTES_PER_SERVER` | `10000` | default | During a reissue, the most `gone` and `orphaned` notes one server may hold (`REISSUE_NOTE_LIMIT` past it); the number of names a server presents as `held` is never capped, but one name takes at most 8 `held` notes from one server, and past that the code has another cause: raising this value does not help, the server has more than 8 different receipts for one name and its whole call is refused until it leaves some out (ask its administrator why). If an honest server hits the `gone`/`orphaned` cap (more than that many deleted accounts), the operator checks the server, raises the value and restarts the hosts, and the server presents the rest (it sends no `done` after the code), because a deleted name left unreported can come out `clean` for a thief |
 | `PUSH_INTERVAL_SECONDS` | `10` | default | How often the push holder wakes without a change |
 | `PUSH_FAIL_FLAG_HOURS` | `24` | default | Hours of failing pushes before a `push-failing` event for that server |
 | `PUSH_MAX_IN_FLIGHT` | `32` | default | Pushes in the air at once |
@@ -142,6 +142,8 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 - `pnpm admin:registry-key-add --kms-key-id <id>`: the first key is `current`, a later one is `verify_only`.
 - `pnpm admin:registry-key-rotate --kid <kid>`: routine rotation (the old key stays `verify_only`). Both key scripts refuse while a reissue runs (`reissue-running`).
 - `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. The script proves the key you NAME is not enabled, not that it is the key the `current` row stands for: compare the ids before you run it. A server with no `push_url` is never sent the no-op and learns of the new key from the directory. While a run is open a server that does not answer the no-op also gets none of its real change pushes (the notice goes first); it catches up by pulling. Judging, issuing and the close are R14b.
+- `pnpm admin:reissue-issue --judge`, `--list`, `--name <name> --server <id> --decision issue|refuse|keep`, or `--server <id> --all-linked --decision keep|refuse`: judges what the servers presented, lists the names under review, and records the operator's decision (R14b). See below.
+- `pnpm admin:reissue-close --digest-kms-key-id <wrap> --confirm close [--accept-incomplete]`: ends a reissue (R14b). See below.
 
 **Names and identities**
 - `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only).
@@ -170,10 +172,74 @@ key's time; find them with `pnpm admin:stats` and the server's own report).
 - `signer.not_current`: the KMS key is not the `current` row of `registry_keys`. Add it (`registry-key-add`) or point `KMS_KEY_ID` at the right key.
 - `db.migrate_failed exit=<n> prisma=<code>` or `db.generate_failed ...`: the start script's migration step failed; the owner role's URL or the database is wrong.
 
-**Reissue and rehome** have their own runbook sections when they are built (R14a, R14b, R15). One fact belongs here already: the registry's
-`jwks.json` is served with `max-age=300`, so a third party that verifies from the JWKS may still accept an exposed key for up to 5 minutes after
-`reissue-open`. The exposed key also still shows as `current` in a directory copy fetched before `reissue-open`: expect forged changes to be
-applied until the servers refetch.
+### Reissue after a key exposure
+
+The registry's signing key was exposed: someone other than the registry's hosts could call the KMS `Sign` of it. The reissue gives every
+honestly held name a new receipt under a new key and ends the old key (plan R14, D-2026-12-25-007 as amended). It writes names beside
+servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and deletes all of it at the close. Five steps, in this order:
+
+1. **Cut the signing access, then open.** Revoke the exposed hosts' credentials and disable the old KMS key for `Sign`; make the new signing
+   key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run whose `Decrypt` goes to the rebuilt hosts
+   only. Then `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`, and restart
+   every host with `KMS_KEY_ID` at the new key (the open's own output lists the checks).
+2. **Servers present.** Each joined server sends what it holds (`held`), the names it deleted (`gone`) and those whose holder is `revoked`
+   (`orphaned`), then `done`. After `done` a server still sends `held` for a name it stores during the run, under the NEW key only, until
+   the judging; everything else after `done` is refused. **A suspended server is lifted or revoked before the judging**: the judging refuses while one is
+   `suspended`. Wait for an unreachable server, or restore it, rather than revoke it mid-run when you can: every name only it held is then
+   presented by nobody (see the gap below).
+3. **Judge.** `pnpm admin:reissue-issue --judge`, once every joined server is done (it names those that are not). It prints the names
+   clean and under review, and per server its notes, how many of its held notes are under a key other than the exposed one, and the
+   reasons; a server whose review count stands out flooded the notes. The judging closes the window of step 2. It may run for minutes on a
+   large run (its transaction is given 15).
+4. **Issue and review.** Servers send `held` again and get a new receipt for each clean name (they may ask again; every answer is valid).
+   They also send `linked`, the old-key receipts they store for accounts they received by link, and act on each answer (`matches`, `pending`,
+   `review`, then `keep` or `refuse`), then `linkedDone` once none is `pending`. Meanwhile `pnpm admin:reissue-issue --list` prints the cases
+   under review (name, server, kind, reasons; never an id), and `--name <name> --server <id> --decision issue|refuse|keep` settles one;
+   `--server <id> --all-linked --decision keep|refuse` settles every open `linked` case of one server at once. The list is printed to your
+   terminal only: do not paste it anywhere that keeps it. The decision is yours; the script only records it (one event row, no name).
+   `--name` puts the name in your shell history and, while the command runs, in the host's process list: run these commands with shell
+   history off (for example a leading space with `HISTCONTROL=ignorespace`, or `set +o history`) on a host no one else is logged into.
+   Org receipts carry no person's id, so the judging tells them apart by name and server only: two different orgs presented under one
+   name by one server read as one id and come out `clean`. Which org holds the name is that server's to say.
+   `issue` is refused, and the case stays open, when that server's notes for the name are all under another key than the exposed one
+   (`reissue-no-exposed-note`: its receipt is still good), when another server already has the name (`reissue-name-held-elsewhere`), or
+   when the same person's id was already settled `issue` for another name, or is held for another name under another key
+   (`reissue-id-has-name`: one id has one name). Decide those by
+   `refuse`. A decision you replace later cannot take back a receipt a server has already fetched.
+5. **Close.** **Every server must have fetched its new receipts and asked again for its `linked` answers BEFORE the close. A name whose
+   server has not fetched its new receipt keeps only a receipt under the revoked key, which fails everywhere, and there is no way back:
+   `rehome` (R15) needs a receipt under a key that is not revoked, and a later reissue does not take receipts under a revoked key. Wait for
+   the servers.** Then `pnpm admin:reissue-close --digest-kms-key-id <wrap> --confirm close`. It refuses while a `linked` case is open and
+   while a joined server has not sent `linkedDone`; `--accept-incomplete` closes anyway, lists those servers and records them in one event
+   row. `linked` is named in `docs/PROMISE.md`; a joined server sends it once it runs the server side (amalit-server#8989), so
+   `--accept-incomplete` is needed only while some joined server does not have it yet, and only for those servers. The close revokes the
+   old key, deletes every note, done list and the run (with the encrypted digest key), then disables the wrapping key and schedules its
+   deletion in 7 days, longer than the 3-day backup window, so no backup's copy of the run can be opened after that. If the KMS refuses that
+   step the script prints `failed: digest-key-not-disabled` and the two commands to run by hand; run them: **the reissue is not over until
+   the wrapping key is disabled.** Nobody enables the wrapping key again or cancels its deletion. The revocation and the deletion commit before the KMS calls: if the
+   script dies between the two (a crash, a lost connection), the run is gone, a second `reissue-close` answers `reissue-not-open`, and
+   nothing prints the two commands. Then disable the wrapping key you passed as `--digest-kms-key-id` and schedule its deletion in 7 days
+   by hand (`aws kms disable-key --key-id <wrap>`, `aws kms schedule-key-deletion --key-id <wrap> --pending-window-in-days 7`). It prints how many names stayed without
+   a good receipt (no server can use a receipt for them). It does not count names whose new receipt was ready but never fetched: the
+   registry keeps no record of what it issued, so a count of 0 does not mean every server has its receipt.
+
+After the close:
+- **Every chain ends.** A link's hops name the receipt it was made from; an old receipt now fails everywhere, so people link again from
+  the holder.
+- **No way back for a name left without a good receipt.** That includes every name whose holder was already `revoked` when the run
+  opened and whose receipt is under the exposed key: only a holder gets a new receipt. (With a receipt under another key that is still
+  valid, `rehome` still works.) The person keeps their account on the server, but cannot rename it or link it to another
+  server. Whether to build a way back is a product decision outside the reissue.
+- **Compare `identity_changes` with a backup** from before the exposure: whoever held the key could sign changes, and the feed cannot tell a
+  forged suspension or lift from a real one. Restoring a forged or lost suspension is an operator step outside the reissue.
+- **The gap the plan names:** a forged receipt for a name whose holder is `revoked` collides with nothing if no honest server stores that
+  name. The same holds for any name no honest server presents, for example every name of a server you revoked mid-run: a receipt forged
+  before the cut does not expire, comes out `clean` and gets a new receipt. Waiting for or restoring a server narrows it.
+- The registry's `jwks.json` is served with `max-age=300`, so a third party that verifies from the JWKS may still accept the exposed key for
+  up to 5 minutes after `reissue-open`. The exposed key also still shows as `current` in a directory copy fetched before `reissue-open`:
+  expect forged changes to be applied until the servers refetch.
+
+Rehome (R15) has its own section when it is built.
 
 ## Backups (operator)
 
@@ -228,7 +294,7 @@ anything but `GET /v1/servers` and `GET /.well-known/jwks.json` (U8).
 The plan asks for monitoring and leaves the tool to the builder. This is a choice, not in the plan: an outside probe of `GET /healthz` every
 minute; a daily cron on the host that mails the operator the output of `pnpm admin:stats` and, of the events, only
 the time, the action and the count (for example `psql "$DATABASE_URL" -Atc "select date_trunc('hour', created_at), action, count(*) from operator_events where created_at > now() - interval '1 day' group by 1, 2 order by 1"`),
-never the event rows themselves, which can name an identity number or a word. Alerts on a failed probe, on a boot refusal and on an
+never the event rows themselves, which can name an identity number or a word. During a reissue a repeated refusal of one server (`reissue-refused`) raises the `count` in the detail of its first row instead of adding rows, so this hourly count shows it once: read that row's `count`. Alerts on a failed probe, on a boot refusal and on an
 `operator_events` row with the action `push-failing`. No request data goes to any monitoring service.
 
 ## The promise on this host

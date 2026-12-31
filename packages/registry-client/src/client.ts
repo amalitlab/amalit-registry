@@ -42,9 +42,27 @@ export interface RegistryClientOptions {
 export type NameCheck = { name: string; state: 'free' | 'active' | 'taken' } | { name: string; error: { code: 'NAME_INVALID' } };
 export interface RegistryInfo { name: string; version: string; apiVersions: string[]; prefixLength: number; promise: string }
 export interface FeedChange { seq: number; id: string; change: 'suspended' | 'lifted' }
-/** One `held` receipt's answer on the reissue route (R14a): `noted`, or `refused` with the reason. */
-export type ReissueHeldResult = { status: 'noted' } | { status: 'refused'; code: 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' };
-export interface ReissueInput { held?: string[]; gone?: string[]; orphaned?: string[]; done?: boolean }
+/**
+ * One `held` receipt's answer on the reissue route. Presenting (R14a): `noted`, or `refused` with the reason. Judged (R14b): `issued` with the
+ * new receipt; `review` (the operator reviews the name); `refused` without a code (the operator refused it); or `refused` with a code.
+ * `REISSUE_CLOSED` as an item's code is a good receipt refused only by the run's phase, never a bad one: keep it. It comes after `done`
+ * for a receipt under the exposed or an older key (send an exposed-key one again after the judging, to get its new receipt), and after the
+ * judging for one under the new or an older valid key (nothing to replace).
+ */
+export type ReissueHeldResult =
+  | { status: 'noted' }
+  | { status: 'refused'; code: 'RECEIPT_INVALID' | 'NOT_HOLDER' | 'RECEIPT_STALE' | 'REISSUE_CLOSED' }
+  | { status: 'issued'; receipt: string }
+  | { status: 'review' }
+  | { status: 'refused' };
+/**
+ * One `linked` receipt's answer (R14b): `matches` (the holder's receipt is reissued: keep the account), `pending` (the holder's case is open:
+ * ask again later), `review` (the registry found a mismatch: hold the account), then `keep` or `refuse` once the operator decided. `invalid`
+ * is a receipt that is not under the old key, and is never the operator's `refuse`.
+ */
+export type ReissueLinkedResult = { status: 'matches' | 'pending' | 'review' | 'keep' | 'refuse' } | { status: 'invalid'; code: 'RECEIPT_INVALID' };
+export interface ReissueInput { held?: string[]; gone?: string[]; orphaned?: string[]; done?: boolean; linked?: string[]; linkedDone?: boolean }
+export interface ReissueAnswer { held?: ReissueHeldResult[]; linked?: ReissueLinkedResult[]; done: boolean; linkedDone?: boolean }
 export type DirectoryAnswer = { notModified: true } | { notModified: false; directory: Directory; etag: string };
 
 /** The longest id prefix a server may ask about: far under a whole id (32), and far over any prefix the registry accepts. */
@@ -72,9 +90,17 @@ const commitSchema = z.object({ receipt: z.string().min(1) });
 const reissueSchema = z.object({
   held: z.array(z.union([
     z.object({ status: z.literal('noted') }).strict(),
-    z.object({ status: z.literal('refused'), code: z.enum(['RECEIPT_INVALID', 'NOT_HOLDER', 'RECEIPT_STALE']) }).strict(),
+    z.object({ status: z.literal('refused'), code: z.enum(['RECEIPT_INVALID', 'NOT_HOLDER', 'RECEIPT_STALE', 'REISSUE_CLOSED']) }).strict(),
+    z.object({ status: z.literal('issued'), receipt: z.string().min(1) }).strict(),
+    z.object({ status: z.literal('review') }).strict(),
+    z.object({ status: z.literal('refused') }).strict(),
+  ])).optional(),
+  linked: z.array(z.union([
+    z.object({ status: z.enum(['matches', 'pending', 'review', 'keep', 'refuse']) }).strict(),
+    z.object({ status: z.literal('invalid'), code: z.literal('RECEIPT_INVALID') }).strict(),
   ])).optional(),
   done: z.boolean(),
+  linkedDone: z.boolean().optional(),
 }).strict();
 const stateSchema = z.object({ state: z.string().min(1) });
 const changesSchema = z.object({
@@ -147,23 +173,34 @@ export class RegistryClient {
   }
 
   /**
-   * `POST /v1/receipts/reissue` (R14a): during a reissue of the registry's key, what this server holds. `held` are receipts it holds as holder
-   * (up to 100), `gone` the names of accounts it held and deleted, `orphaned` names of receipts it stores whose holder is `revoked`, then
-   * `done`. Nothing is issued by this call; each `held` receipt is answered `noted` or `refused` with a code. Outside a reissue the registry
-   * answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the registry's cap. Lists over 100 are refused here, before any call.
+   * `POST /v1/receipts/reissue`: during a reissue of the registry's key. While presenting (R14a): `held` are receipts this server holds as
+   * holder (up to 100), `gone` the names of accounts it held and deleted, `orphaned` names of receipts it stores whose holder is `revoked`,
+   * then `done`; each `held` receipt is answered `noted` or `refused` with a code, and nothing is issued. Once judged (R14b): `held` again,
+   * each clean one answered with a new receipt under the new key (`issued`); `linked`, the old-key receipts it stores for accounts it
+   * received by link (up to 100), each answered as {@link ReissueLinkedResult}; and `linkedDone` once none of its answers is `pending`.
+   * Outside a reissue the registry answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server
+   * that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the
+   * registry's cap. Lists over 100 are refused here, before any call.
    */
-  reissue(input: ReissueInput): Promise<{ held?: ReissueHeldResult[]; done: boolean }> {
-    for (const list of [input.held, input.gone, input.orphaned]) {
+  reissue(input: ReissueInput): Promise<ReissueAnswer> {
+    for (const list of [input.held, input.gone, input.orphaned, input.linked]) {
       if (list !== undefined && (!Array.isArray(list) || list.length > 100 || list.some((v) => typeof v !== 'string'))) throw new RegistryClientError('BAD_REQUEST');
     }
-    if (input.done !== undefined && typeof input.done !== 'boolean') throw new RegistryClientError('BAD_REQUEST');
+    for (const flag of [input.done, input.linkedDone]) if (flag !== undefined && typeof flag !== 'boolean') throw new RegistryClientError('BAD_REQUEST');
     const body = {
       ...(input.held === undefined ? {} : { held: input.held }),
       ...(input.gone === undefined ? {} : { gone: input.gone }),
       ...(input.orphaned === undefined ? {} : { orphaned: input.orphaned }),
       ...(input.done === undefined ? {} : { done: input.done }),
+      ...(input.linked === undefined ? {} : { linked: input.linked }),
+      ...(input.linkedDone === undefined ? {} : { linkedDone: input.linkedDone }),
     };
-    return this.json({ method: 'POST', path: '/v1/receipts/reissue', body }, reissueSchema).then((a) => ({ ...(a.held === undefined ? {} : { held: a.held }), done: a.done }));
+    return this.json({ method: 'POST', path: '/v1/receipts/reissue', body }, reissueSchema).then((a) => ({
+      ...(a.held === undefined ? {} : { held: a.held }),
+      ...(a.linked === undefined ? {} : { linked: a.linked }),
+      done: a.done,
+      ...(a.linkedDone === undefined ? {} : { linkedDone: a.linkedDone }),
+    }));
   }
 
   /** `POST /v1/names/release`: 204, also for a token that matches no reservation. */

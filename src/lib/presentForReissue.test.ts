@@ -33,10 +33,11 @@ describe('outside a run', () => {
     expect(await testDb.operatorEvent.count({ where: { action: 'reissue-refused' } })).toBe(0);
   });
 
-  it('and so does a run past `presenting` (the phase `judged` is R14b\'s)', async () => {
+  it('a run past `presenting` takes no `done` and no `gone` any more (the judged phase, R14b: BAD_REQUEST)', async () => {
     await openRun();
     await testDb.$executeRaw`UPDATE reissue_runs SET phase = 'judged'`;
-    expect(await codeOf(present('a', { done: true }))).toBe('REISSUE_CLOSED');
+    expect(await codeOf(present('a', { done: true }))).toBe('BAD_REQUEST');
+    expect(await codeOf(present('a', { gone: ['x'] }))).toBe('BAD_REQUEST');
   });
 });
 
@@ -290,14 +291,15 @@ describe('the data key', () => {
 });
 
 describe('done', () => {
-  it('is recorded once, and later lists from that server are refused', async () => {
+  it('is recorded once; later `gone` and `orphaned` lists from that server are refused, and held under the old key is REISSUE_CLOSED (R14b: only the new key after `done`)', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
     await makeReceipt('bob', 'b');
     await openRun();
     expect(await present('a', { held: [receipt], done: true })).toEqual({ held: [{ status: 'noted' }], done: true });
     expect(await present('a', { done: true })).toEqual({ done: true });
     expect(await testDb.reissueDone.count()).toBe(1);
-    for (const input of [{ held: [receipt] }, { gone: ['bob'] }, { orphaned: ['bob'] }]) expect(await codeOf(present('a', input))).toBe('BAD_REQUEST');
+    for (const input of [{ gone: ['bob'] }, { orphaned: ['bob'] }]) expect(await codeOf(present('a', input))).toBe('BAD_REQUEST');
+    expect(await present('a', { held: [receipt] })).toEqual({ held: [{ status: 'refused', code: 'REISSUE_CLOSED' }], done: true });
     expect(await notes()).toHaveLength(1);
     // another server is unaffected
     expect(await present('b', { gone: ['alice'] })).toEqual({ done: false });
@@ -357,7 +359,8 @@ describe('the run row lock', () => {
     expect(settled).toBe('waiting');
     release();
     await judge;
-    expect(await waiting).toBe('REISSUE_CLOSED');
+    // It sees the judged phase, which takes no `gone` (R14b): refused, and no note written.
+    expect(await waiting).toBe('BAD_REQUEST');
     expect(await notes()).toEqual([]);
   });
 });

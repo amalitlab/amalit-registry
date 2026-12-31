@@ -60,6 +60,34 @@ export const OPERATOR_REASONS = [
   'old-key-enabled',
   // R14a: `registry-key-add` and `registry-key-rotate` refuse while a run exists (a rotate of a `verify_only` key would demote the run's new key).
   'reissue-running',
+  // R14b (amalit-registry#22): reissue-issue and reissue-close. The phase: `reissue-not-open` (no run), `reissue-not-presenting` (judged
+  // already), `reissue-not-judged` (not yet). The judging: `reissue-server-suspended` (lift or revoke it first), `reissue-servers-not-done`
+  // (its lines name the joined servers that have not sent `done`: server ids, never a name). Settling: `reissue-ambiguous` (the server has
+  // two ids for the name), `reissue-no-held-note`, `reissue-no-exposed-note` (the server's notes for the name are all under a key other
+  // than the exposed one: its receipt is still good), `reissue-name-held-elsewhere` (another server already has the name: a `clean` or
+  // `settled` note, or a held note under another key), `reissue-id-has-name` (the id is settled `issue` for another name in this run, or held for one under another key),
+  // `reissue-name-settled` (a refusal of a `clean` or `settled` note, whose receipt may be fetched already), `reissue-no-linked-note`,
+  // `reissue-no-note` (nothing of that server for that name). The
+  // close: `reissue-linked-open` (a linked note is unsettled), `reissue-linked-incomplete` (its lines name the joined servers that have not
+  // sent `linkedDone`), `digest-key-mismatch` (the wrapping key named is not the run's), `digest-key-not-disabled` (the run is closed but the
+  // KMS refused to disable the wrapping key: its lines say what to do by hand).
+  'reissue-not-open',
+  'reissue-not-presenting',
+  'reissue-not-judged',
+  'reissue-server-suspended',
+  'reissue-servers-not-done',
+  'reissue-ambiguous',
+  'reissue-no-held-note',
+  'reissue-no-exposed-note',
+  'reissue-name-held-elsewhere',
+  'reissue-id-has-name',
+  'reissue-name-settled',
+  'reissue-no-linked-note',
+  'reissue-no-note',
+  'reissue-linked-open',
+  'reissue-linked-incomplete',
+  'digest-key-mismatch',
+  'digest-key-not-disabled',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
