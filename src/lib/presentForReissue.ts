@@ -88,7 +88,7 @@ async function present(tx: Prisma.TransactionClient, deps: PresentDeps, input: P
   for (const name of [...gone, ...orphaned]) if (validateRootName(name) === 'invalid') throw new RegistryError('BAD_REQUEST');
 
   const out: PresentResult = { done: alreadyDone };
-  if (held.length > 0) out.held = await noteHeld(tx, deps, run, server, held);
+  if (input.held !== undefined) out.held = await noteHeld(tx, deps, run, server, held);
   for (const [kind, names] of [['gone', gone], ['orphaned', orphaned]] as const) {
     for (const name of names) {
       await tx.$executeRaw`

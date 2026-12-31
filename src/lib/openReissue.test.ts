@@ -8,6 +8,7 @@ import { testApp, TEST_VAULT } from '../test/app.js';
 import { resetDb, testDb } from '../test/db.js';
 import { holderKid, ISSUER, k1, makeReceipt, openRun, seedRegistry } from '../test/reissueFixtures.js';
 import { newP256Jwk, publicOf } from '../test/keys.js';
+import { verifyReceipt } from '../../packages/registry-client/src/index.js';
 import { commitName } from './commitName.js';
 import { confirmName } from './confirmName.js';
 import { IdentityPool } from './identityPool.js';
@@ -129,5 +130,23 @@ describe('openReissue', () => {
     await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
     expect(await testDb.handle.findUnique({ where: { name: 'raced' } })).toBeNull();
     expect(run.newKid).not.toBe(run.oldKid);
+  });
+});
+
+describe('commit after a routine rotation', () => {
+  it('a claim confirmed before a registry-key-rotate commits: a verify_only key still checks past signatures', async () => {
+    const { rotateRegistryKey } = await import('./rotateRegistryKey.js');
+    const { addRegistryKey } = await import('./addRegistryKey.js');
+    const next = await createSoftwareSigner(newP256Jwk());
+    await addRegistryKey(testDb, { publicJwk: next.publicJwk, actor: 'ops' });
+    const { reservation } = await reserveName(testDb, 'across-rotation', 3600);
+    await confirmName(
+      { db: testDb, signer: await k1, issuer: ISSUER, pool: new IdentityPool(testDb), commitWindowSeconds: 900 },
+      { reservation, kind: 'user', caller: { serverId: 'a', kid: holderKid('a') } },
+    );
+    await rotateRegistryKey(testDb, { kid: next.kid, actor: 'ops' });
+    const { receipt } = await commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation });
+    const keys = (await testDb.registryKey.findMany()).map((k) => ({ kid: k.kid, publicJwk: k.publicJwk as never, state: k.state }));
+    expect((await verifyReceipt(receipt, keys, { issuer: ISSUER })).name).toBe('across-rotation');
   });
 });

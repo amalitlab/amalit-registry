@@ -28,7 +28,7 @@ describe('restoreHostHolds', () => {
   it('is false when the lock session is killed (the host is gone)', async () => {
     const held = await holdRestoreState();
     open.push(held);
-    await testDb.$executeRaw`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()`;
+    await testDb.$executeRaw`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND pid <> pg_backend_pid()`;
     await new Promise((r) => setTimeout(r, 300));
     expect(await restoreHostHolds(testDb)).toBe(false);
   });

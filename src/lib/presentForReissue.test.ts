@@ -135,6 +135,14 @@ describe('held receipts', () => {
   });
 });
 
+describe('an empty held list', () => {
+  it('is answered with an empty list, as the fake does', async () => {
+    await openRun();
+    expect(await present('a', { held: [] })).toEqual({ held: [], done: false });
+    expect(await present('a', {})).toEqual({ done: false });
+  });
+});
+
 describe('gone and orphaned', () => {
   it('names are noted without a digest, only for names that are active', async () => {
     await makeReceipt('alice', 'b');
