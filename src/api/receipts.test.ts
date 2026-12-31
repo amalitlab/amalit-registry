@@ -7,7 +7,7 @@ import { testApp } from '../test/app.js';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { resetDb, testDb } from '../test/db.js';
 import { call } from '../test/http.js';
-import { forgeReceipt, holderKid, ISSUER, k1, makeReceipt, openRun, seedRegistry } from '../test/reissueFixtures.js';
+import { forgeReceipt, holderKid, ISSUER, judge, k1, lastRunSigner, makeReceipt, openRun, present as presentLib, seedRegistry } from '../test/reissueFixtures.js';
 import { newP256Jwk } from '../test/keys.js';
 import { codeOf, sendSigned, seedSigningServer, tokenFor, type TestServer } from '../test/signed.js';
 
@@ -133,5 +133,54 @@ describe(`POST ${PATH}`, () => {
     expect(await testDb.reissueNote.count()).toBe(0);
     // and the one good receipt is noted
     expect(json(await post(server, { held: [receipt] })).held).toEqual([{ status: 'noted' }]);
+  });
+});
+
+describe(`POST ${PATH} in the judged phase (R14b, amalit-registry#22)`, () => {
+  async function judgedApp(env: NodeJS.ProcessEnv = {}) {
+    const a = await seedSigningServer('a');
+    const b = await seedSigningServer('b');
+    const { receipt } = await makeReceipt('alice', 'a');
+    await openRun();
+    await presentLib('a', { held: [receipt], done: true });
+    await presentLib('b', { done: true });
+    await judge();
+    // A restarted host: its signer is the run's new key.
+    const app = testApp({ signer: lastRunSigner(), env });
+    const send = async (who: TestServer, body: unknown) => {
+      const text = JSON.stringify(body);
+      return sendSigned(app, PATH, text, await tokenFor(who, PATH, text));
+    };
+    return { a, b, receipt, send };
+  }
+
+  it('answers a clean held receipt with a new one, not cached, and a linked receipt with `matches`', async () => {
+    const { a, b, receipt, send } = await judgedApp();
+    const answer = await send(a, { held: [receipt] });
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    const body = json(answer);
+    expect(body).toMatchObject({ held: [{ status: 'issued', receipt: expect.any(String) }], done: true, linkedDone: false });
+    expect(body.held[0].receipt).not.toBe(receipt);
+    expect(json(await send(b, { linked: [receipt], linkedDone: true }))).toEqual({ linked: [{ status: 'matches' }], done: true, linkedDone: true });
+  });
+
+  it.each([
+    ['101 entries in linked', { linked: Array.from({ length: 101 }, () => 'x') }],
+    ['linkedDone as text', { linkedDone: 'yes' }],
+    ['gone', { gone: ['alice'] }],
+    ['done', { done: true }],
+  ])('%s is BAD_REQUEST', async (_label, body) => {
+    const { b, send } = await judgedApp();
+    expect(codeOf(await send(b, body))).toBe('BAD_REQUEST');
+  });
+
+  it('each receipt counts toward the caller\'s signed limit, not each call (Ruth L3, Riana P3-5)', async () => {
+    const { b, receipt, send } = await judgedApp({ LIMIT_SIGNED_PER_MINUTE: '10' });
+    expect((await send(b, { linked: Array.from({ length: 6 }, () => receipt) })).status).toBe(200);
+    const over = await send(b, { linked: Array.from({ length: 5 }, () => receipt) });
+    expect([over.status, codeOf(over), over.headers.get('retry-after')]).toEqual([429, 'RATE_LIMITED', '60']);
+    // A call of one receipt is one, as any signed call: the limit is spent for this minute.
+    expect((await send(b, { linked: [receipt] })).status).toBe(429);
   });
 });

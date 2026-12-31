@@ -25,10 +25,11 @@ describe('outside a run', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('and so does a run past `presenting` (the phase `judged` is R14b\'s)', async () => {
+  it('a run past `presenting` takes no `done` and no `gone` any more (the judged phase, R14b: BAD_REQUEST)', async () => {
     await openRun();
     await testDb.$executeRaw`UPDATE reissue_runs SET phase = 'judged'`;
-    expect(await codeOf(present('a', { done: true }))).toBe('REISSUE_CLOSED');
+    expect(await codeOf(present('a', { done: true }))).toBe('BAD_REQUEST');
+    expect(await codeOf(present('a', { gone: ['x'] }))).toBe('BAD_REQUEST');
   });
 });
 
