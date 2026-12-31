@@ -42,6 +42,9 @@ const tableCounts = async () => ({
 describe('closeReissue', () => {
   it('after the close the notes are gone: the tables are empty, and it counts the names left without a new receipt', async () => {
     await readyToClose();
+    // The push job's row (deliverChanges): it has no cascade from the run row, so only the close's own DELETE empties it (Riana SECURITY P3-2).
+    await testDb.$executeRaw`INSERT INTO reissue_told (server_id) VALUES ('a')`;
+    expect((await tableCounts()).told).toBe(1);
     const closed = await closeRun();
     expect(closed).toMatchObject({ withoutReceipt: 1, incomplete: [] });
     expect(await tableCounts()).toEqual({ notes: 0, done: 0, runs: 0, told: 0, linkedDone: 0 });
