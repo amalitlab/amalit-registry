@@ -269,6 +269,64 @@ describe('caps', () => {
     expect((await notes()).filter((n) => n.serverId === 'b')).toHaveLength(1);
   });
 
+  it('the held cap per name is scoped by server: another server holding 8 notes for the name does not block this one', async () => {
+    await makeReceipt('shared', 'a');
+    await openRun();
+    // b's 8 held notes for the name are seeded directly: the cap counts notes per server, whoever the caller is
+    for (let i = 0; i < 8; i++) {
+      await testDb.$executeRaw`INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, exposed) VALUES ('shared', 'b', 'held', ${Buffer.from(String(i).repeat(32))}, 'user', true)`;
+    }
+    const forgedA = await Promise.all(Array.from({ length: 8 }, (_v, i) => forgeReceipt({ name: 'shared', server: 'a', sub: String(i + 1).repeat(32) })));
+    expect((await present('a', { held: forgedA })).held).toHaveLength(8);
+    expect((await notes()).filter((n) => n.serverId === 'a' && n.name === 'shared')).toHaveLength(8);
+    expect((await notes()).filter((n) => n.serverId === 'b' && n.name === 'shared')).toHaveLength(8);
+  });
+
+  it('the refusal event is scoped by code: BAD_REQUEST and REISSUE_NOTE_LIMIT from one server are two rows', async () => {
+    await makeReceipt('n0', 'a');
+    await makeReceipt('n1', 'a');
+    await openRun();
+    await codeOf(present('a', { gone: ['NOT A NAME'] }));
+    await codeOf(present('a', { gone: ['n0', 'n1'] }, { max: 1 }));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused', target: 'a' } });
+    expect(events.map((e) => e.detail).sort((x, y) => String((x as { code: string }).code).localeCompare(String((y as { code: string }).code)))).toEqual([
+      { code: 'BAD_REQUEST', count: 1 },
+      { code: 'REISSUE_NOTE_LIMIT', count: 1 },
+    ]);
+  });
+
+  it('the refusal event is scoped by run: a later run does not add to an earlier run\'s row', async () => {
+    await openRun();
+    await codeOf(present('a', { gone: ['NOT A NAME'] }));
+    // the next run opens after the first row was written
+    await testDb.$executeRaw`UPDATE reissue_runs SET opened_at = now() + interval '1 minute'`;
+    await codeOf(present('a', { gone: ['NOT A NAME'] }));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused', target: 'a' } });
+    expect(events.map((e) => e.detail)).toHaveLength(2);
+    expect(events.map((e) => (e.detail as { count: number }).count)).toEqual([1, 1]);
+  });
+
+  it('concurrent first refusals of one server and code leave one row, with the count of all of them', async () => {
+    await openRun();
+    await Promise.all(Array.from({ length: 6 }, () => codeOf(present('a', { gone: ['NOT A NAME'] }))));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused', target: 'a' } });
+    expect(events.map((e) => e.detail)).toEqual([{ code: 'BAD_REQUEST', count: 6 }]);
+  });
+
+  it('the refusal row of one server and code is written under an advisory lock, so two first refusals cannot both insert', async () => {
+    await openRun();
+    let settled = false;
+    let refusal: Promise<string> | undefined;
+    await testDb.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'reissue-refused\na\nBAD_REQUEST'}, 0))`;
+      refusal = codeOf(present('a', { gone: ['NOT A NAME'] })).then((c) => ((settled = true), c));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+    });
+    expect(await refusal).toBe('BAD_REQUEST');
+    expect((await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused' } })).map((e) => e.detail)).toEqual([{ code: 'BAD_REQUEST', count: 1 }]);
+  });
+
   it('repeated refusals leave one event row per server and code, with a count', async () => {
     await openRun();
     for (let i = 0; i < 3; i++) await codeOf(present('a', { gone: ['NOT A NAME'] }));

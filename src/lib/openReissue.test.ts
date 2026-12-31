@@ -16,6 +16,7 @@ import { readDirectory } from './readDirectory.js';
 import { reserveName } from './reserveName.js';
 import { openReissue } from './openReissue.js';
 import { OperatorError } from './operatorError.js';
+import { sealReceipt } from './seal.js';
 import { createSoftwareSigner } from './signer.js';
 
 afterAll(() => testDb.$disconnect());
@@ -148,5 +149,40 @@ describe('commit after a routine rotation', () => {
     const { receipt } = await commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation });
     const keys = (await testDb.registryKey.findMany()).map((k) => ({ kid: k.kid, publicJwk: k.publicJwk as never, state: k.state }));
     expect((await verifyReceipt(receipt, keys, { issuer: ISSUER })).name).toBe('across-rotation');
+  });
+});
+
+// Ruth's SECURITY F1 on amalit-registry#147: commitName's one query refuses a pending commit whose receipt key is revoked or not in the table
+// (the table keeps other keys), and frees the name. Each arm fails under the mutant that admits it.
+describe('a pending commit under a revoked or an unknown key', () => {
+  async function confirmed(name: string) {
+    const { addRegistryKey } = await import('./addRegistryKey.js');
+    const next = await createSoftwareSigner(newP256Jwk());
+    await addRegistryKey(testDb, { publicJwk: next.publicJwk, actor: 'ops' });
+    const { reservation } = await reserveName(testDb, name, 3600);
+    await confirmName(
+      { db: testDb, signer: await k1, issuer: ISSUER, pool: new IdentityPool(testDb), commitWindowSeconds: 900 },
+      { reservation, kind: 'user', caller: { serverId: 'a', kid: holderKid('a') } },
+    );
+    return reservation;
+  }
+  it('revoked: RESERVATION_NOT_FOUND and the name is freed', async () => {
+    const reservation = await confirmed('under-revoked');
+    await testDb.$executeRaw`UPDATE registry_keys SET state = 'revoked' WHERE kid = ${(await k1).kid}`;
+    await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
+    expect(await testDb.handle.findUnique({ where: { name: 'under-revoked' } })).toBeNull();
+  });
+  it('unknown (the key row is gone, others remain): RESERVATION_NOT_FOUND and the name is freed', async () => {
+    const reservation = await confirmed('under-unknown');
+    await testDb.$executeRaw`DELETE FROM registry_keys WHERE kid = ${(await k1).kid}`;
+    expect(await testDb.registryKey.count()).toBeGreaterThan(0);
+    await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
+    expect(await testDb.handle.findUnique({ where: { name: 'under-unknown' } })).toBeNull();
+  });
+  it('no readable kid in the sealed receipt (Baloo P2): RESERVATION_NOT_FOUND and the name is freed', async () => {
+    const reservation = await confirmed('under-nokid');
+    await testDb.$executeRaw`UPDATE handles SET confirm_seal = ${sealReceipt(Buffer.from(reservation, 'base64url'), 'under-nokid', { receipt: 'x.y.z' })} WHERE name = 'under-nokid'`;
+    await expect(commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation })).rejects.toMatchObject({ code: 'RESERVATION_NOT_FOUND' });
+    expect(await testDb.handle.findUnique({ where: { name: 'under-nokid' } })).toBeNull();
   });
 });

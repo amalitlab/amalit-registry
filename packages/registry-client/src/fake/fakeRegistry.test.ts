@@ -466,6 +466,15 @@ describe('FakeRegistry: reissue (presenting)', () => {
     expect(await codeOf(a.reissue({ done: true }))).toBe('REISSUE_CLOSED');
   });
 
+  it('a bad list is a rejected promise, not a synchronous throw (reissue is async like the newer methods)', async () => {
+    const { a } = await scene();
+    let promise: Promise<unknown> | undefined;
+    expect(() => {
+      promise = a.reissue({ held: Array.from({ length: 101 }, () => 'x') });
+    }).not.toThrow();
+    expect(await codeOf(promise as Promise<unknown>)).toBe('BAD_REQUEST');
+  });
+
   it('openReissue makes the old key reissue_only and a new one current, and notes what servers hold; it issues nothing', async () => {
     const { fake, a, b } = await scene();
     const one = await claim(a, nm('one'));

@@ -101,7 +101,11 @@ export async function presentForReissue(deps: PresentDeps, input: PresentInput):
     if (err instanceof RegistryError && (err.code === 'BAD_REQUEST' || err.code === 'REISSUE_NOTE_LIMIT')) {
       const code = err.code;
       // One row per server and code for the whole run, with a count (Bruno's P3-3): a server repeating a refused call cannot grow the events table.
+      // Chip's N3, Baloo: the update-then-insert below has no unique index to lean on (a row is per run, and the run is not a column), so two
+      // first refusals of one server and code at once could each insert. A transaction advisory lock on the pair serialises them: the second
+      // waits, then its update finds the first's row. No migration, so the previous image runs against this one.
       await deps.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'reissue-refused\n' + input.caller.serverId + '\n' + code}, 0))`;
         const bumped = await tx.$executeRaw`
           UPDATE operator_events SET detail = jsonb_set(detail, '{count}', to_jsonb((detail->>'count')::int + 1))
           WHERE action = 'reissue-refused' AND target = ${input.caller.serverId} AND detail->>'code' = ${code}
