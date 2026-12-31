@@ -32,6 +32,12 @@ import { recordOperatorEvent } from './recordOperatorEvent.js';
 import { validateRootName } from './validateRootName.js';
 
 export const MAX_LIST = 100;
+/**
+ * The most distinct `held` notes one server may hold for ONE name (Riana's P2-A). An honest server needs one (or two when an old and a new receipt exist,
+ * or an exposed and an unexposed one); a thief who holds the exposed key can mint a receipt per `sub` and so a row per forged id, without end. Over it the
+ * call is refused with `REISSUE_NOTE_LIMIT`, as the cap of `gone` and `orphaned`; the number of names a server may hold stays uncapped.
+ */
+export const MAX_HELD_NOTES_PER_NAME = 8;
 
 export interface PresentDeps {
   db: PrismaClient;
@@ -67,9 +73,15 @@ export async function presentForReissue(deps: PresentDeps, input: PresentInput):
     return await deps.db.$transaction((tx) => present(tx, deps, input));
   } catch (err) {
     if (err instanceof RegistryError && (err.code === 'BAD_REQUEST' || err.code === 'REISSUE_NOTE_LIMIT')) {
-      await deps.db.$transaction((tx) =>
-        recordOperatorEvent(tx, { actor: 'system', action: 'reissue-refused', targetKind: 'server', target: input.caller.serverId, detail: { code: err.code } }),
-      );
+      const code = err.code;
+      // One row per server and code for the whole run, with a count (Bruno's P3-3): a server repeating a refused call cannot grow the events table.
+      await deps.db.$transaction(async (tx) => {
+        const bumped = await tx.$executeRaw`
+          UPDATE operator_events SET detail = jsonb_set(detail, '{count}', to_jsonb((detail->>'count')::int + 1))
+          WHERE action = 'reissue-refused' AND target = ${input.caller.serverId} AND detail->>'code' = ${code}
+            AND created_at >= COALESCE((SELECT opened_at FROM reissue_runs LIMIT 1), now())`;
+        if (bumped === 0) await recordOperatorEvent(tx, { actor: 'system', action: 'reissue-refused', targetKind: 'server', target: input.caller.serverId, detail: { code, count: 1 } });
+      });
     }
     throw err;
   }
@@ -151,6 +163,8 @@ async function noteHeld(tx: Prisma.TransactionClient, deps: PresentDeps, run: Ru
         INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, exposed)
         VALUES (${claims.name}, ${server}, 'held', ${digest}, ${claims.kind}, ${exposed})
         ON CONFLICT (name, server_id, kind, COALESCE(id_digest, ''::bytea), exposed) DO NOTHING`;
+      const [{ n }] = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM reissue_notes WHERE server_id = ${server} AND kind = 'held' AND name = ${claims.name}`;
+      if (n > BigInt(MAX_HELD_NOTES_PER_NAME)) throw new RegistryError('REISSUE_NOTE_LIMIT');
       results.push({ status: 'noted' });
     }
   } finally {

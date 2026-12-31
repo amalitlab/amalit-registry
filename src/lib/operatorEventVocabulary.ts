@@ -51,9 +51,9 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'feed-raise': { targetKind: 'feed', detail: { from: { kind: 'count' }, to: { kind: 'count' } } },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   // R14a (amalit-registry#21): `reissue-open` targets the new key; `oldKey` is what the KMS said of the old one (never anything else of it).
-  // `reissue-refused` counts, per server, a presenting call refused for a list over 100, an invalid name, a list after `done`, or the cap (Riana's P2-5): no name, no list.
+  // `reissue-refused` counts, per server, a presenting call refused for a list over 100, an invalid name, a list after `done`, or the cap (Riana's P2-5): no name, no list. One row per server and code for the run, its `count` raised by each further refusal (the events table cannot be grown by repeating a call).
   'reissue-open': { targetKind: 'registry_key', detail: { oldKey: { kind: 'enum', values: ['disabled', 'pending-deletion'] } } },
-  'reissue-refused': { targetKind: 'server', detail: { code: { kind: 'enum', values: ['BAD_REQUEST', 'REISSUE_NOTE_LIMIT'] } } },
+  'reissue-refused': { targetKind: 'server', detail: { code: { kind: 'enum', values: ['BAD_REQUEST', 'REISSUE_NOTE_LIMIT'] }, count: { kind: 'count' } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
   // R8b (amalit-registry#14): the push job writes this one, not a script, so it is the exception to "the name of the script that writes it":

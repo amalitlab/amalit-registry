@@ -50,6 +50,7 @@ describe(`POST ${PATH}`, () => {
     expect(answer.status).toBe(200);
     expect(json(answer)).toEqual({ held: [{ status: 'noted' }], done: true });
     expect(answer.text).not.toContain(receipt.split('.')[2]);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
     expect(await testDb.reissueNote.count()).toBe(1);
   });
 
