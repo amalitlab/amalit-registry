@@ -35,6 +35,7 @@
     "admin:stats": "tsx src/admin/stats.ts",
     "admin:registry-key-add": "tsx src/admin/registry-key-add.ts",
     "admin:registry-key-rotate": "tsx src/admin/registry-key-rotate.ts",
+    "admin:reissue-open": "tsx src/admin/reissue-open.ts",
     "admin:name-reserve": "tsx src/admin/name-reserve.ts",
     "admin:name-unreserve": "tsx src/admin/name-unreserve.ts",
     "admin:names-reserved": "tsx src/admin/names-reserved.ts",

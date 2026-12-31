@@ -167,6 +167,9 @@ model Server {
   keys                ServerKey[]
   counters            ServerCounter[]
   identitySuspensions IdentitySuspension[]
+  reissueNotes        ReissueNote[]
+  reissueDone         ReissueDone?
+  reissueTold         ReissueTold?
 
   @@map("servers")
 }
@@ -237,4 +240,50 @@ model OperatorEvent {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("operator_events")
+}
+
+/// One row while a reissue runs (R14a, amalit-registry#21; the partial unique index reissue_runs_single is in the migration SQL).
+/// `digestKey` is the KMS-encrypted data key of the notes' digests, never the key itself.
+model ReissueRun {
+  id        Int      @id @default(autoincrement())
+  oldKid    String   @map("old_kid")
+  newKid    String   @map("new_kid")
+  digestKey Bytes    @map("digest_key")
+  phase     String   @default("presenting")
+  openedAt  DateTime @default(now()) @map("opened_at") @db.Timestamptz
+
+  @@map("reissue_runs")
+}
+
+/// A name beside the server that holds or reports it, for the length of a reissue only: the planned exception to U1, named in
+/// docs/PROMISE.md. No foreign key to handles or identities. The unique index reissue_notes_unique is in the migration SQL.
+model ReissueNote {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  serverId    String  @map("server_id")
+  kind        String
+  idDigest    Bytes?  @map("id_digest")
+  receiptKind String? @map("receipt_kind")
+  verdict     String?
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@index([serverId])
+  @@map("reissue_notes")
+}
+
+model ReissueDone {
+  serverId String @id @map("server_id")
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@map("reissue_done")
+}
+
+model ReissueTold {
+  serverId String @id @map("server_id")
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Restrict)
+
+  @@map("reissue_told")
 }

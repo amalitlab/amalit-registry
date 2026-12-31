@@ -6,6 +6,7 @@
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
+import { OperatorError } from './operatorError.js';
 import { recordOperatorEvent } from './recordOperatorEvent.js';
 
 /**
@@ -15,6 +16,8 @@ import { recordOperatorEvent } from './recordOperatorEvent.js';
 export async function rotateRegistryKey(db: PrismaClient, input: { kid: string; actor: string }): Promise<{ kid: string; retired: string | null }> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`LOCK TABLE registry_keys IN SHARE ROW EXCLUSIVE MODE`;
+    // R14a: a key operation beside a running reissue could demote or promote the run's keys (Riana's P3-3).
+    if ((await tx.reissueRun.count()) > 0) throw new OperatorError('reissue-running');
     const next = await tx.registryKey.findUnique({ where: { kid: input.kid } });
     if (!next) throw new RegistryError('BAD_REQUEST');
     if (next.state !== 'verify_only') throw new RegistryError('NOT_PERMITTED');

@@ -51,6 +51,15 @@ export const OPERATOR_REASONS = [
   // R12b (amalit-registry#127): feed-raise. `feed-not-raised`: the number is at or below the current one (the feed only moves up). `feed-raise-too-far`: one run raises it by more than the cap, or past the largest feed number.
   'feed-not-raised',
   'feed-raise-too-far',
+  // R14a (amalit-registry#21): reissue-open. `reissue-already-open`: a run exists. `reissue-key-left`: a key already in `reissue_only` (a run's
+  // leftover). `no-current-key`: there is no key to retire. `old-key-enabled`: the KMS still lets the old key sign (F1). `key-known` also
+  // refuses a new kid the table already holds, in any state.
+  'reissue-already-open',
+  'reissue-key-left',
+  'no-current-key',
+  'old-key-enabled',
+  // R14a: `registry-key-add` and `registry-key-rotate` refuse while a run exists (a rotate of a `verify_only` key would demote the run's new key).
+  'reissue-running',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];

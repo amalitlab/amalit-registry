@@ -50,6 +50,10 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   // R12b (amalit-registry#127): `feed-raise` records the feed number before and after the raise, two counts and no name or id (the target is the word `last-seq`).
   'feed-raise': { targetKind: 'feed', detail: { from: { kind: 'count' }, to: { kind: 'count' } } },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
+  // R14a (amalit-registry#21): `reissue-open` targets the new key; `oldKey` is what the KMS said of the old one (never anything else of it).
+  // `reissue-refused` counts, per server, a presenting call refused for its size or for the cap (Riana's P2-5): no name, no list.
+  'reissue-open': { targetKind: 'registry_key', detail: { oldKey: { kind: 'enum', values: ['disabled', 'pending-deletion'] } } },
+  'reissue-refused': { targetKind: 'server', detail: { code: { kind: 'enum', values: ['BAD_REQUEST', 'REISSUE_NOTE_LIMIT'] } } },
   'registry-key-rotate': { targetKind: 'registry_key', detail: { retired: { kind: 'kid', nullable: true } } },
   // R5a (amalit-registry#8): the target is the reserved word, and there is no detail.
   // R8b (amalit-registry#14): the push job writes this one, not a script, so it is the exception to "the name of the script that writes it":

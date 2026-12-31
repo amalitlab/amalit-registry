@@ -26,6 +26,8 @@ import { reportError } from './lib/errorReport.js';
 import { log } from './lib/log.js';
 import { ChangeTokens } from './lib/changeTokens.js';
 import { postChanges } from './lib/postChanges.js';
+import { createDigestVault } from './lib/digestKey.js';
+import { guardSignerState } from './lib/guardSignerState.js';
 import { createSigner, type DigestSigner } from './lib/signer.js';
 
 // Node prints an uncaught error with its message: report it by name and code instead, and stop.
@@ -94,6 +96,8 @@ async function boot(): Promise<void> {
     if (err instanceof SignerNotCurrentError) return refuse('signer.not_current');
     throw err;
   }
+  // From here the signer checks its own key's state before every signature (R14a): a host that has not restarted after `reissue-open` signs nothing.
+  signer = guardSignerState(db, signer);
   if (stopping) return;
   // The registry's 1,024 padding ids once (waiting for the other hosts' boots), then this host's pool and its first batch: both before the port opens.
   const identityPool = await startIdentities(db);
@@ -101,7 +105,7 @@ async function boot(): Promise<void> {
   // The restore state (R12a): the put-back scripts check that a host holds this lock, so they cannot be fooled by the operator's shell.
   const restoreHold = await startRestoreHold(config);
   if (restoreHold) log.info('restore.state');
-  const app = buildApp({ config, db, claimCounter, signer, identityPool });
+  const app = buildApp({ config, db, claimCounter, signer, identityPool, vault: createDigestVault(config) });
   server = app.listen(config.port, () => {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');

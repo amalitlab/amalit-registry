@@ -5,6 +5,7 @@ import { loadConfig, type Config } from '../config.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { ClaimCounter } from '../lib/claimCounter.js';
 import { IdentityPool } from '../lib/identityPool.js';
+import { createSoftwareDigestVault, type DigestKeyVault } from '../lib/digestKey.js';
 import { createSoftwareSigner, type DigestSigner } from '../lib/signer.js';
 import type { Clock } from '../lib/dbClock.js';
 import { testDb } from './db.js';
@@ -15,6 +16,9 @@ export const TEST_SIGNER_JWK = newP256Jwk();
 
 /** The registry's receipt signer of the test app, made once. */
 const testSigner = createSoftwareSigner(TEST_SIGNER_JWK);
+
+/** The vault of the test app: one wrapping key for the whole test process, so a blob made by a test opens in the app's route. */
+export const TEST_VAULT = createSoftwareDigestVault(Buffer.alloc(32, 7));
 
 export function testConfig(env: NodeJS.ProcessEnv = {}): Config {
   return loadConfig({
@@ -35,6 +39,7 @@ export function testApp(
     hostNow?: () => number;
     claimCounter?: ClaimCounter;
     signer?: DigestSigner | Promise<DigestSigner>;
+    vault?: DigestKeyVault;
     /** Default: a pool of its own on the app's database, as another host would have. */
     identityPool?: Pick<IdentityPool, 'take'>;
     routes?: (router: Router, signed: SignedRoutes) => void;
@@ -46,6 +51,7 @@ export function testApp(
       db: opts.db ?? testDb,
       claimCounter: opts.claimCounter ?? new ClaimCounter(),
       signer: opts.signer ?? testSigner,
+      vault: opts.vault ?? TEST_VAULT,
       identityPool: opts.identityPool ?? new IdentityPool(opts.db ?? testDb),
       clock: opts.clock,
       hostNow: opts.hostNow,

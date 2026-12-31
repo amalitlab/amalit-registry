@@ -16,6 +16,7 @@
  * `active`) returns the same receipt and does not look at the old name again.
  */
 import { createHash } from 'node:crypto';
+import { decodeProtectedHeader } from 'jose';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
 import { RESERVATION_TOKEN } from './releaseReservation.js';
@@ -60,6 +61,16 @@ async function activateAndRetire(deps: CommitDeps, hash: Buffer, retire: string)
   }
 }
 
+/** The `kid` of a compact receipt's header, or null. The registry signed it: the header is read, not verified. */
+function receiptKid(receipt: string): string | null {
+  try {
+    const kid = decodeProtectedHeader(receipt).kid;
+    return typeof kid === 'string' ? kid : null;
+  } catch {
+    return null;
+  }
+}
+
 interface Row {
   name: string;
   state: string;
@@ -81,6 +92,18 @@ export async function commitName(deps: CommitDeps, input: { reservation: string 
   const row = (await readFinal(deps.db, hash, 'both'))[0];
   if (!row?.confirm_seal) throw new RegistryError('RESERVATION_NOT_FOUND');
   const { receipt, retire } = openSeal(token, row.name, row.confirm_seal);
+
+  // 1b. R14a (Riana's P2-3): a pending seal whose receipt is not under the `current` key was signed before a reissue opened (or by a host that had
+  // not restarted). Handing it out would give the server a dead receipt for a name that is then `active`, which it could not rename or link; the
+  // name is freed instead, and the server's claim fails and is retried under the new key. (`reissue-open` frees every pending name too; this
+  // covers a confirm that signed under the old key just before it and wrote its row just after.) No `current` row: nothing to compare.
+  if (row.state === 'pending') {
+    const current = await deps.db.registryKey.findFirst({ where: { state: 'current' }, select: { kid: true } });
+    if (current && receiptKid(receipt) !== current.kid) {
+      await deps.db.$executeRaw`DELETE FROM handles WHERE reservation_hash = ${hash} AND state = 'pending'`;
+      throw new RegistryError('RESERVATION_NOT_FOUND');
+    }
+  }
 
   // 2. Pending: ONE conditional update (a rename: that and the retire of the old name, in one transaction). Active already: a repeat, nothing to write.
   if (row.state === 'pending') {

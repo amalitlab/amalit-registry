@@ -135,7 +135,10 @@ export function startPush(deps: PushDeps): PushHandle {
     const mine = epoch;
     const rows = await deps.db.$queryRaw<{ id: string }[]>`
       SELECT id FROM servers
-      WHERE state = 'joined' AND push_url IS NOT NULL AND push_acked_seq < (SELECT last_seq FROM feed_state WHERE id = 1)
+      WHERE state = 'joined' AND push_url IS NOT NULL
+        AND (push_acked_seq < (SELECT last_seq FROM feed_state WHERE id = 1)
+          -- R14a: while a reissue runs, a server not yet told of the new key has one round to run (deliverChanges sends the no-op).
+          OR (EXISTS (SELECT 1 FROM reissue_runs) AND NOT EXISTS (SELECT 1 FROM reissue_told t WHERE t.server_id = servers.id)))
       ORDER BY id`;
     if (!alive(mine)) return;
     for (const { id } of rows) {
