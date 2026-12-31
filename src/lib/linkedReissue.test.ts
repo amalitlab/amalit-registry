@@ -13,7 +13,13 @@ afterAll(() => testDb.$disconnect());
 beforeEach(async () => {
   await resetDb();
   await seedRegistry(['a', 'b', 'c']);
+  // Active names nobody presents: a `linked` receipt for one is a mismatch (for a name that is not active it is `invalid`, #144).
+  await activate('zed', 'yan');
 });
+
+async function activate(...names: string[]): Promise<void> {
+  for (const name of names) await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES (${name}, 'active')`;
+}
 
 /** a holds alice (clean) and bob (review: c reported it gone); every server is done; judged. */
 async function judgedRun() {
@@ -106,11 +112,14 @@ describe('linked in the judged phase', () => {
     expect(await linkedNotes()).toHaveLength(1);
   });
 
-  it('a rename at the holder answers `review`: the registry cannot tell it from a forgery', async () => {
+  it('a rename at the holder: the old name is no longer active, so its `linked` receipt is `invalid` and stores nothing (#144)', async () => {
     await judgedRun();
-    // b stored the receipt of a name the holder renamed before the open: the holder presented only its new name.
+    // b stored the receipt of a name the holder renamed before the open: the holder presented only its new name. Before #144 this went
+    // to review, where the registry cannot tell it from a forgery; a name that is not active needs no review (Riana's P2-5 rule).
+    await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('alice-before', 'retired')`;
     const oldName = await forgeReceipt({ name: 'alice-before', server: 'a' });
-    expect((await present('b', { linked: [oldName] })).linked).toEqual([{ status: 'review' }]);
+    expect((await present('b', { linked: [oldName] })).linked).toEqual([{ status: 'invalid', code: 'RECEIPT_INVALID' }]);
+    expect(await linkedNotes()).toEqual([]);
   });
 
   it('`linked` while presenting is BAD_REQUEST, and so is `linkedDone`', async () => {
@@ -123,6 +132,7 @@ describe('linked in the judged phase', () => {
 
   it('one server\'s 100 mismatches are settled with one command (L3)', async () => {
     await judgedRun();
+    await activate(...Array.from({ length: 100 }, (_, i) => `flood-${i}`));
     const forged = await Promise.all(Array.from({ length: 100 }, (_, i) => forgeReceipt({ name: `flood-${i}`, server: 'a' })));
     expect((await present('b', { linked: forged })).linked!.every((r) => r.status === 'review')).toBe(true);
     const other = await forgeReceipt({ name: 'zed', server: 'a' });

@@ -187,7 +187,8 @@ export class RegistryClient {
    * received by link (up to 100), each answered as {@link ReissueLinkedResult}; and `linkedDone` once none of its answers is `pending`.
    * Outside a reissue the registry answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server
    * that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the
-   * registry's cap. Lists over 100 are refused here, before any call.
+   * registry's cap. Once judged, the same code past the cap of this server's `linked` mismatches (amalit-registry#144): it does not send
+   * `linkedDone` and tells its operator. A `linked` receipt for a name that is no longer `active` is `invalid`. Lists over 100 are refused here, before any call.
    */
   reissue(input: ReissueInput): Promise<ReissueAnswer> {
     for (const list of [input.held, input.gone, input.orphaned, input.linked]) {
