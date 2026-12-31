@@ -289,6 +289,10 @@ export function registryContract(describeTarget: () => Promise<ContractTarget>):
       expect(own.filter((k) => k.state === 'active')).toHaveLength(1);
     }, 30_000);
 
+    it('outside a rehome the route answers REHOME_CLOSED (R15), whatever the body holds', async () => {
+      expect(await codeOf(a.rehome({ receipt: 'a.b.c', hops: ['d.e.f'], storedAt: new Date().toISOString() }))).toBe('REHOME_CLOSED');
+    }, 30_000);
+
     it('outside a reissue the route answers REISSUE_CLOSED (R14a), whatever the body holds', async () => {
       expect(await codeOf(a.reissue({ done: true }))).toBe('REISSUE_CLOSED');
       expect(await codeOf(a.reissue({ held: [], gone: [name('nothing')] }))).toBe('REISSUE_CLOSED');

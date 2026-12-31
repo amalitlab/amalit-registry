@@ -9,6 +9,7 @@ import { resetDb, testDb } from '../test/db.js';
 import { call } from '../test/http.js';
 import { forgeReceipt, holderKid, ISSUER, judge, k1, lastRunSigner, makeReceipt, openRun, present as presentLib, seedRegistry } from '../test/reissueFixtures.js';
 import { newP256Jwk } from '../test/keys.js';
+import { hopOf, openRun as openRehomeRun, revoke } from '../test/rehomeFixtures.js';
 import { codeOf, sendSigned, seedSigningServer, tokenFor, type TestServer } from '../test/signed.js';
 
 afterAll(() => testDb.$disconnect());
@@ -182,5 +183,66 @@ describe(`POST ${PATH} in the judged phase (R14b, amalit-registry#22)`, () => {
     expect([over.status, codeOf(over), over.headers.get('retry-after')]).toEqual([429, 'RATE_LIMITED', '60']);
     // A call of one receipt is one, as any signed call: the limit is spent for this minute.
     expect((await send(b, { linked: [receipt] })).status).toBe(429);
+  });
+});
+
+// R15 (amalit-registry#23): POST /v1/receipts/rehome over HTTP.
+describe('POST /v1/receipts/rehome', () => {
+  const REHOME = '/v1/receipts/rehome';
+  async function postRehome(server: TestServer, body: unknown) {
+    const text = JSON.stringify(body);
+    return sendSigned(testApp(), REHOME, text, await tokenFor(server, REHOME, text));
+  }
+  async function scene(prefix = '') {
+    const x = await seedSigningServer(`${prefix}x`);
+    const b = await seedSigningServer(`${prefix}b`);
+    const { receipt, id } = await makeReceipt(`${prefix}alice`, `${prefix}x`);
+    const hop = await hopOf({ servers: { [`${prefix}x`]: x, [`${prefix}b`]: b } }, { from: `${prefix}x`, to: `${prefix}b`, sub: id!, receipt });
+    return { x, b, receipt, id: id!, hop };
+  }
+
+  it('outside a rehome answers REHOME_CLOSED (409)', async () => {
+    const { b, receipt, hop } = await scene();
+    const answer = await postRehome(b, { receipt, hops: [hop], storedAt: new Date().toISOString() });
+    expect([answer.status, json(answer)]).toEqual([409, { error: { code: 'REHOME_CLOSED' } }]);
+  });
+
+  it('notes, then issues after the operator approved; the answer is not cached', async () => {
+    const { b, receipt, hop } = await scene();
+    await revoke('x');
+    await openRehomeRun();
+    const body = { receipt, hops: [hop], storedAt: new Date(Date.now() - 1000).toISOString() };
+    const first = await postRehome(b, body);
+    expect([first.status, json(first)]).toEqual([200, { status: 'noted' }]);
+    await testDb.rehomeNote.updateMany({ data: { verdict: 'approved' } });
+    const second = await postRehome(b, body);
+    expect(second.status).toBe(200);
+    expect(json(second).status).toBe('issued');
+    expect(second.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it.each([
+    ['no hops', { hops: [] }],
+    ['nine hops', { hops: Array.from({ length: 9 }, () => 'a.b.c') }],
+    ['an unknown member', { extra: 1 }],
+    ['no storedAt', { storedAt: undefined }],
+  ])('%s is BAD_REQUEST', async (_label, over) => {
+    const { b, receipt, hop } = await scene();
+    await revoke('x');
+    await openRehomeRun();
+    expect(codeOf(await postRehome(b, { receipt, hops: [hop], storedAt: new Date(Date.now() - 1000).toISOString(), ...over }))).toBe('BAD_REQUEST');
+  });
+
+  it('the route\'s log lines hold no server, name or receipt', async () => {
+    const { b, receipt, id, hop } = await scene('canary-');
+    await revoke('canary-x');
+    await openRehomeRun('canary-x');
+    const captured = await captureOutput(async () => {
+      await postRehome(b, { receipt, hops: [hop], storedAt: new Date(Date.now() - 1000).toISOString() });
+      await postRehome(b, { receipt, hops: ['x.y.z'], storedAt: new Date().toISOString() });
+    });
+    expect(captured.logs).toContain(REHOME);
+    expectNoMarkers(captured, ['canary-x', 'canary-b', 'canary-alice', receipt, id, hop]);
+    for (const line of captured.logs.trim().split('\n')) expect(JSON.parse(line)).not.toHaveProperty('server');
   });
 });
