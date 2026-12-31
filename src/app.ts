@@ -11,6 +11,7 @@ import { serverKeyRoutes } from './api/serverKeys.js';
 import { directoryRoutes } from './api/directory.js';
 import { errorHandler, notFound } from './api/errorHandler.js';
 import { nameRoutes } from './api/names.js';
+import { receiptRoutes } from './api/receipts.js';
 import { publicRoutes } from './api/public.js';
 import { requestId, requestLog } from './api/requestLog.js';
 import { makeRequireServer, type RequireServer } from './api/signed.js';
@@ -18,6 +19,7 @@ import type { Config } from './config.js';
 import type { PrismaClient } from './generated/prisma/index.js';
 import type { ClaimCounter } from './lib/claimCounter.js';
 import type { Clock } from './lib/dbClock.js';
+import type { DigestKeyVault } from './lib/digestKey.js';
 import type { IdentityPool } from './lib/identityPool.js';
 import { createRateLimits, type RateLimits } from './lib/rateLimits.js';
 import type { DigestSigner } from './lib/signer.js';
@@ -33,6 +35,7 @@ export interface SignedRoutes {
  *   day's claim limit. It is required, so that a second counter cannot be made by mistake.
  * @param deps.signer the registry's receipt signer (R5b): the confirm signs with it. A promise is accepted, for tests that make it once.
  * @param deps.identityPool this host's pool of identity ids (R5b), made at boot (`startIdentities`).
+ * @param deps.vault the digest key's vault (R14a): the reissue route decrypts the run's data key with it, per request.
  * @param deps.clock for tests only: the database clock `authenticateServer` reads (default: the cached `now()`).
  * @param deps.hostNow for tests only: the host clock the damaged-row log of `jwks.json` reads (default: `Date.now`; a log interval is not a window, B12).
  * @param testRoutes for tests only: routes mounted after the registry's own and before the 404 handler, so they run
@@ -45,6 +48,8 @@ export function buildApp(
     claimCounter: ClaimCounter;
     signer: DigestSigner | Promise<DigestSigner>;
     identityPool: Pick<IdentityPool, 'take'>;
+    /** The vault of the reissue notes' digest key (R14a). */
+    vault: DigestKeyVault;
     clock?: Clock;
     hostNow?: () => number;
   },
@@ -70,6 +75,7 @@ export function buildApp(
   app.use(publicRoutes({ ...deps, limits }));
   // The name routes, each mounted by its full path (src/api/names.ts).
   app.use(nameRoutes({ ...deps, limits, requireServer: signed.requireServer }));
+  app.use(receiptRoutes({ ...deps, requireServer: signed.requireServer }));
   app.use(directoryRoutes(deps, signed));
   app.use(serverKeyRoutes(deps, signed));
   app.use(identityRoutes(deps, signed));

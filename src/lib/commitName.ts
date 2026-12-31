@@ -16,6 +16,7 @@
  * `active`) returns the same receipt and does not look at the old name again.
  */
 import { createHash } from 'node:crypto';
+import { decodeProtectedHeader } from 'jose';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
 import { RESERVATION_TOKEN } from './releaseReservation.js';
@@ -60,6 +61,16 @@ async function activateAndRetire(deps: CommitDeps, hash: Buffer, retire: string)
   }
 }
 
+/** The `kid` of a compact receipt's header, or null. The registry signed it: the header is read, not verified. */
+function receiptKid(receipt: string): string | null {
+  try {
+    const kid = decodeProtectedHeader(receipt).kid;
+    return typeof kid === 'string' ? kid : null;
+  } catch {
+    return null;
+  }
+}
+
 interface Row {
   name: string;
   state: string;
@@ -81,6 +92,20 @@ export async function commitName(deps: CommitDeps, input: { reservation: string 
   const row = (await readFinal(deps.db, hash, 'both'))[0];
   if (!row?.confirm_seal) throw new RegistryError('RESERVATION_NOT_FOUND');
   const { receipt, retire } = openSeal(token, row.name, row.confirm_seal);
+
+  // 1b. R14a (Riana's P2-3, Victor's FIT 1): a pending seal whose receipt key is `reissue_only`, `revoked` or not in the table was signed under an
+  // exposed key (or before a reissue opened). Handing it out would give the server a dead receipt for a name that is then `active`, which it could
+  // not rename or link; the name is freed instead and the claim fails and is retried under the new key. A `verify_only` key (a routine rotation)
+  // still checks past signatures, so its seal commits: the same rule as `guardSignerState`. (`reissue-open` frees every pending name too; this
+  // covers a confirm that signed under the old key just before it and wrote its row just after.) An empty table: nothing to compare.
+  if (row.state === 'pending' && (await deps.db.registryKey.count()) > 0) {
+    const kid = receiptKid(receipt);
+    const key = kid === null ? null : await deps.db.registryKey.findUnique({ where: { kid }, select: { state: true } });
+    if (!key || (key.state !== 'current' && key.state !== 'verify_only')) {
+      await deps.db.$executeRaw`DELETE FROM handles WHERE reservation_hash = ${hash} AND state = 'pending'`;
+      throw new RegistryError('RESERVATION_NOT_FOUND');
+    }
+  }
 
   // 2. Pending: ONE conditional update (a rename: that and the retire of the old name, in one transaction). Active already: a repeat, nothing to write.
   if (row.state === 'pending') {

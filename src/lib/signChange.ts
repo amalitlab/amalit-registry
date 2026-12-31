@@ -32,3 +32,14 @@ export async function signChange(signer: DigestSigner, issuer: string, change: C
   const c = parsed.data;
   return signCompactEs256({ typ: CHANGE_TYP, kid: signer.kid }, { v: 1, iss: issuer, seq: c.seq, id: c.id, change: c.change }, signer);
 }
+
+/**
+ * The no-op token (R14a, amalit-registry#21, the delta "the push at the open"; schema `{ v, iss, seq, change: "noop" }`): it names no identity
+ * and takes no number of its own, its `seq` is the feed's LAST number at the time, so a server applies nothing and its cursor never moves
+ * (`stepOf`). It is never a row of `identity_changes` and never stored in `change_tokens`: a no-op built on that table would return the
+ * old-key token of the real change at that `seq` (Riana's P3-1), and no server would fetch the directory.
+ */
+export async function signNoop(signer: DigestSigner, issuer: string, seq: number): Promise<string> {
+  if (!Number.isSafeInteger(seq) || seq < 0 || typeof issuer !== 'string' || issuer === '') throw new RegistryError('INTERNAL');
+  return signCompactEs256({ typ: CHANGE_TYP, kid: signer.kid }, { v: 1, iss: issuer, seq, change: 'noop' }, signer);
+}

@@ -12,7 +12,7 @@
  * count, the day's key count) go by the fake's clock, which `advance` moves. A request's signature is judged by the wall clock, as
  * the client signs with the wall clock; moving the fake's clock never makes a signed call expire.
  *
- * Not imitated: the per-minute rate limits (use `failNext` for a 429), the reissue and `rehome` routes, and the push's delivery
+ * Not imitated: the per-minute rate limits (use `failNext` for a 429), the judging and closing of a reissue (R14b) and the `rehome` routes, and the push's delivery
  * (`pendingPush` gives the tokens; the server's test posts them to its own route).
  */
 import { createHash, createPublicKey, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto';
@@ -32,7 +32,7 @@ const STATUS: Record<string, number> = {
   UNAUTHENTICATED: 401, REQUEST_SIGNATURE_INVALID: 401, REQUEST_EXPIRED: 401, REQUEST_REPLAYED: 401, KEY_NOT_ACTIVE: 401,
   SERVER_NOT_JOINED: 403, SERVER_SUSPENDED: 403, SERVER_REVOKED: 403, NOT_PERMITTED: 403, NOT_HOLDER: 403,
   RESERVATION_NOT_FOUND: 404, IDENTITY_UNKNOWN: 404, NOT_FOUND: 404,
-  NAME_TAKEN: 409, RECEIPT_STALE: 409, REISSUE_OPEN: 409, KEY_LIMIT_REACHED: 409, LAST_ACTIVE_KEY: 409,
+  NAME_TAKEN: 409, RECEIPT_STALE: 409, REISSUE_OPEN: 409, REISSUE_CLOSED: 409, REISSUE_NOTE_LIMIT: 409, KEY_LIMIT_REACHED: 409, LAST_ACTIVE_KEY: 409,
   RATE_LIMITED: 429, CLAIM_LIMIT_REACHED: 429, INTERNAL: 500,
 };
 
@@ -176,7 +176,22 @@ const bodies = {
     publicJwk: z.object({ kty: z.literal('OKP'), crv: z.literal('Ed25519'), x: z.string().length(43), kid: z.string().optional(), alg: z.string().optional(), use: z.string().optional() }).strict(),
   }).strict(),
   retireKey: z.object({ kid: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict(),
+  reissue: z.object({
+    held: z.array(z.string().min(1).max(4096)).max(100).optional(),
+    gone: z.array(z.string().min(1).max(256)).max(100).optional(),
+    orphaned: z.array(z.string().min(1).max(256)).max(100).optional(),
+    done: z.boolean().optional(),
+  }).strict(),
 };
+
+/** A reissue in progress (R14a): the old key's kid, the notes taken, and the servers that sent `done`. Like all of the fake, it holds ids in memory. */
+interface ReissueRun {
+  oldKid: string;
+  notes: Array<{ name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string; exposed?: boolean }>;
+  done: Set<string>;
+}
+/** What a test may look at of a note (the real registry keeps a digest of the id; the fake keeps the id, as it keeps names beside ids anyway). */
+export interface ReissueNoteView { name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string; exposed?: boolean }
 
 type Route = { signed: boolean; run: (ctx: Context, fake: FakeRegistry) => Answer | Promise<Answer> };
 
@@ -201,6 +216,7 @@ export class FakeRegistry {
   private readonly faults = new Map<string, FaultKind[]>();
   private readonly callLog: Call[] = [];
   private prefixLength = 0;
+  private reissue: ReissueRun | null = null;
   private readonly routes: Map<string, Route>;
 
   constructor(options: { url?: string; now?: Date } = {}) {
@@ -297,6 +313,29 @@ export class FakeRegistry {
   rotateRegistryKey(): void {
     for (const key of this.registryKeyRows) if (key.state === 'current') key.state = 'verify_only';
     this.registryKeyRows.push({ ...makeSigningKey(), state: 'current' });
+  }
+
+  /**
+   * Opens a reissue (R14a, `reissue-open`): the current key becomes `reissue_only`, a new key becomes `current`, every `pending` name is
+   * released. From then on `POST /v1/receipts/reissue` takes what servers hold and issues nothing; a rename with a receipt under the old key
+   * answers `REISSUE_OPEN`. Judging and closing are R14b's and are not imitated.
+   */
+  openReissue(): void {
+    if (this.reissue) throw new Error('FakeRegistry.openReissue: a reissue is open');
+    const old = this.currentKey();
+    old.state = 'reissue_only';
+    this.registryKeyRows.push({ ...makeSigningKey(), state: 'current' });
+    for (const [name, row] of [...this.names]) {
+      if (row.state !== 'pending') continue;
+      this.names.delete(name);
+      this.byToken.delete(row.token);
+    }
+    this.reissue = { oldKid: old.kid, notes: [], done: new Set() };
+  }
+
+  /** The notes of the open reissue, in no order a caller may rely on. */
+  reissueNotes(): ReissueNoteView[] {
+    return (this.reissue?.notes ?? []).map((n) => ({ ...n }));
   }
 
   setRegistryKeyState(kid: string, state: 'verify_only' | 'reissue_only' | 'revoked'): void {
@@ -570,6 +609,8 @@ export class FakeRegistry {
     add('POST', '/v1/names/confirm', true, async (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: await f.confirmName(c.server, c.kid, parse(bodies.confirm, c.body)) }));
     add('POST', '/v1/names/commit', true, (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: f.commitName(parse(reservationBody, c.body).reservation) }));
 
+    add('POST', '/v1/receipts/reissue', true, async (c, f) => ({ status: 200, headers: { 'cache-control': 'no-store' }, body: await f.presentForReissue(c.server, parse(bodies.reissue, c.body)) }));
+
     add('POST', '/v1/identities/suspend', true, (c, f) => {
       const { id } = parse(bodies.id, c.body);
       if (!c.server.canSuspend) throw new Refusal('NOT_PERMITTED');
@@ -712,6 +753,53 @@ export class FakeRegistry {
     if (this.names.get(claims.name)?.state !== 'active') throw new Refusal('RECEIPT_STALE');
     if (server.id !== claims.holder.server) throw new Refusal('NOT_HOLDER');
     return { name: claims.name, ...(claims.sub === undefined ? {} : { sub: claims.sub }) };
+  }
+
+  /** `POST /v1/receipts/reissue` as the registry answers it in the presenting phase: it checks and notes, and issues nothing. */
+  private async presentForReissue(server: ServerRow, input: z.infer<typeof bodies.reissue>): Promise<{ held?: Array<{ status: 'noted' } | { status: 'refused'; code: string }>; done: boolean }> {
+    this.sweep();
+    const run = this.reissue;
+    if (!run) throw new Refusal('REISSUE_CLOSED');
+    const { held = [], gone = [], orphaned = [] } = input;
+    const alreadyDone = run.done.has(server.id);
+    if (alreadyDone && held.length + gone.length + orphaned.length > 0) throw new Refusal('BAD_REQUEST');
+    for (const name of [...gone, ...orphaned]) if (verdictOf(name) === 'invalid') throw new Refusal('BAD_REQUEST');
+    // One verifier over the exposed key (shown as verify_only) and every verify_only or current key: a real receipt under an older key is noted too.
+    const view = this.registryKeys()
+      .filter((k) => k.kid === run.oldKid || k.state === 'verify_only' || k.state === 'current')
+      .map((k) => ({ ...k, state: k.kid === run.oldKid ? ('verify_only' as const) : k.state }));
+    const out: { held?: Array<{ status: 'noted' } | { status: 'refused'; code: string }>; done: boolean } = { done: alreadyDone };
+    if (input.held !== undefined) {
+      out.held = [];
+      for (const receipt of held) {
+        let claims: Awaited<ReturnType<typeof verifyReceipt>>;
+        try {
+          claims = await verifyReceipt(receipt, view, { issuer: this.url });
+        } catch {
+          out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
+          continue;
+        }
+        if (this.names.get(claims.name)?.state !== 'active') out.held.push({ status: 'refused', code: 'RECEIPT_STALE' });
+        else if (claims.holder.server !== server.id) out.held.push({ status: 'refused', code: 'NOT_HOLDER' });
+        else {
+          const exposed = decodeProtectedHeader(receipt).kid === run.oldKid;
+          const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.exposed === exposed);
+          if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', exposed, ...(claims.sub === undefined ? {} : { id: claims.sub }) });
+          out.held.push({ status: 'noted' });
+        }
+      }
+    }
+    for (const [kind, names] of [['gone', gone], ['orphaned', orphaned]] as const) {
+      for (const name of names) {
+        if (this.names.get(name)?.state !== 'active') continue;
+        if (!run.notes.some((n) => n.kind === kind && n.name === name && n.server === server.id)) run.notes.push({ name, server: server.id, kind });
+      }
+    }
+    if (input.done === true) {
+      run.done.add(server.id);
+      out.done = true;
+    }
+    return out;
   }
 
   private commitName(token: string): { receipt: string } {

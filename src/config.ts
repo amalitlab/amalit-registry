@@ -32,6 +32,8 @@ export interface Config {
   reservationTtlSeconds: number;
   /** How long a name stays `pending` after the confirm, and `active` after the commit, for a repeat (R5b, D-2026-12-25-011: 15 minutes). */
   commitWindowSeconds: number;
+  /** R14a (#21): the notes of kind `gone` and `orphaned` one server may hold in one reissue run; `held` notes are never capped. */
+  reissueMaxNotesPerServer: number;
   /** The restore state (R12a, #118): read at start. `POST /v1/names/check` still answers joined servers; every other signed route answers 503. */
   restoreState: boolean;
   /** The push of suspensions and lifts to joined servers (R8b, #14). */
@@ -158,6 +160,7 @@ const schema = z.object({
   TRUST_PROXY_HOPS: count(0, 0),
   RESERVATION_TTL_SECONDS: reservationTtl,
   COMMIT_WINDOW_SECONDS: commitWindow,
+  REISSUE_MAX_NOTES_PER_SERVER: z.string().regex(/^[0-9]{1,9}$/).transform(Number).refine((n) => n >= 1).default(10_000),
   PUSH_INTERVAL_SECONDS: count(1, 10),
   PUSH_FAIL_FLAG_HOURS: pushFailFlagHours,
   PUSH_MAX_IN_FLIGHT: count(1, 32),
@@ -226,6 +229,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     trustProxyHops: v.TRUST_PROXY_HOPS,
     reservationTtlSeconds: v.RESERVATION_TTL_SECONDS,
     commitWindowSeconds: v.COMMIT_WINDOW_SECONDS,
+    reissueMaxNotesPerServer: v.REISSUE_MAX_NOTES_PER_SERVER,
     restoreState: v.RESTORE_STATE === 'true',
     push: { intervalSeconds: v.PUSH_INTERVAL_SECONDS, failFlagHours: v.PUSH_FAIL_FLAG_HOURS, maxInFlight: v.PUSH_MAX_IN_FLIGHT, allowPrivateAddresses: v.PUSH_ALLOW_PRIVATE_ADDRESSES === 'true' },
     limits: Object.fromEntries(Object.entries(LIMIT_VARIABLES).map(([key, [name]]) => [key, v[name]])) as unknown as Limits,

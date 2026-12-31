@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { testDb } from './db.js';
-import { findHandleForeignKeys, findHandleIdentityLinks, findHandleIdentityPaths, findNameAndIdentityTables } from './schemaRules.js';
+import { ALLOWED_NAME_AND_IDENTITY_TABLES, findHandleForeignKeys, findHandleIdentityLinks, findHandleIdentityPaths, findNameAndIdentityTables } from './schemaRules.js';
 
 afterAll(() => testDb.$disconnect());
 
@@ -171,5 +171,25 @@ describe('U1 rule 3 failure line', () => {
     expect(line).toMatch(/wide on purpose/);
     expect(line).toMatch(/bare "id"/);
     expect(line).toMatch(/rename the column/);
+  });
+});
+
+// R14a (amalit-registry#21): the one planned exception to U1, named in docs/PROMISE.md ("Two rare emergency procedures").
+describe('U1 and the reissue notes', () => {
+  it('reissue_notes is the only allowed table with a name and an identity column', async () => {
+    expect(ALLOWED_NAME_AND_IDENTITY_TABLES).toEqual(['reissue_notes']);
+    // The table really has both, so the allow-list is what lets it pass, and nothing else in the schema needs it.
+    const cols = (await testDb.$queryRaw<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns WHERE table_name = 'reissue_notes'`).map((c) => c.column_name);
+    expect(cols).toEqual(expect.arrayContaining(['name', 'id_digest']));
+    expect(await findNameAndIdentityTables(testDb)).toEqual([]);
+    expect(await findHandleIdentityLinks(testDb)).toEqual([]);
+  });
+
+  it('a second table with a name beside an identity column is still found, and reissue_notes has no foreign key to handles or identities', async () => {
+    const found = await findAfter(['CREATE TABLE reissue_notes_copy (name text, id_digest bytea)']);
+    expect(found.some((l) => l.includes('table reissue_notes_copy'))).toBe(true);
+    const fks = await testDb.$queryRaw<{ to: string }[]>`
+      SELECT c.confrelid::regclass::text AS "to" FROM pg_constraint c WHERE c.conrelid = 'reissue_notes'::regclass AND c.contype = 'f'`;
+    expect(fks.map((f) => f.to)).toEqual(['servers']);
   });
 });

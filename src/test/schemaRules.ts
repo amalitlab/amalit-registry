@@ -10,13 +10,16 @@
  *
  * Each rule is its own function, so a test can pin one rule without the others firing beside it (#30 items 5, 6, 10).
  *
- * ALLOWED_NAME_AND_IDENTITY_TABLES is EMPTY in R1. Only R14a and R15 may add a table to it, each with a comment that cites
+ * ALLOWED_NAME_AND_IDENTITY_TABLES holds `reissue_notes` (R14a); it was empty in R1. Only R14a and R15 may add a table to it, each with a comment that cites
  * docs/PROMISE.md.
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { isIdentityKey, isNameColumn } from '../lib/handleIdentityKeys.js';
 
-export const ALLOWED_NAME_AND_IDENTITY_TABLES: readonly string[] = [];
+export const ALLOWED_NAME_AND_IDENTITY_TABLES: readonly string[] = [
+  // Planned exception to U1 during a reissue only; named in docs/PROMISE.md, 'Two rare emergency procedures'. Emptied by reissue-close.
+  'reissue_notes',
+];
 
 interface Fk {
   from: string;

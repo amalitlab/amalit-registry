@@ -288,5 +288,10 @@ export function registryContract(describeTarget: () => Promise<ContractTarget>):
       expect(own).toHaveLength(5);
       expect(own.filter((k) => k.state === 'active')).toHaveLength(1);
     }, 30_000);
+
+    it('outside a reissue the route answers REISSUE_CLOSED (R14a), whatever the body holds', async () => {
+      expect(await codeOf(a.reissue({ done: true }))).toBe('REISSUE_CLOSED');
+      expect(await codeOf(a.reissue({ held: [], gone: [name('nothing')] }))).toBe('REISSUE_CLOSED');
+    }, 30_000);
   });
 }

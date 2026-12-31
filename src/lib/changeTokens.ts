@@ -15,7 +15,7 @@
  * A signing failure is thrown and nothing is stored or cached: it is the registry's own failure, not a server's (Victor's delta 2).
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
-import { signChange, type ChangeInput } from './signChange.js';
+import { signChange, signNoop, type ChangeInput } from './signChange.js';
 import type { DigestSigner } from './signer.js';
 
 export const DEFAULT_CAPACITY = 10_000;
@@ -38,6 +38,11 @@ export class ChangeTokens {
       this.inFlight.set(change.seq, pending);
     }
     return pending;
+  }
+
+  /** A no-op token, signed now under the host's own (current) key: it bypasses the memory and the table by design (see {@link signNoop}). */
+  noop(seq: number): Promise<string> {
+    return signNoop(this.deps.signer, this.deps.issuer, seq);
   }
 
   private async load(change: ChangeInput): Promise<string> {

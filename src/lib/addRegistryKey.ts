@@ -5,6 +5,7 @@
  */
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
+import { OperatorError } from './operatorError.js';
 import { isExactPublicP256, kidOf, publicP256Of } from './p256Jwk.js';
 import { recordOperatorEvent } from './recordOperatorEvent.js';
 
@@ -16,6 +17,8 @@ export async function addRegistryKey(db: PrismaClient, input: { publicJwk: unkno
   return db.$transaction(async (tx) => {
     // One writer at a time: two first keys added at once must not both become current.
     await tx.$executeRaw`LOCK TABLE registry_keys IN SHARE ROW EXCLUSIVE MODE`;
+    // R14a: a key operation beside a running reissue could demote or promote the run's keys (Riana's P3-3).
+    if ((await tx.reissueRun.count()) > 0) throw new OperatorError('reissue-running');
     if (await tx.registryKey.findUnique({ where: { kid } })) throw new RegistryError('BAD_REQUEST');
     const state = (await tx.registryKey.count()) === 0 ? 'current' : 'verify_only';
     await tx.registryKey.create({ data: { kid, publicJwk: { ...publicJwk }, state } });

@@ -18,7 +18,8 @@ import { startRestoreHold } from './lib/restoreHost.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertDatabaseKeepsNoHistory, DatabaseKeepsHistoryError } from './lib/assertDatabaseKeepsNoHistory.js';
-import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
+import { SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
+import { bootSigner } from './lib/bootSigner.js';
 import { ClaimCounter } from './lib/claimCounter.js';
 import { getDb } from './lib/db.js';
 import { startIdentities } from './lib/identityPool.js';
@@ -26,6 +27,7 @@ import { reportError } from './lib/errorReport.js';
 import { log } from './lib/log.js';
 import { ChangeTokens } from './lib/changeTokens.js';
 import { postChanges } from './lib/postChanges.js';
+import { createDigestVault } from './lib/digestKey.js';
 import { createSigner, type DigestSigner } from './lib/signer.js';
 
 // Node prints an uncaught error with its message: report it by name and code instead, and stop.
@@ -89,7 +91,9 @@ async function boot(): Promise<void> {
     return refuse('signer.unavailable');
   }
   try {
-    await assertSignerIsCurrent(db, signer);
+    // The boot check, then the guard that checks the signer's own key's state before every signature (R14a): a host that has not restarted after
+    // `reissue-open` signs nothing. Both are `bootSigner`'s, so a test pins them (src/lib/bootSigner.test.ts).
+    signer = await bootSigner(db, signer);
   } catch (err) {
     if (err instanceof SignerNotCurrentError) return refuse('signer.not_current');
     throw err;
@@ -101,7 +105,7 @@ async function boot(): Promise<void> {
   // The restore state (R12a): the put-back scripts check that a host holds this lock, so they cannot be fooled by the operator's shell.
   const restoreHold = await startRestoreHold(config);
   if (restoreHold) log.info('restore.state');
-  const app = buildApp({ config, db, claimCounter, signer, identityPool });
+  const app = buildApp({ config, db, claimCounter, signer, identityPool, vault: createDigestVault(config) });
   server = app.listen(config.port, () => {
     const address = server?.address();
     log.info({ port: typeof address === 'object' && address ? address.port : config.port }, 'server.listening');
