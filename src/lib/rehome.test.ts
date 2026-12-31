@@ -165,6 +165,20 @@ describe('presenting', () => {
     expect(await go()).toBe('RECEIPT_INVALID');
   });
 
+  it('a hop signed with a key of X that was revoked before X is refused, and so is a key of X with no revoked_at', async () => {
+    const p = await personOn(world, 'alice');
+    await revoke('x');
+    await openRun();
+    const go = () => codeOf(rehome(world, 'b', { receipt: p.receipt, hops: p.hops, storedAt: storedAgo() }));
+    expect(await go()).toBe('none');
+    await testDb.$executeRaw`UPDATE server_keys SET revoked_at = (SELECT revoked_at FROM servers WHERE id = 'x') - interval '1 minute' WHERE server_id = 'x'`;
+    expect(await go()).toBe('RECEIPT_INVALID');
+    await testDb.$executeRaw`UPDATE server_keys SET revoked_at = NULL WHERE server_id = 'x'`;
+    expect(await go()).toBe('RECEIPT_INVALID');
+    await testDb.$executeRaw`UPDATE server_keys SET revoked_at = (SELECT revoked_at FROM servers WHERE id = 'x') WHERE server_id = 'x'`;
+    expect(await go()).toBe('none');
+  });
+
   it('a chain through a suspended server is accepted (as a link is)', async () => {
     const { receipt, id } = await makeReceipt('alice', 'x');
     const h1 = await hopOf(world, { from: 'x', to: 'c', sub: id!, receipt });
@@ -212,6 +226,17 @@ describe('two servers and the operator', () => {
     await testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'alice', serverId: 'b', decision: 'approve' }));
     expect(await reason(testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'alice', serverId: 'c', decision: 'approve' })))).toBe('rehome-name-settled');
     expect(await reason(testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'nobody', serverId: 'b', decision: 'approve' })))).toBe('rehome-note-unknown');
+  });
+
+  it('an approval is final for the run: approve B, refuse B, approve C are all refused', async () => {
+    const t = await twoServers();
+    await present(t, 'b');
+    await present(t, 'c', [t.toC]);
+    await testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'alice', serverId: 'b', decision: 'approve' }));
+    for (const [serverId, decision] of [['b', 'refuse'], ['c', 'approve'], ['b', 'approve'], ['c', 'refuse']] as const) {
+      expect(await reason(testDb.$transaction((tx) => settleRehomeNote(tx, { name: 'alice', serverId, decision })))).toBe('rehome-name-settled');
+    }
+    expect((await notes()).map((n) => n.verdict)).toEqual(['approved', 'refused']);
   });
 
   it('a refused note answers refused, and a noted one answers noted until the operator decides', async () => {

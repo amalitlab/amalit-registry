@@ -7,9 +7,11 @@ import { createHmac } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { resetDb, testDb } from '../test/db.js';
-import { codeOf, forgeReceipt, makeReceipt, notes, openRun, present, seedRegistry } from '../test/reissueFixtures.js';
+import { TEST_VAULT } from '../test/app.js';
+import { codeOf, forgeReceipt, ISSUER, makeReceipt, notes, openRun, present, seedRegistry } from '../test/reissueFixtures.js';
 import { newP256Jwk } from '../test/keys.js';
 import { seedServer } from '../test/serverFixtures.js';
+import { presentForReissue } from './presentForReissue.js';
 import { createSoftwareSigner } from './signer.js';
 
 afterAll(() => testDb.$disconnect());
@@ -238,6 +240,52 @@ describe('gone and orphaned', () => {
     await openRun();
     expect((await present('a', { held: receipts }, { max: 2 })).held).toEqual(Array.from({ length: 5 }, () => ({ status: 'noted' })));
     expect(await notes()).toHaveLength(5);
+  });
+});
+
+describe('caps', () => {
+  it('a server holding more held notes than the cap presents all of them, and then one gone name is still accepted (the cap counts gone and orphaned only)', async () => {
+    const receipts: string[] = [];
+    for (let i = 0; i < 4; i++) receipts.push((await makeReceipt(`own-${i}`, 'a')).receipt);
+    await makeReceipt('other', 'b');
+    await openRun();
+    await present('a', { held: receipts }, { max: 2 });
+    expect(await present('a', { gone: ['other'] }, { max: 2 })).toEqual({ done: false });
+    expect(await notes()).toHaveLength(5);
+    // and the cap still holds for gone/orphaned beside them
+    expect(await codeOf(present('a', { orphaned: ['own-0', 'own-1'] }, { max: 2 }))).toBe('REISSUE_NOTE_LIMIT');
+  });
+
+  it('one server presenting one name with 9 different forged ids is refused at the ninth, and other servers\' notes are untouched', async () => {
+    await makeReceipt('victim', 'a');
+    const { receipt } = await makeReceipt('theirs', 'b');
+    await openRun();
+    await present('b', { held: [receipt] });
+    const forged = await Promise.all(Array.from({ length: 9 }, (_v, i) => forgeReceipt({ name: 'victim', server: 'a', sub: String(i).repeat(32) })));
+    expect((await present('a', { held: forged.slice(0, 8) })).held).toHaveLength(8);
+    expect(await codeOf(present('a', { held: forged.slice(8) }))).toBe('REISSUE_NOTE_LIMIT');
+    expect((await notes()).filter((n) => n.serverId === 'a')).toHaveLength(8);
+    expect((await notes()).filter((n) => n.serverId === 'b')).toHaveLength(1);
+  });
+
+  it('repeated refusals leave one event row per server and code, with a count', async () => {
+    await openRun();
+    for (let i = 0; i < 3; i++) await codeOf(present('a', { gone: ['NOT A NAME'] }));
+    await codeOf(present('b', { gone: ['NOT A NAME'] }));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused' }, orderBy: { target: 'asc' } });
+    expect(events.map((e) => [e.target, e.detail])).toEqual([['a', { code: 'BAD_REQUEST', count: 3 }], ['b', { code: 'BAD_REQUEST', count: 1 }]]);
+  });
+});
+
+describe('the data key', () => {
+  it('the plain key is zeroed when the call is over', async () => {
+    const { receipt } = await makeReceipt('alice', 'a');
+    await openRun();
+    const seen: Uint8Array[] = [];
+    const vault = { generate: TEST_VAULT.generate, decrypt: async (e: Uint8Array, c: { run: string }) => { const k = await TEST_VAULT.decrypt(e, c); seen.push(k); return k; } };
+    await presentForReissue({ db: testDb, vault, issuer: ISSUER, maxNotesPerServer: 10 }, { caller: { serverId: 'a' }, held: [receipt] });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.every((b) => b === 0)).toBe(true);
   });
 });
 

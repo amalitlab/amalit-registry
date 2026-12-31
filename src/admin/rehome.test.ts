@@ -32,7 +32,7 @@ describe('rehome scripts', () => {
     await present(alice);
     await present(bob);
     const list = await executeAdmin(rehomeIssue, ['--list'], env);
-    expect(list.more).toEqual(['alice\tb\tnoted', 'bob\tb\tnoted']);
+    expect(list.more).toEqual(['total 2', 'alice\tb\tnoted', 'bob\tb\tnoted']);
     expect(await events()).toHaveLength(1);
     expect((await executeAdmin(rehomeIssue, ['--name', 'alice', '--server', 'b', '--decision', 'approve'], env)).code).toBe(0);
     expect((await executeAdmin(rehomeIssue, ['--name', 'bob', '--server', 'b', '--decision', 'maybe'], env)).line).toBe('failed: BAD_REQUEST');
@@ -55,15 +55,28 @@ describe('rehome scripts', () => {
     await present(alice);
     await present(bob);
     await present(bob, 'c', [bobToC]);
-    const out = await executeAdmin(rehomeIssue, ['--all-single'], env);
+    const out = await executeAdmin(rehomeIssue, ['--all-single', '--expect', '3'], env);
     expect(out.code).toBe(0);
     const verdicts = Object.fromEntries((await testDb.rehomeNote.findMany()).map((n) => [`${n.name}/${n.serverId}`, n.verdict]));
     expect(verdicts).toEqual({ 'alice/b': 'approved', 'bob/b': 'review', 'bob/c': 'review' });
     expect(await events()).toMatchObject([{ action: 'rehome-issue', target: 'x', detail: { decision: 'approve-single', count: 1 } }]);
   });
 
+  it('--all-single needs the total --list printed, and refuses when a note arrived since', async () => {
+    const alice = await personOn(world, 'alice');
+    const bob = await personOn(world, 'bob');
+    await revoke('x');
+    await openRun();
+    await present(alice);
+    expect((await executeAdmin(rehomeIssue, ['--all-single'], env)).line).toBe('failed: BAD_REQUEST');
+    await present(bob);
+    expect((await executeAdmin(rehomeIssue, ['--all-single', '--expect', '1'], env)).line).toBe('failed: rehome-notes-changed');
+    expect((await testDb.rehomeNote.findMany()).map((n) => n.verdict)).toEqual(['noted', 'noted']);
+    expect(await events()).toEqual([]);
+  });
+
   it('outside a run, settle, list and close are refused with rehome-not-open and write nothing', async () => {
-    for (const args of [['--list'], ['--all-single'], ['--name', 'a', '--server', 'b', '--decision', 'approve']]) {
+    for (const args of [['--list'], ['--all-single', '--expect', '0'], ['--name', 'a', '--server', 'b', '--decision', 'approve']]) {
       expect((await executeAdmin(rehomeIssue, args, env)).line).toBe('failed: rehome-not-open');
     }
     expect((await executeAdmin(rehomeClose, ['--confirm', 'close'], env)).line).toBe('failed: rehome-not-open');

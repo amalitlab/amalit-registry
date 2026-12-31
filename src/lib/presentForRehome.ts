@@ -141,7 +141,14 @@ async function checkChain(tx: Prisma.TransactionClient, o: { x: string; receipt:
   for (const hop of out) {
     const key = await tx.serverKey.findUnique({ where: { kid: hop.kid } });
     if (!key || key.serverId !== hop.iss) throw invalid();
-    if (hop.iss !== o.x) {
+    if (hop.iss === o.x) {
+      // A key of X revoked BEFORE X was is distrusted already (perhaps stolen: a hop's `iat` is the key holder's word). Revoking X sets both
+      // times to one instant, so keys revoked with X pass. A key of X with no `revoked_at` is refused too.
+      const [{ ok }] = await tx.$queryRaw<{ ok: boolean }[]>`
+        SELECT (k.revoked_at IS NOT NULL AND s.revoked_at IS NOT NULL AND k.revoked_at >= s.revoked_at) AS ok
+        FROM server_keys k JOIN servers s ON s.id = k.server_id WHERE k.kid = ${hop.kid} AND s.id = ${o.x}`;
+      if (!ok) throw invalid();
+    } else {
       if (key.state === 'revoked') throw invalid();
       const server = await tx.server.findUnique({ where: { id: hop.iss }, select: { state: true } });
       if (!server || server.state === 'revoked') throw invalid();

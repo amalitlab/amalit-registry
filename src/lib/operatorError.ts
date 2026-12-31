@@ -68,6 +68,8 @@ export const OPERATOR_REASONS = [
   'rehome-not-open',
   'rehome-note-unknown',
   'rehome-name-settled',
+  // `--all-single` was given a total that is no longer the number of notes: list again.
+  'rehome-notes-changed',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];

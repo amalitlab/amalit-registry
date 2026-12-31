@@ -6,7 +6,7 @@
  * `rehome-issue --list` prints the notes (name, server, verdict) and writes no event: the operator reads it to judge, with B's admin.
  * `rehome-issue --name <name> --server <B> --decision approve|refuse` settles ONE note. The operator approves each name, also one that came
  * from a single server, because a hop made later with X's stolen key can be backdated and cannot be told from a real one; `--all-single`
- * approves every `noted` name that came from one server, in one event, and leaves a name from two servers in review.
+ * approves every `noted` name that came from one server, in one event, and leaves a name from two servers in review. It needs `--expect <total>`, the total `--list` printed: if a note arrived since, it refuses (`rehome-notes-changed`).
  */
 import { RegistryError } from '../lib/errors.js';
 import { OperatorError } from '../lib/operatorError.js';
@@ -37,13 +37,15 @@ export async function rehomeOpen(ctx: AdminContext): Promise<readonly string[]> 
 export async function rehomeIssue(ctx: AdminContext): Promise<readonly string[]> {
   if (ctx.args.list === true) {
     const notes = await ctx.db.$transaction((tx) => listRehomeNotes(tx));
-    return notes.length === 0 ? ['no notes'] : notes.map((n) => `${n.name}\t${n.serverId}\t${n.verdict}`);
+    return [`total ${notes.length}`, ...notes.map((n) => `${n.name}\t${n.serverId}\t${n.verdict}`)];
   }
   if (ctx.args['all-single'] === true) {
+    const expect = ctx.args.expect;
+    if (typeof expect !== 'string' || !/^\d{1,9}$/.test(expect)) throw new RegistryError('BAD_REQUEST');
     const count = await ctx.db.$transaction(async (tx) => {
       const run = (await tx.rehomeRun.findFirst())?.serverId;
       if (run === undefined) throw new OperatorError('rehome-not-open');
-      const n = await approveSingleRehomeNotes(tx);
+      const n = await approveSingleRehomeNotes(tx, Number(expect));
       await recordOperatorEvent(tx, { actor: ctx.actor, action: 'rehome-issue', targetKind: 'rehome', target: run, detail: { decision: 'approve-single', count: n } });
       return n;
     });

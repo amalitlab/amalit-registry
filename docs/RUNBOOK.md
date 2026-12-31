@@ -141,7 +141,7 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 **The registry's key**
 - `pnpm admin:registry-key-add --kms-key-id <id>`: the first key is `current`, a later one is `verify_only`.
 - `pnpm admin:registry-key-rotate --kid <kid>`: routine rotation (the old key stays `verify_only`). Both key scripts refuse while a reissue runs (`reissue-running`).
-- `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. Judging, issuing and the close are R14b.
+- `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. The script proves the key you NAME is not enabled, not that it is the key the `current` row stands for: compare the ids before you run it. A server with no `push_url` is never sent the no-op and learns of the new key from the directory. While a run is open a server that does not answer the no-op also gets none of its real change pushes (the notice goes first); it catches up by pulling. Judging, issuing and the close are R14b.
 
 **Names and identities**
 - `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only).
@@ -193,11 +193,20 @@ name beside the server that presented it, and deletes all of it at `rehome-close
    judgement and never automatic.
 5. `pnpm admin:rehome-issue --name <name> --server <B> --decision approve|refuse`. `approve` makes every other server's note for the name
    `refused`; a name from two servers stays in `review` until you decide. `--all-single` approves every `noted` name that came from one server
-   in one event (and leaves a name from two servers in review); use it only when you checked them all as in step 4.
+   in one event (and leaves a name from two servers in review). It needs `--expect <total>`, the `total` line `--list` printed, and refuses
+   (`rehome-notes-changed`) if a note arrived since: list again and look at the new ones. Use it only when you checked them all as in step 4.
+   **An approval is final for the run:** once a name is approved, a refusal or an approval of another server is refused (`rehome-name-settled`),
+   because the server may already hold its new receipt, which cannot be taken back.
 6. B calls again and, for an approved name, receives the new receipt. It stores it; from then on the person renames or links onward from B (X's
    old receipt answers `RECEIPT_STALE` after B's rename).
 7. When the servers are done: `pnpm admin:rehome-close --confirm close` deletes every note and the run. After it the registry keeps no record
    that a rehome happened for a name: only the receipts the servers hold show it.
+
+**When a rehome cannot help.** (a) A person whose receipt is under the exposed key of a reissue: during and after the reissue the answer is
+`RECEIPT_INVALID` (anyone with that key could have forged the receipt); they claim afresh. (b) A person whose chain has a hop signed with a key
+of X that was revoked **before** X was (or a key of X with no revocation time): the hop is refused, because that key was distrusted already and a
+hop's time is the key holder's word; they claim afresh. (c) A name noted in an earlier run of the same X: the close deletes the notes, so the
+registry cannot tell a second run for the same X from a first. Do not open one for an X you have already rehomed unless you mean it.
 
 Every script writes one `operator_events` row with a server id and never a name. A refusal prints `failed: <reason>` and writes nothing. The
 migration is additive (two new tables), so the previous image works against it.

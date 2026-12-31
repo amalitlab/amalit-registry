@@ -31,22 +31,26 @@ export async function settleRehomeNote(tx: Prisma.TransactionClient, input: { na
   await lockRun(tx);
   const note = await tx.rehomeNote.findUnique({ where: { name_serverId: { name: input.name, serverId: input.serverId } } });
   if (!note) throw new OperatorError('rehome-note-unknown');
+  // Once a name is approved for a server, that is final for the run: B may already hold its receipt, which cannot be taken back, so no later
+  // decision (a refusal, or an approval of another server) is accepted for the name.
+  const approved = await tx.rehomeNote.count({ where: { name: input.name, verdict: 'approved' } });
+  if (approved > 0) throw new OperatorError('rehome-name-settled');
   if (input.decision === 'refuse') {
     await tx.rehomeNote.update({ where: { name_serverId: { name: input.name, serverId: input.serverId } }, data: { verdict: 'refused' } });
     return;
   }
-  const settled = await tx.rehomeNote.count({ where: { name: input.name, verdict: 'approved', serverId: { not: input.serverId } } });
-  if (settled > 0) throw new OperatorError('rehome-name-settled');
   await tx.rehomeNote.update({ where: { name_serverId: { name: input.name, serverId: input.serverId } }, data: { verdict: 'approved' } });
   await tx.rehomeNote.updateMany({ where: { name: input.name, serverId: { not: input.serverId } }, data: { verdict: 'refused' } });
 }
 
 /**
- * `--all-single`: approves every `noted` note whose name has no other note. A name from two servers is `review` and is left. The notes are
+ * `--all-single`: approves every `noted` note whose name has no other note, but only if the total number of notes is the one the operator listed (`--expect`). A name from two servers is `review` and is left. The notes are
  * judged in SQL, in one statement, and the count is all the script records.
  */
-export async function approveSingleRehomeNotes(tx: Prisma.TransactionClient): Promise<number> {
+export async function approveSingleRehomeNotes(tx: Prisma.TransactionClient, expect: number): Promise<number> {
   await lockRun(tx);
+  // The operator approves what they listed: notes are never deleted during a run, so the same total is the same notes.
+  if ((await tx.rehomeNote.count()) !== expect) throw new OperatorError('rehome-notes-changed');
   return tx.$executeRaw`
     UPDATE rehome_notes n SET verdict = 'approved'
     WHERE n.verdict = 'noted' AND NOT EXISTS (SELECT 1 FROM rehome_notes o WHERE o.name = n.name AND o.server_id <> n.server_id)`;
