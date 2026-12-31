@@ -77,10 +77,10 @@ export async function presentForReissue(deps: PresentDeps, input: PresentInput):
 
 async function present(tx: Prisma.TransactionClient, deps: PresentDeps, input: PresentInput): Promise<PresentResult> {
   const { held = [], gone = [], orphaned = [] } = input;
-  if (held.length > MAX_LIST || gone.length > MAX_LIST || orphaned.length > MAX_LIST) throw new RegistryError('BAD_REQUEST');
-
   const run = (await tx.$queryRaw<RunRow[]>`SELECT old_kid, new_kid, digest_key, phase FROM reissue_runs FOR SHARE`)[0];
   if (!run || run.phase !== 'presenting') throw new RegistryError('REISSUE_CLOSED');
+  // After the run is known: a long list outside a reissue is `REISSUE_CLOSED`, not `BAD_REQUEST`.
+  if (held.length > MAX_LIST || gone.length > MAX_LIST || orphaned.length > MAX_LIST) throw new RegistryError('BAD_REQUEST');
   const server = input.caller.serverId;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reissue:${server}`}, 0))`;
   const alreadyDone = (await tx.reissueDone.count({ where: { serverId: server } })) > 0;

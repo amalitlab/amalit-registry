@@ -25,6 +25,12 @@ describe('outside a run', () => {
     expect(await notes()).toEqual([]);
   });
 
+  it('and so does a list of 101, which is not BAD_REQUEST there', async () => {
+    const many = Array.from({ length: 101 }, (_v, i) => `n${i}`);
+    expect(await codeOf(present('a', { gone: many }))).toBe('REISSUE_CLOSED');
+    expect(await testDb.operatorEvent.count({ where: { action: 'reissue-refused' } })).toBe(0);
+  });
+
   it('and so does a run past `presenting` (the phase `judged` is R14b\'s)', async () => {
     await openRun();
     await testDb.$executeRaw`UPDATE reissue_runs SET phase = 'judged'`;
