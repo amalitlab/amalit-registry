@@ -188,7 +188,7 @@ const bodies = {
 
 type NoteKind = 'held' | 'gone' | 'orphaned' | 'linked';
 type Verdict = 'clean' | 'review' | 'settled' | 'refused' | 'keep';
-interface ReissueNote { name: string; server: string; kind: NoteKind; receiptKind?: 'user' | 'org'; id?: string; verdict?: Verdict }
+interface ReissueNote { name: string; server: string; kind: NoteKind; receiptKind?: 'user' | 'org'; id?: string; exposed?: boolean; verdict?: Verdict }
 /**
  * A reissue in progress (R14a, R14b): the old key's kid, the phase, the notes taken, and the servers that sent `done` and `linkedDone`. Like
  * all of the fake, it holds ids in memory.
@@ -201,7 +201,7 @@ interface ReissueRun {
   linkedDone: Set<string>;
 }
 /** What a test may look at of a note (the real registry keeps a digest of the id; the fake keeps the id, as it keeps names beside ids anyway). */
-export interface ReissueNoteView { name: string; server: string; kind: NoteKind; id?: string; verdict?: Verdict }
+export interface ReissueNoteView { name: string; server: string; kind: NoteKind; id?: string; exposed?: boolean; verdict?: Verdict }
 type HeldAnswer = { status: 'noted' } | { status: 'refused'; code?: string } | { status: 'issued'; receipt: string } | { status: 'review' };
 type LinkedAnswer = { status: 'matches' | 'pending' | 'review' | 'keep' | 'refuse' } | { status: 'invalid'; code: 'RECEIPT_INVALID' };
 /** An operator refusal of the fake's reissue methods: its message is the registry's reason word. */
@@ -851,7 +851,10 @@ export class FakeRegistry {
     this.sweep();
     const run = this.reissue;
     if (!run) throw new Refusal('REISSUE_CLOSED');
-    const view = this.registryKeys().filter((k) => k.kid === run.oldKid).map((k) => ({ ...k, state: 'verify_only' as const }));
+    // One verifier over the exposed key (shown as verify_only) and every verify_only or current key: a real receipt under an older key is noted too.
+    const view = this.registryKeys()
+      .filter((k) => k.kid === run.oldKid || k.state === 'verify_only' || k.state === 'current')
+      .map((k) => ({ ...k, state: k.kid === run.oldKid ? ('verify_only' as const) : k.state }));
     const check = async (receipt: string): Promise<Awaited<ReturnType<typeof verifyReceipt>> | string> => {
       let claims: Awaited<ReturnType<typeof verifyReceipt>>;
       try {
@@ -878,8 +881,11 @@ export class FakeRegistry {
           out.held.push({ status: 'refused', code: claims });
           continue;
         }
-        const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.receiptKind === claims.kind);
-        if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', receiptKind: claims.kind, ...(claims.sub === undefined ? {} : { id: claims.sub }) });
+        const exposed = decodeProtectedHeader(receipt).kid === run.oldKid;
+        const same = run.notes.some(
+          (n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.receiptKind === claims.kind && n.exposed === exposed,
+        );
+        if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', receiptKind: claims.kind, exposed, ...(claims.sub === undefined ? {} : { id: claims.sub }) });
         out.held.push({ status: 'noted' });
       }
     }

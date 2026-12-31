@@ -27,14 +27,15 @@ import type { DigestSigner } from '../lib/signer.js';
 import { asyncRoute } from './respond.js';
 import type { RequireServer } from './signed.js';
 
-// A compact receipt is under 4096 characters; a name is at most 64. Lists past 100 are `BAD_REQUEST`, not truncated.
+// A compact receipt is under 4096 characters; a name is at most 64. Lists past 100 are `BAD_REQUEST`, not truncated: `presentForReissue` refuses them
+// (and counts the refusal per server), so the route does not cut them first.
 const receipt = z.string().min(1).max(4096);
 const nameText = z.string().min(1).max(256);
 const reissueBody = z
   .object({
-    held: z.array(receipt).max(MAX_LIST).optional(),
-    gone: z.array(nameText).max(MAX_LIST).optional(),
-    orphaned: z.array(nameText).max(MAX_LIST).optional(),
+    held: z.array(receipt).optional(),
+    gone: z.array(nameText).optional(),
+    orphaned: z.array(nameText).optional(),
     done: z.boolean().optional(),
     linked: z.array(receipt).max(MAX_LIST).optional(),
     linkedDone: z.boolean().optional(),

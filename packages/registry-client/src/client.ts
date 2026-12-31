@@ -175,8 +175,9 @@ export class RegistryClient {
    * then `done`; each `held` receipt is answered `noted` or `refused` with a code, and nothing is issued. Once judged (R14b): `held` again,
    * each clean one answered with a new receipt under the new key (`issued`); `linked`, the old-key receipts it stores for accounts it
    * received by link (up to 100), each answered as {@link ReissueLinkedResult}; and `linkedDone` once none of its answers is `pending`.
-   * Outside a reissue the registry answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`. Lists over
-   * 100 are refused here, before any call.
+   * Outside a reissue the registry answers `REISSUE_CLOSED`; past the cap of `gone` and `orphaned` notes, `REISSUE_NOTE_LIMIT`: a server
+   * that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the
+   * registry's cap. Lists over 100 are refused here, before any call.
    */
   reissue(input: ReissueInput): Promise<ReissueAnswer> {
     for (const list of [input.held, input.gone, input.orphaned, input.linked]) {

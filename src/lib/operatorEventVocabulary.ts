@@ -53,9 +53,9 @@ export const EVENT_VOCABULARY: Readonly<Record<string, ActionSpec>> = {
   'feed-raise': { targetKind: 'feed', detail: { from: { kind: 'count' }, to: { kind: 'count' } } },
   'registry-key-add': { targetKind: 'registry_key', detail: { state: { kind: 'enum', values: ['current', 'verify_only'] } } },
   // R14a (amalit-registry#21): `reissue-open` targets the new key; `oldKey` is what the KMS said of the old one (never anything else of it).
-  // `reissue-refused` counts, per server, a presenting call refused for its size or for the cap (Riana's P2-5): no name, no list.
+  // `reissue-refused` counts, per server, a presenting call refused for a list over 100, an invalid name, a list after `done`, or the cap (Riana's P2-5): no name, no list. One row per server and code for the run, its `count` raised by each further refusal (the events table cannot be grown by repeating a call).
   'reissue-open': { targetKind: 'registry_key', detail: { oldKey: { kind: 'enum', values: ['disabled', 'pending-deletion'] } } },
-  'reissue-refused': { targetKind: 'server', detail: { code: { kind: 'enum', values: ['BAD_REQUEST', 'REISSUE_NOTE_LIMIT'] } } },
+  'reissue-refused': { targetKind: 'server', detail: { code: { kind: 'enum', values: ['BAD_REQUEST', 'REISSUE_NOTE_LIMIT'] }, count: { kind: 'count' } } },
   // R14b (amalit-registry#22): the target kind is `reissue` and no row holds a name. `reissue-judge` targets the word `run` with the two counts
   // of names; `reissue-issue` targets the server whose notes were settled, with the decision, how many notes it changed and whether it was
   // one name or all of the server's open `linked` notes; `reissue-close` targets `run` with the count of names left without a new receipt and

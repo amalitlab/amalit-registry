@@ -479,11 +479,21 @@ describe('FakeRegistry: reissue (presenting)', () => {
     const answer = await a.reissue({ held: [one.receipt, 'junk', two.receipt], done: true });
     expect(answer).toEqual({ held: [{ status: 'noted' }, { status: 'refused', code: 'RECEIPT_INVALID' }, { status: 'noted' }], done: true });
     expect(JSON.stringify(answer)).not.toContain(one.receipt);
-    expect(fake.reissueNotes().map((n) => [n.kind, n.server, n.id])).toEqual([['held', 'a', one.id], ['held', 'a', two.id]]);
+    expect(fake.reissueNotes().map((n) => [n.kind, n.server, n.id, n.exposed])).toEqual([['held', 'a', one.id, true], ['held', 'a', two.id, true]]);
     // b is not the holder; a name that is not active is stale; after done a list is BAD_REQUEST
     expect((await b.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'refused', code: 'NOT_HOLDER' }]);
     expect(await codeOf(a.reissue({ gone: [] , held: [one.receipt] }))).toBe('BAD_REQUEST');
     expect(fake.reissueNotes()).toHaveLength(2);
+  });
+
+  it('notes a receipt under the new key too, as not exposed', async () => {
+    const { fake, a } = await scene();
+    fake.openReissue();
+    const { reservation } = await a.reserve(nm('fresh'));
+    await a.confirm({ reservation, kind: 'user' });
+    const { receipt } = await a.commit(reservation);
+    expect((await a.reissue({ held: [receipt] })).held).toEqual([{ status: 'noted' }]);
+    expect(fake.reissueNotes().map((n) => n.exposed)).toEqual([false]);
   });
 
   it('notes gone and orphaned names for active names only, and a rename with an old-key receipt is REISSUE_OPEN', async () => {

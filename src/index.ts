@@ -18,7 +18,8 @@ import { startRestoreHold } from './lib/restoreHost.js';
 import { startJobs } from './jobs/runner.js';
 import { sweepJob } from './jobs/sweep.js';
 import { assertDatabaseKeepsNoHistory, DatabaseKeepsHistoryError } from './lib/assertDatabaseKeepsNoHistory.js';
-import { assertSignerIsCurrent, SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
+import { SignerNotCurrentError } from './lib/assertSignerIsCurrent.js';
+import { bootSigner } from './lib/bootSigner.js';
 import { ClaimCounter } from './lib/claimCounter.js';
 import { getDb } from './lib/db.js';
 import { startIdentities } from './lib/identityPool.js';
@@ -27,7 +28,6 @@ import { log } from './lib/log.js';
 import { ChangeTokens } from './lib/changeTokens.js';
 import { postChanges } from './lib/postChanges.js';
 import { createDigestVault } from './lib/digestKey.js';
-import { guardSignerState } from './lib/guardSignerState.js';
 import { createSigner, type DigestSigner } from './lib/signer.js';
 
 // Node prints an uncaught error with its message: report it by name and code instead, and stop.
@@ -91,13 +91,13 @@ async function boot(): Promise<void> {
     return refuse('signer.unavailable');
   }
   try {
-    await assertSignerIsCurrent(db, signer);
+    // The boot check, then the guard that checks the signer's own key's state before every signature (R14a): a host that has not restarted after
+    // `reissue-open` signs nothing. Both are `bootSigner`'s, so a test pins them (src/lib/bootSigner.test.ts).
+    signer = await bootSigner(db, signer);
   } catch (err) {
     if (err instanceof SignerNotCurrentError) return refuse('signer.not_current');
     throw err;
   }
-  // From here the signer checks its own key's state before every signature (R14a): a host that has not restarted after `reissue-open` signs nothing.
-  signer = guardSignerState(db, signer);
   if (stopping) return;
   // The registry's 1,024 padding ids once (waiting for the other hosts' boots), then this host's pool and its first batch: both before the port opens.
   const identityPool = await startIdentities(db);

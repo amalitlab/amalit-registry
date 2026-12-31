@@ -7,9 +7,11 @@ import { createHmac } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { captureOutput, expectNoMarkers } from '../test/canary.js';
 import { resetDb, testDb } from '../test/db.js';
-import { codeOf, forgeReceipt, makeReceipt, notes, openRun, present, seedRegistry } from '../test/reissueFixtures.js';
+import { TEST_VAULT } from '../test/app.js';
+import { codeOf, forgeReceipt, ISSUER, makeReceipt, notes, openRun, present, seedRegistry } from '../test/reissueFixtures.js';
 import { newP256Jwk } from '../test/keys.js';
 import { seedServer } from '../test/serverFixtures.js';
+import { presentForReissue } from './presentForReissue.js';
 import { createSoftwareSigner } from './signer.js';
 
 afterAll(() => testDb.$disconnect());
@@ -23,6 +25,12 @@ describe('outside a run', () => {
     expect(await codeOf(present('a', { done: true }))).toBe('REISSUE_CLOSED');
     expect(await codeOf(present('a', { gone: ['x'] }))).toBe('REISSUE_CLOSED');
     expect(await notes()).toEqual([]);
+  });
+
+  it('and so does a list of 101, which is not BAD_REQUEST there', async () => {
+    const many = Array.from({ length: 101 }, (_v, i) => `n${i}`);
+    expect(await codeOf(present('a', { gone: many }))).toBe('REISSUE_CLOSED');
+    expect(await testDb.operatorEvent.count({ where: { action: 'reissue-refused' } })).toBe(0);
   });
 
   it('a run past `presenting` takes no `done` and no `gone` any more (the judged phase, R14b: BAD_REQUEST)', async () => {
@@ -85,17 +93,59 @@ describe('held receipts', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('a receipt under the new key, a forged signature, or another registry\'s receipt is refused with RECEIPT_INVALID', async () => {
+  it('a forged signature, a key that is not the registry\'s, or another registry\'s receipt is refused with RECEIPT_INVALID', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
-    const run = await openRun();
-    const underNew = await forgeReceipt({ name: 'alice', server: 'a', signer: run.k2 });
+    await openRun();
     const otherKey = await forgeReceipt({ name: 'alice', server: 'a', signer: await createSoftwareSigner(newP256Jwk()) });
     const otherRegistry = await forgeReceipt({ name: 'alice', server: 'a', issuer: 'https://other-registry.example' });
     const [h, p, sig] = receipt.split('.') as [string, string, string];
     const flipped = `${h}.${p}.${sig.slice(0, -2)}${sig.endsWith('AA') ? 'BB' : 'AA'}`;
-    const answer = await present('a', { held: [underNew, otherKey, otherRegistry, flipped, 'not-a-receipt'] });
-    expect(answer.held).toEqual(Array.from({ length: 5 }, () => ({ status: 'refused', code: 'RECEIPT_INVALID' })));
+    const answer = await present('a', { held: [otherKey, otherRegistry, flipped, 'not-a-receipt'] });
+    expect(answer.held).toEqual(Array.from({ length: 4 }, () => ({ status: 'refused', code: 'RECEIPT_INVALID' })));
     expect(await notes()).toEqual([]);
+  });
+
+  it('a receipt under a revoked key, or under another run\'s reissue_only key, is RECEIPT_INVALID', async () => {
+    await makeReceipt('alice', 'a');
+    const run = await openRun();
+    const revoked = await createSoftwareSigner(newP256Jwk());
+    const stale = await createSoftwareSigner(newP256Jwk());
+    for (const [signer, state] of [[revoked, 'revoked'], [stale, 'reissue_only']] as const) {
+      await testDb.registryKey.create({ data: { kid: signer.kid, publicJwk: signer.publicJwk as object, state } });
+    }
+    const answer = await present('a', { held: [await forgeReceipt({ name: 'alice', server: 'a', signer: revoked }), await forgeReceipt({ name: 'alice', server: 'a', signer: stale })] });
+    expect(answer.held).toEqual([{ status: 'refused', code: 'RECEIPT_INVALID' }, { status: 'refused', code: 'RECEIPT_INVALID' }]);
+    expect(run.newKid).toBeTruthy();
+    expect(await notes()).toEqual([]);
+  });
+
+  it('a real receipt under an older verify_only key, or under the new key, is noted too, and each note says whether its key was the exposed one', async () => {
+    // alice's real receipt is under K0, an older key that is verify_only; bob's was made under K1 (about to be exposed); carol's after the open, under K2.
+    const k0 = await createSoftwareSigner(newP256Jwk());
+    await testDb.registryKey.create({ data: { kid: k0.kid, publicJwk: k0.publicJwk as object, state: 'verify_only' } });
+    const alice = await makeReceipt('alice', 'a', 'user', undefined);
+    const bob = await makeReceipt('bob', 'a');
+    const run = await openRun();
+    const older = await forgeReceipt({ name: 'alice', server: 'a', sub: alice.id!, signer: k0 });
+    const carol = await makeReceipt('carol', 'a', 'user', run.k2);
+    const answer = await present('a', { held: [older, bob.receipt, carol.receipt] });
+    expect(answer.held).toEqual([{ status: 'noted' }, { status: 'noted' }, { status: 'noted' }]);
+    expect((await notes()).map((n) => [n.name, n.exposed])).toEqual([['alice', false], ['bob', true], ['carol', false]]);
+  });
+
+  it('a forged receipt for the same name under the exposed key is a second note beside the real older one, never uncontested', async () => {
+    const k0 = await createSoftwareSigner(newP256Jwk());
+    await testDb.registryKey.create({ data: { kid: k0.kid, publicJwk: k0.publicJwk as object, state: 'verify_only' } });
+    const real = await forgeReceipt({ name: 'ada', server: 'a', sub: 'e'.repeat(32), signer: k0 });
+    await makeReceipt('ada', 'a');
+    await openRun();
+    const forged = await forgeReceipt({ name: 'ada', server: 'b', sub: 'f'.repeat(32) });
+    await present('a', { held: [real] });
+    await present('b', { held: [forged] });
+    expect((await notes()).map((n) => [n.name, n.serverId, n.exposed])).toEqual([['ada', 'a', false], ['ada', 'b', true]]);
+    // the same real receipt twice is still one note
+    await present('a', { held: [real, real] });
+    expect(await notes()).toHaveLength(2);
   });
 
   it('answers each receipt in order, one bad item beside good ones', async () => {
@@ -133,6 +183,14 @@ describe('held receipts', () => {
     const ids = (await testDb.reissueNote.findMany()).map((n) => n.id);
     expect(ids).toHaveLength(12);
     expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
+  });
+});
+
+describe('an empty held list', () => {
+  it('is answered with an empty list, as the fake does', async () => {
+    await openRun();
+    expect(await present('a', { held: [] })).toEqual({ held: [], done: false });
+    expect(await present('a', {})).toEqual({ done: false });
   });
 });
 
@@ -183,6 +241,52 @@ describe('gone and orphaned', () => {
     await openRun();
     expect((await present('a', { held: receipts }, { max: 2 })).held).toEqual(Array.from({ length: 5 }, () => ({ status: 'noted' })));
     expect(await notes()).toHaveLength(5);
+  });
+});
+
+describe('caps', () => {
+  it('a server holding more held notes than the cap presents all of them, and then one gone name is still accepted (the cap counts gone and orphaned only)', async () => {
+    const receipts: string[] = [];
+    for (let i = 0; i < 4; i++) receipts.push((await makeReceipt(`own-${i}`, 'a')).receipt);
+    await makeReceipt('other', 'b');
+    await openRun();
+    await present('a', { held: receipts }, { max: 2 });
+    expect(await present('a', { gone: ['other'] }, { max: 2 })).toEqual({ done: false });
+    expect(await notes()).toHaveLength(5);
+    // and the cap still holds for gone/orphaned beside them
+    expect(await codeOf(present('a', { orphaned: ['own-0', 'own-1'] }, { max: 2 }))).toBe('REISSUE_NOTE_LIMIT');
+  });
+
+  it('one server presenting one name with 9 different forged ids is refused at the ninth, and other servers\' notes are untouched', async () => {
+    await makeReceipt('victim', 'a');
+    const { receipt } = await makeReceipt('theirs', 'b');
+    await openRun();
+    await present('b', { held: [receipt] });
+    const forged = await Promise.all(Array.from({ length: 9 }, (_v, i) => forgeReceipt({ name: 'victim', server: 'a', sub: String(i).repeat(32) })));
+    expect((await present('a', { held: forged.slice(0, 8) })).held).toHaveLength(8);
+    expect(await codeOf(present('a', { held: forged.slice(8) }))).toBe('REISSUE_NOTE_LIMIT');
+    expect((await notes()).filter((n) => n.serverId === 'a')).toHaveLength(8);
+    expect((await notes()).filter((n) => n.serverId === 'b')).toHaveLength(1);
+  });
+
+  it('repeated refusals leave one event row per server and code, with a count', async () => {
+    await openRun();
+    for (let i = 0; i < 3; i++) await codeOf(present('a', { gone: ['NOT A NAME'] }));
+    await codeOf(present('b', { gone: ['NOT A NAME'] }));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused' }, orderBy: { target: 'asc' } });
+    expect(events.map((e) => [e.target, e.detail])).toEqual([['a', { code: 'BAD_REQUEST', count: 3 }], ['b', { code: 'BAD_REQUEST', count: 1 }]]);
+  });
+});
+
+describe('the data key', () => {
+  it('the plain key is zeroed when the call is over', async () => {
+    const { receipt } = await makeReceipt('alice', 'a');
+    await openRun();
+    const seen: Uint8Array[] = [];
+    const vault = { generate: TEST_VAULT.generate, decrypt: async (e: Uint8Array, c: { run: string }) => { const k = await TEST_VAULT.decrypt(e, c); seen.push(k); return k; } };
+    await presentForReissue({ db: testDb, vault, issuer: ISSUER, maxNotesPerServer: 10 }, { caller: { serverId: 'a' }, held: [receipt] });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.every((b) => b === 0)).toBe(true);
   });
 });
 

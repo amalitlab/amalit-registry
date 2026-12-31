@@ -50,6 +50,7 @@ describe(`POST ${PATH}`, () => {
     expect(answer.status).toBe(200);
     expect(json(answer)).toEqual({ held: [{ status: 'noted' }], done: true });
     expect(answer.text).not.toContain(receipt.split('.')[2]);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
     expect(await testDb.reissueNote.count()).toBe(1);
   });
 
@@ -94,7 +95,7 @@ describe(`POST ${PATH}`, () => {
   it('every bad receipt of the shared verifier is RECEIPT_INVALID through the route (one verifier, no hand-written second one)', async () => {
     const server = await seedSigningServer('a');
     const { receipt } = await makeReceipt('alice', 'a');
-    const run = await openRun();
+    await openRun();
     const signer = await k1;
     const claims = (over: object = {}) => ({ v: 1, iss: ISSUER, name: 'alice', kind: 'user', sub: 'c'.repeat(32), holder: { server: 'a', kid: holderKid('a') }, ...over });
     const crafted = async (header: { typ: string; kid: string }, payload: object, s: DigestSigner = signer) => signCompactEs256(header, payload, s);
@@ -123,7 +124,6 @@ describe(`POST ${PATH}`, () => {
       `${critHeader}.${p}.${receipt.split('.')[2]}`,
       `${h}.${p}`,
       `${h}.${p}.`,
-      await forgeReceipt({ name: 'alice', server: 'a', signer: run.k2 }),
       await forgeReceipt({ name: 'alice', server: 'a', issuer: 'https://another-registry.example' }),
       await forgeReceipt({ name: 'alice', server: 'a', signer: await createSoftwareSigner(newP256Jwk()) }),
     ];
