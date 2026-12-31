@@ -254,7 +254,8 @@ describe('the run row lock', () => {
     expect(settled).toBe('waiting');
     release();
     await judge;
-    expect(await waiting).toBe('REISSUE_CLOSED');
+    // It sees the judged phase, which takes no `gone` (R14b): refused, and no note written.
+    expect(await waiting).toBe('BAD_REQUEST');
     expect(await notes()).toEqual([]);
   });
 });

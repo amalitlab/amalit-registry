@@ -15,6 +15,7 @@ import {
   k1,
   lastRunSigner,
   makeReceipt,
+  notes,
   openRun,
   present,
   reviewList,
@@ -190,10 +191,10 @@ describe('review and settling', () => {
     await judge();
     expect(await codeOf(settle({ name: 'alice', serverId: 'a', decision: 'issue' }))).toBe('reissue-ambiguous');
     expect(await codeOf(settle({ name: 'bob', serverId: 'b', decision: 'issue' }))).toBe('reissue-no-held-note');
-    expect(Object.values(await verdicts())).toEqual(['review', 'review', 'review']);
+    expect((await notes()).map((n) => n.verdict)).toEqual(['review', 'review', 'review']);
     // `refuse` is always possible.
     await settle({ name: 'alice', serverId: 'a', decision: 'refuse' });
-    expect(await verdicts()).toMatchObject({ 'alice/a/held': 'refused' });
+    expect((await notes()).filter((n) => n.name === 'alice').map((n) => n.verdict)).toEqual(['refused', 'refused']);
   });
 
   it('settling is refused before the judging, and for a decision that does not fit the note', async () => {

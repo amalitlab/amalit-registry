@@ -12,7 +12,7 @@
  * count, the day's key count) go by the fake's clock, which `advance` moves. A request's signature is judged by the wall clock, as
  * the client signs with the wall clock; moving the fake's clock never makes a signed call expire.
  *
- * Not imitated: the per-minute rate limits (use `failNext` for a 429), the judging and closing of a reissue (R14b) and the `rehome` routes, and the push's delivery
+ * Not imitated: the per-minute rate limits (use `failNext` for a 429), the `rehome` routes, and the push's delivery
  * (`pendingPush` gives the tokens; the server's test posts them to its own route).
  */
 import { createHash, createPublicKey, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto';
@@ -181,17 +181,31 @@ const bodies = {
     gone: z.array(z.string().min(1).max(256)).max(100).optional(),
     orphaned: z.array(z.string().min(1).max(256)).max(100).optional(),
     done: z.boolean().optional(),
+    linked: z.array(z.string().min(1).max(4096)).max(100).optional(),
+    linkedDone: z.boolean().optional(),
   }).strict(),
 };
 
-/** A reissue in progress (R14a): the old key's kid, the notes taken, and the servers that sent `done`. Like all of the fake, it holds ids in memory. */
+type NoteKind = 'held' | 'gone' | 'orphaned' | 'linked';
+type Verdict = 'clean' | 'review' | 'settled' | 'refused' | 'keep';
+interface ReissueNote { name: string; server: string; kind: NoteKind; receiptKind?: 'user' | 'org'; id?: string; verdict?: Verdict }
+/**
+ * A reissue in progress (R14a, R14b): the old key's kid, the phase, the notes taken, and the servers that sent `done` and `linkedDone`. Like
+ * all of the fake, it holds ids in memory.
+ */
 interface ReissueRun {
   oldKid: string;
-  notes: Array<{ name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string }>;
+  phase: 'presenting' | 'judged';
+  notes: ReissueNote[];
   done: Set<string>;
+  linkedDone: Set<string>;
 }
 /** What a test may look at of a note (the real registry keeps a digest of the id; the fake keeps the id, as it keeps names beside ids anyway). */
-export interface ReissueNoteView { name: string; server: string; kind: 'held' | 'gone' | 'orphaned'; id?: string }
+export interface ReissueNoteView { name: string; server: string; kind: NoteKind; id?: string; verdict?: Verdict }
+type HeldAnswer = { status: 'noted' } | { status: 'refused'; code?: string } | { status: 'issued'; receipt: string } | { status: 'review' };
+type LinkedAnswer = { status: 'matches' | 'pending' | 'review' | 'keep' | 'refuse' } | { status: 'invalid'; code: 'RECEIPT_INVALID' };
+/** An operator refusal of the fake's reissue methods: its message is the registry's reason word. */
+const operatorRefusal = (reason: string): Error => new Error(`FakeRegistry: ${reason}`);
 
 type Route = { signed: boolean; run: (ctx: Context, fake: FakeRegistry) => Answer | Promise<Answer> };
 
@@ -330,12 +344,89 @@ export class FakeRegistry {
       this.names.delete(name);
       this.byToken.delete(row.token);
     }
-    this.reissue = { oldKid: old.kid, notes: [], done: new Set() };
+    this.reissue = { oldKid: old.kid, phase: 'presenting', notes: [], done: new Set(), linkedDone: new Set() };
   }
 
   /** The notes of the open reissue, in no order a caller may rely on. */
   reissueNotes(): ReissueNoteView[] {
-    return (this.reissue?.notes ?? []).map((n) => ({ ...n }));
+    return (this.reissue?.notes ?? []).map((n) => ({
+      name: n.name,
+      server: n.server,
+      kind: n.kind,
+      ...(n.id === undefined ? {} : { id: n.id }),
+      ...(n.verdict === undefined ? {} : { verdict: n.verdict }),
+    }));
+  }
+
+  /**
+   * `reissue-issue --judge` (R14b): refused (an `Error` naming the registry's reason) unless presenting, no server is suspended and every
+   * joined server is done. A name goes to review for two ids, two servers, one id under two names, a `gone` or `orphaned` note, or a
+   * `deleted` id; every note of it is `review`, every other note `clean`. Returns the counts of names.
+   */
+  judgeReissue(): { clean: number; review: number } {
+    const run = this.reissue;
+    if (!run) throw operatorRefusal('reissue-not-open');
+    if (run.phase !== 'presenting') throw operatorRefusal('reissue-not-presenting');
+    const servers = [...this.servers.values()];
+    if (servers.some((s) => s.state === 'suspended')) throw operatorRefusal('reissue-server-suspended');
+    if (servers.some((s) => s.state === 'joined' && !run.done.has(s.id))) throw operatorRefusal('reissue-servers-not-done');
+    const review = new Set<string>();
+    const names = new Set(run.notes.map((n) => n.name));
+    for (const name of names) {
+      const mine = run.notes.filter((n) => n.name === name);
+      const held = mine.filter((n) => n.kind === 'held');
+      const ids = new Set(held.map((n) => `${n.receiptKind}:${n.id ?? ''}`));
+      const otherName = held.some((h) => h.id !== undefined && run.notes.some((o) => o.kind === 'held' && o.id === h.id && o.name !== name));
+      const deleted = held.some((h) => h.id !== undefined && this.identities.get(h.id) === 'deleted');
+      if (ids.size > 1 || new Set(mine.map((n) => n.server)).size > 1 || otherName || mine.some((n) => n.kind !== 'held') || deleted) review.add(name);
+    }
+    for (const n of run.notes) n.verdict = review.has(n.name) ? 'review' : 'clean';
+    run.phase = 'judged';
+    return { clean: names.size - review.size, review: review.size };
+  }
+
+  /** `reissue-issue --name --server --decision`, or `--server --all-linked --decision` (R14b), as `settleReissueNote` does it. */
+  settleReissue(input: { name: string; server: string; decision: 'issue' | 'refuse' | 'keep' } | { server: string; allLinked: true; decision: 'keep' | 'refuse' }): void {
+    const run = this.reissue;
+    if (!run) throw operatorRefusal('reissue-not-open');
+    if (run.phase !== 'judged') throw operatorRefusal('reissue-not-judged');
+    if ('allLinked' in input) {
+      for (const n of run.notes) if (n.server === input.server && n.kind === 'linked' && n.verdict === 'review') n.verdict = input.decision === 'keep' ? 'keep' : 'refused';
+      return;
+    }
+    const of = run.notes.filter((n) => n.name === input.name && n.server === input.server);
+    if (input.decision === 'keep') {
+      const linked = of.filter((n) => n.kind === 'linked');
+      if (linked.length === 0) throw operatorRefusal('reissue-no-linked-note');
+      for (const n of linked) n.verdict = 'keep';
+    } else if (input.decision === 'refuse') {
+      if (of.length === 0) throw operatorRefusal('reissue-no-note');
+      for (const n of of) n.verdict = 'refused';
+    } else {
+      const held = of.filter((n) => n.kind === 'held');
+      if (held.length === 0) throw operatorRefusal('reissue-no-held-note');
+      if (new Set(held.map((n) => `${n.receiptKind}:${n.id ?? ''}`)).size > 1) throw operatorRefusal('reissue-ambiguous');
+      for (const n of run.notes) {
+        if (n.name !== input.name || n.kind === 'linked') continue;
+        n.verdict = n.server === input.server && n.kind === 'held' ? 'settled' : 'refused';
+      }
+    }
+  }
+
+  /** `reissue-close` (R14b): the old key becomes `revoked` and the run with its notes is gone. Returns the count of names left without a receipt. */
+  closeReissue(opts: { acceptIncomplete?: boolean } = {}): { withoutReceipt: number; incomplete: string[] } {
+    const run = this.reissue;
+    if (!run) throw operatorRefusal('reissue-not-open');
+    if (run.phase !== 'judged') throw operatorRefusal('reissue-not-judged');
+    if (run.notes.some((n) => n.kind === 'linked' && n.verdict === 'review')) throw operatorRefusal('reissue-linked-open');
+    const incomplete = [...this.servers.values()].filter((s) => s.state === 'joined' && !run.linkedDone.has(s.id)).map((s) => s.id).sort();
+    if (incomplete.length > 0 && opts.acceptIncomplete !== true) throw operatorRefusal('reissue-linked-incomplete');
+    const names = new Set(run.notes.filter((n) => n.kind !== 'linked').map((n) => n.name));
+    const issued = new Set(run.notes.filter((n) => n.verdict === 'clean' || n.verdict === 'settled').map((n) => n.name));
+    const old = this.registryKeyRows.find((k) => k.kid === run.oldKid);
+    if (old) old.state = 'revoked';
+    this.reissue = null;
+    return { withoutReceipt: [...names].filter((n) => !issued.has(n)).length, incomplete: opts.acceptIncomplete === true ? incomplete : [] };
   }
 
   setRegistryKeyState(kid: string, state: 'verify_only' | 'reissue_only' | 'revoked'): void {
@@ -755,34 +846,41 @@ export class FakeRegistry {
     return { name: claims.name, ...(claims.sub === undefined ? {} : { sub: claims.sub }) };
   }
 
-  /** `POST /v1/receipts/reissue` as the registry answers it in the presenting phase: it checks and notes, and issues nothing. */
-  private async presentForReissue(server: ServerRow, input: z.infer<typeof bodies.reissue>): Promise<{ held?: Array<{ status: 'noted' } | { status: 'refused'; code: string }>; done: boolean }> {
+  /** `POST /v1/receipts/reissue` as the registry answers it: in the presenting phase it checks and notes, and issues nothing; judged, R14b. */
+  private async presentForReissue(server: ServerRow, input: z.infer<typeof bodies.reissue>): Promise<{ held?: HeldAnswer[]; linked?: LinkedAnswer[]; done: boolean; linkedDone?: boolean }> {
     this.sweep();
     const run = this.reissue;
     if (!run) throw new Refusal('REISSUE_CLOSED');
+    const view = this.registryKeys().filter((k) => k.kid === run.oldKid).map((k) => ({ ...k, state: 'verify_only' as const }));
+    const check = async (receipt: string): Promise<Awaited<ReturnType<typeof verifyReceipt>> | string> => {
+      let claims: Awaited<ReturnType<typeof verifyReceipt>>;
+      try {
+        claims = await verifyReceipt(receipt, view, { issuer: this.url });
+      } catch {
+        return 'RECEIPT_INVALID';
+      }
+      if (this.names.get(claims.name)?.state !== 'active') return 'RECEIPT_STALE';
+      if (claims.holder.server !== server.id) return 'NOT_HOLDER';
+      return claims;
+    };
+    if (run.phase === 'judged') return this.presentJudged(run, server, input, view, check);
+    if (input.linked !== undefined || input.linkedDone !== undefined) throw new Refusal('BAD_REQUEST');
     const { held = [], gone = [], orphaned = [] } = input;
     const alreadyDone = run.done.has(server.id);
     if (alreadyDone && held.length + gone.length + orphaned.length > 0) throw new Refusal('BAD_REQUEST');
     for (const name of [...gone, ...orphaned]) if (verdictOf(name) === 'invalid') throw new Refusal('BAD_REQUEST');
-    const view = this.registryKeys().filter((k) => k.kid === run.oldKid).map((k) => ({ ...k, state: 'verify_only' as const }));
-    const out: { held?: Array<{ status: 'noted' } | { status: 'refused'; code: string }>; done: boolean } = { done: alreadyDone };
+    const out: { held?: HeldAnswer[]; done: boolean } = { done: alreadyDone };
     if (input.held !== undefined) {
       out.held = [];
       for (const receipt of held) {
-        let claims: Awaited<ReturnType<typeof verifyReceipt>>;
-        try {
-          claims = await verifyReceipt(receipt, view, { issuer: this.url });
-        } catch {
-          out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
+        const claims = await check(receipt);
+        if (typeof claims === 'string') {
+          out.held.push({ status: 'refused', code: claims });
           continue;
         }
-        if (this.names.get(claims.name)?.state !== 'active') out.held.push({ status: 'refused', code: 'RECEIPT_STALE' });
-        else if (claims.holder.server !== server.id) out.held.push({ status: 'refused', code: 'NOT_HOLDER' });
-        else {
-          const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub);
-          if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', ...(claims.sub === undefined ? {} : { id: claims.sub }) });
-          out.held.push({ status: 'noted' });
-        }
+        const same = run.notes.some((n) => n.kind === 'held' && n.name === claims.name && n.server === server.id && n.id === claims.sub && n.receiptKind === claims.kind);
+        if (!same) run.notes.push({ name: claims.name, server: server.id, kind: 'held', receiptKind: claims.kind, ...(claims.sub === undefined ? {} : { id: claims.sub }) });
+        out.held.push({ status: 'noted' });
       }
     }
     for (const [kind, names] of [['gone', gone], ['orphaned', orphaned]] as const) {
@@ -795,6 +893,66 @@ export class FakeRegistry {
       run.done.add(server.id);
       out.done = true;
     }
+    return out;
+  }
+
+  /** The judged phase (R14b), as `presentForReissue` answers it: issue for clean or settled held notes; `linked` per the delta. */
+  private async presentJudged(
+    run: ReissueRun,
+    server: ServerRow,
+    input: z.infer<typeof bodies.reissue>,
+    view: RegistryKeyView[],
+    check: (receipt: string) => Promise<Awaited<ReturnType<typeof verifyReceipt>> | string>,
+  ): Promise<{ held?: HeldAnswer[]; linked?: LinkedAnswer[]; done: boolean; linkedDone: boolean }> {
+    if (input.gone !== undefined || input.orphaned !== undefined || input.done !== undefined) throw new Refusal('BAD_REQUEST');
+    const out: { held?: HeldAnswer[]; linked?: LinkedAnswer[]; done: boolean; linkedDone: boolean } = { done: run.done.has(server.id), linkedDone: false };
+    const holderNote = (name: string, holder: string, kind: 'user' | 'org', id: string | undefined) =>
+      run.notes.find((n) => n.kind === 'held' && n.name === name && n.server === holder && n.receiptKind === kind && n.id === id);
+    if (input.held !== undefined) {
+      out.held = [];
+      for (const receipt of input.held) {
+        const claims = await check(receipt);
+        if (typeof claims === 'string') {
+          out.held.push({ status: 'refused', code: claims });
+          continue;
+        }
+        const note = holderNote(claims.name, server.id, claims.kind, claims.sub);
+        if (!note) out.held.push({ status: 'refused', code: 'RECEIPT_INVALID' });
+        else if (note.verdict === 'clean' || note.verdict === 'settled') {
+          out.held.push({ status: 'issued', receipt: this.signReceipt(claims.name, claims.kind, claims.sub, { server: claims.holder.server, kid: claims.holder.kid }) });
+        } else if (note.verdict === 'refused') out.held.push({ status: 'refused' });
+        else out.held.push({ status: 'review' });
+      }
+    }
+    if (input.linked !== undefined) {
+      out.linked = [];
+      for (const receipt of input.linked) {
+        let claims: Awaited<ReturnType<typeof verifyReceipt>>;
+        try {
+          claims = await verifyReceipt(receipt, view, { issuer: this.url });
+        } catch {
+          out.linked.push({ status: 'invalid', code: 'RECEIPT_INVALID' });
+          continue;
+        }
+        const holder = holderNote(claims.name, claims.holder.server, claims.kind, claims.sub);
+        if (holder?.verdict === 'clean' || holder?.verdict === 'settled') {
+          out.linked.push({ status: 'matches' });
+          continue;
+        }
+        if (holder && (holder.verdict === 'review' || holder.verdict === undefined)) {
+          out.linked.push({ status: 'pending' });
+          continue;
+        }
+        let note = run.notes.find((n) => n.kind === 'linked' && n.name === claims.name && n.server === server.id);
+        if (!note) {
+          note = { name: claims.name, server: server.id, kind: 'linked', receiptKind: claims.kind, ...(claims.sub === undefined ? {} : { id: claims.sub }), verdict: 'review' };
+          run.notes.push(note);
+        }
+        out.linked.push({ status: note.verdict === 'keep' ? 'keep' : note.verdict === 'refused' ? 'refuse' : 'review' });
+      }
+    }
+    if (input.linkedDone === true) run.linkedDone.add(server.id);
+    out.linkedDone = run.linkedDone.has(server.id);
     return out;
   }
 

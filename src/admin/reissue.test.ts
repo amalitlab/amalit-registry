@@ -18,7 +18,8 @@ beforeEach(async () => {
 
 const env = { DATABASE_URL: process.env.DATABASE_URL };
 const issue = (...args: string[]) => executeAdmin(reissueIssueMain(() => TEST_VAULT), ['--actor', 'ops-ann', ...args], env);
-const events = () => testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } });
+const events = async () =>
+  (await testDb.operatorEvent.findMany({ orderBy: { id: 'asc' } })).map((e) => ({ actor: e.actor, action: e.action, targetKind: e.targetKind, target: e.target, detail: e.detail }));
 const NAMES = /alice|bob|zed/;
 
 async function presented() {
@@ -72,7 +73,7 @@ describe('reissue-issue', () => {
     expect(answer.line).toBe('ok');
     const rows = await events();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ action: 'reissue-issue', targetKind: 'reissue', target: 'a', detail: { decision: 'issue', notes: 1, scope: 'one' } });
+    expect(rows[0]).toMatchObject({ action: 'reissue-issue', targetKind: 'reissue', target: 'a', detail: { decision: 'issue', notes: 2, scope: 'one' } });
     expect(JSON.stringify(rows)).not.toMatch(NAMES);
   });
 

@@ -75,7 +75,7 @@ describe('the rules', () => {
     await present('a', { held: [receipt, forged] });
     await allDone();
     expect(await judge()).toMatchObject({ clean: 0, review: 1 });
-    expect(Object.values(await verdicts())).toEqual(['review', 'review']);
+    expect((await notes()).map((n) => n.verdict)).toEqual(['review', 'review']);
     expect((await notes()).every((n) => n.reasons.includes('two-ids'))).toBe(true);
   });
 

@@ -141,7 +141,9 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 **The registry's key**
 - `pnpm admin:registry-key-add --kms-key-id <id>`: the first key is `current`, a later one is `verify_only`.
 - `pnpm admin:registry-key-rotate --kid <kid>`: routine rotation (the old key stays `verify_only`). Both key scripts refuse while a reissue runs (`reissue-running`).
-- `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. Judging, issuing and the close are R14b.
+- `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`: opens a reissue after an exposure of the signing key (R14a). Before it: revoke the exposed hosts' credentials and disable the old KMS key for `Sign` (the script refuses unless `DescribeKey` says the old key is `Disabled` or `PendingDeletion`; the host role needs `kms:DescribeKey` on it, and the check proves it of the key you NAME); make the new signing key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run, whose `Decrypt` goes to the rebuilt hosts only. It makes the new key `current`, the old one `reissue_only`, releases every pending name, and writes one event. Then restart every host with `KMS_KEY_ID` at the new key: a host that has not restarted signs nothing under the old key (receipts it made just before are dead and the claim is retried). Servers learn of the new key by one no-op push; a server behind on the feed gets 401 on pushes with old-key tokens until its next pull. The whole procedure is in [Reissue after a key exposure](#reissue-after-a-key-exposure) below.
+- `pnpm admin:reissue-issue --judge`, `--list`, `--name <name> --server <id> --decision issue|refuse|keep`, or `--server <id> --all-linked --decision keep|refuse`: judges what the servers presented, lists the names under review, and records the operator's decision (R14b). See below.
+- `pnpm admin:reissue-close --digest-kms-key-id <wrap> --confirm close [--accept-incomplete]`: ends a reissue (R14b). See below.
 
 **Names and identities**
 - `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only).
@@ -170,10 +172,51 @@ key's time; find them with `pnpm admin:stats` and the server's own report).
 - `signer.not_current`: the KMS key is not the `current` row of `registry_keys`. Add it (`registry-key-add`) or point `KMS_KEY_ID` at the right key.
 - `db.migrate_failed exit=<n> prisma=<code>` or `db.generate_failed ...`: the start script's migration step failed; the owner role's URL or the database is wrong.
 
-**Reissue and rehome** have their own runbook sections when they are built (R14a, R14b, R15). One fact belongs here already: the registry's
-`jwks.json` is served with `max-age=300`, so a third party that verifies from the JWKS may still accept an exposed key for up to 5 minutes after
-`reissue-open`. The exposed key also still shows as `current` in a directory copy fetched before `reissue-open`: expect forged changes to be
-applied until the servers refetch.
+### Reissue after a key exposure
+
+The registry's signing key was exposed: someone other than the registry's hosts could call the KMS `Sign` of it. The reissue gives every
+honestly held name a new receipt under a new key and ends the old key (plan R14, D-2026-12-25-007 as amended). It writes names beside
+servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and deletes all of it at the close. Five steps, in this order:
+
+1. **Cut the signing access, then open.** Revoke the exposed hosts' credentials and disable the old KMS key for `Sign`; make the new signing
+   key with a policy that grants only rebuilt hosts; make a symmetric wrapping key for this run whose `Decrypt` goes to the rebuilt hosts
+   only. Then `pnpm admin:reissue-open --kms-key-id <new> --old-kms-key-id <old> --digest-kms-key-id <wrap> --confirm reissue`, and restart
+   every host with `KMS_KEY_ID` at the new key (the open's own output lists the checks).
+2. **Servers present.** Each joined server sends what it holds (`held`), the names it deleted (`gone`) and those whose holder is `revoked`
+   (`orphaned`), then `done`. **A suspended server is lifted or revoked before the judging**: the judging refuses while one is
+   `suspended`. Wait for an unreachable server, or restore it, rather than revoke it mid-run when you can: every name only it held is then
+   presented by nobody (see the gap below).
+3. **Judge.** `pnpm admin:reissue-issue --judge`, once every joined server is done (it names those that are not). It prints the names
+   clean and under review, and per server its notes and the reasons; a server whose review count stands out flooded the notes.
+4. **Issue and review.** Servers send `held` again and get a new receipt for each clean name (they may ask again; every answer is valid).
+   They also send `linked`, the old-key receipts they store for accounts they received by link, and act on each answer (`matches`, `pending`,
+   `review`, then `keep` or `refuse`), then `linkedDone` once none is `pending`. Meanwhile `pnpm admin:reissue-issue --list` prints the cases
+   under review (name, server, kind, reasons; never an id), and `--name <name> --server <id> --decision issue|refuse|keep` settles one;
+   `--server <id> --all-linked --decision keep|refuse` settles every open `linked` case of one server at once. The list is printed to your
+   terminal only: do not paste it anywhere that keeps it. The decision is yours; the script only records it (one event row, no name).
+5. **Close.** **Every server must have fetched its new receipts and asked again for its `linked` answers BEFORE the close. A name whose
+   server has not fetched its new receipt keeps only a receipt under the revoked key, which fails everywhere; the only way back is
+   `rehome` (R15) or a new reissue.** Then `pnpm admin:reissue-close --digest-kms-key-id <wrap> --confirm close`. It refuses while a
+   `linked` case is open and while a joined server has not sent `linkedDone`; `--accept-incomplete` closes anyway, lists those servers and
+   records them in one event row. While the `linked` step ships dark (no server sends it until `docs/PROMISE.md` says so), every close needs
+   `--accept-incomplete`. The close revokes the old key, deletes every note, done list and the run (with the encrypted digest key), then
+   disables the wrapping key and schedules its deletion in 7 days, longer than the 3-day backup window, so no backup's copy of the run
+   can be opened after that. If the KMS refuses that step the script prints `failed: digest-key-not-disabled` and the two commands to run by
+   hand; run them. It prints how many names stayed without a new receipt.
+
+After the close:
+- **Every chain ends.** A link's hops name the receipt it was made from; an old receipt now fails everywhere, so people link again from
+  the holder.
+- **Compare `identity_changes` with a backup** from before the exposure: whoever held the key could sign changes, and the feed cannot tell a
+  forged suspension or lift from a real one. Restoring a forged or lost suspension is an operator step outside the reissue.
+- **The gap the plan names:** a forged receipt for a name whose holder is `revoked` collides with nothing if no honest server stores that
+  name. The same holds for any name no honest server presents, for example every name of a server you revoked mid-run: a receipt forged
+  before the cut does not expire, comes out `clean` and gets a new receipt. Waiting for or restoring a server narrows it.
+- The registry's `jwks.json` is served with `max-age=300`, so a third party that verifies from the JWKS may still accept the exposed key for
+  up to 5 minutes after `reissue-open`. The exposed key also still shows as `current` in a directory copy fetched before `reissue-open`:
+  expect forged changes to be applied until the servers refetch.
+
+Rehome (R15) has its own section when it is built.
 
 ## Backups (operator)
 
