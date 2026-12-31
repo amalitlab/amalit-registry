@@ -197,6 +197,10 @@ servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and
    under review (name, server, kind, reasons; never an id), and `--name <name> --server <id> --decision issue|refuse|keep` settles one;
    `--server <id> --all-linked --decision keep|refuse` settles every open `linked` case of one server at once. The list is printed to your
    terminal only: do not paste it anywhere that keeps it. The decision is yours; the script only records it (one event row, no name).
+   `--name` puts the name in your shell history and, while the command runs, in the host's process list: run these commands with shell
+   history off (for example a leading space with `HISTCONTROL=ignorespace`, or `set +o history`) on a host no one else is logged into.
+   Org receipts carry no person's id, so the judging tells them apart by name and server only: two different orgs presented under one
+   name by one server read as one id and come out `clean`. Which org holds the name is that server's to say.
    `issue` is refused, and the case stays open, when that server's notes for the name are all under another key than the exposed one
    (`reissue-no-exposed-note`: its receipt is still good), when another server already has the name (`reissue-name-held-elsewhere`), or
    when the same person's id was already settled `issue` for another name, or is held for another name under another key
@@ -212,7 +216,10 @@ servers for as long as it runs (the planned exception of `docs/PROMISE.md`), and
    old key, deletes every note, done list and the run (with the encrypted digest key), then disables the wrapping key and schedules its
    deletion in 7 days, longer than the 3-day backup window, so no backup's copy of the run can be opened after that. If the KMS refuses that
    step the script prints `failed: digest-key-not-disabled` and the two commands to run by hand; run them: **the reissue is not over until
-   the wrapping key is disabled.** Nobody enables the wrapping key again or cancels its deletion. It prints how many names stayed without
+   the wrapping key is disabled.** Nobody enables the wrapping key again or cancels its deletion. The revocation and the deletion commit before the KMS calls: if the
+   script dies between the two (a crash, a lost connection), the run is gone, a second `reissue-close` answers `reissue-not-open`, and
+   nothing prints the two commands. Then disable the wrapping key you passed as `--digest-kms-key-id` and schedule its deletion in 7 days
+   by hand (`aws kms disable-key --key-id <wrap>`, `aws kms schedule-key-deletion --key-id <wrap> --pending-window-in-days 7`). It prints how many names stayed without
    a good receipt (no server can use a receipt for them). It does not count names whose new receipt was ready but never fetched: the
    registry keeps no record of what it issued, so a count of 0 does not mean every server has its receipt.
 

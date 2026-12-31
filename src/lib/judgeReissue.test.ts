@@ -58,6 +58,35 @@ describe('when the judging may run', () => {
   });
 });
 
+describe("the judge's own lock", () => {
+  // Bruno's LOCAL P3-a on #141: the present-side pin holds the lock itself, so a judge that took the run row FOR SHARE stayed green.
+  // Here a present holds FOR SHARE and has written a note it has not committed; the judge must wait for it at its first read, and so
+  // judge that note. A judge that took FOR SHARE would run the rules before the note is visible, and leave it unjudged (null).
+  it('judge waits for a present that holds the run row and judges the note that present commits', async () => {
+    await openRun();
+    await allDone();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const hasLock = new Promise<void>((resolve) => (locked = resolve));
+    const presenting = testDb.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM reissue_runs FOR SHARE`;
+      await tx.$executeRaw`
+        INSERT INTO reissue_notes (name, server_id, kind, id_digest, receipt_kind, exposed) VALUES ('acme', 'a', 'held', NULL, 'org', true)`;
+      locked();
+      await held;
+    });
+    await hasLock;
+    const judging = judge();
+    const first = await Promise.race([judging.then(() => 'done'), new Promise((r) => setTimeout(() => r('waiting'), 300))]);
+    expect(first).toBe('waiting');
+    release();
+    await presenting;
+    expect(await judging).toMatchObject({ clean: 1, review: 0 });
+    expect(await verdicts()).toEqual({ 'acme/a/held': 'clean' });
+  });
+});
+
 describe('the rules', () => {
   it('a name held by one server with one id is clean', async () => {
     const { receipt } = await makeReceipt('alice', 'a');
