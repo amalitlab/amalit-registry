@@ -6,7 +6,7 @@ import { randomBytes, createPrivateKey, type JsonWebKey } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RegistryClient } from '../client.js';
 import { registryContract } from '../contract/suite.js';
-import { buildLink, receiptHash, verifyChange, verifyLink, verifyReceipt, type RegistryKeyView } from '../index.js';
+import { buildHop, buildLink, receiptHash, verifyChange, verifyLink, verifyReceipt, type RegistryKeyView } from '../index.js';
 import { generateServerKeyPair, signRequest } from '../request.js';
 import { FakeRegistry } from './fakeRegistry.js';
 
@@ -609,3 +609,29 @@ describe('FakeRegistry: reissue (judged, issue, close)', () => {
 function verifyName(receipt: string): string {
   return (JSON.parse(Buffer.from(receipt.split('.')[1]!, 'base64url').toString('utf8')) as { name: string }).name;
 }
+
+// R15 (amalit-registry#23): rehome, as the registry answers it. The fake does not check the hops' signatures or times.
+describe('FakeRegistry: rehome', () => {
+  it('outside a rehome the route answers REHOME_CLOSED; a note waits for the operator; two servers go to review; the approved one is issued', async () => {
+    const { fake, a, b } = await scene();
+    const c = (await fake.addServer({ id: 'c' })).client;
+    const held = await claim(a, nm('held'));
+    const pair = await generateServerKeyPair();
+    const hopTo = (to: string) => buildHop({ issuer: 'a', kid: pair.kid, privateKey: createPrivateKey({ key: pair.privateJwk, format: 'jwk' }), audience: to, sub: held.id!, receipt: held.receipt });
+    const at = new Date().toISOString();
+    expect(await codeOf(b.rehome({ receipt: held.receipt, hops: [await hopTo('b')], storedAt: at }))).toBe('REHOME_CLOSED');
+    fake.setServerState('a', 'revoked');
+    fake.openRehome('a');
+    expect(() => fake.openRehome('a')).toThrow();
+    expect(await b.rehome({ receipt: held.receipt, hops: [await hopTo('b')], storedAt: at })).toEqual({ status: 'noted' });
+    expect(await codeOf(b.rehome({ receipt: held.receipt, hops: [await hopTo('c')], storedAt: at }))).toBe('RECEIPT_INVALID');
+    expect(await c.rehome({ receipt: held.receipt, hops: [await hopTo('c')], storedAt: at })).toEqual({ status: 'review' });
+    expect(fake.rehomeNotes().map((n) => n.verdict)).toEqual(['review', 'review']);
+    fake.settleRehome(verifyName(held.receipt), 'b', 'approve');
+    const issued = await b.rehome({ receipt: held.receipt, hops: [await hopTo('b')], storedAt: at });
+    expect(issued.status).toBe('issued');
+    expect(await c.rehome({ receipt: held.receipt, hops: [await hopTo('c')], storedAt: at })).toEqual({ status: 'refused' });
+    fake.closeRehome();
+    expect(await codeOf(b.rehome({ receipt: held.receipt, hops: [await hopTo('b')], storedAt: at }))).toBe('REHOME_CLOSED');
+  });
+});

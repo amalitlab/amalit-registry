@@ -13,6 +13,9 @@
  *    `{ status: 'refused', code: 'REISSUE_CLOSED' }` (still good, nothing to replace). Each receipt of `held` and `linked` beyond the first counts
  *    as one more signed call of the caller (Ruth's L3, Riana's P3-5): past the limit the call is `RATE_LIMITED` before anything is read.
  *
+ *  - `POST /v1/receipts/rehome` `{ receipt, hops: string[1..8], storedAt }` (R15, amalit-registry#23) → 200 `{ status: 'noted' | 'review' | 'refused' }` or
+ *    `{ status: 'issued', receipt }`. `REHOME_CLOSED` outside a run; `RECEIPT_INVALID`; `RECEIPT_STALE`. See `src/lib/presentForRehome.ts`.
+ *
  * U4, U5: no name, id, digest or receipt in a log line or an error; the answer carries nothing of a receipt it noted.
  */
 import { Router } from 'express';
@@ -23,6 +26,7 @@ import type { AuthenticatedServer } from '../lib/authenticateServer.js';
 import type { DigestKeyVault } from '../lib/digestKey.js';
 import { RegistryError } from '../lib/errors.js';
 import { MAX_LIST, presentForReissue } from '../lib/presentForReissue.js';
+import { MAX_HOPS, presentForRehome } from '../lib/presentForRehome.js';
 import { refuseRateLimited, type RateLimits } from '../lib/rateLimits.js';
 import type { DigestSigner } from '../lib/signer.js';
 import { asyncRoute } from './respond.js';
@@ -42,6 +46,8 @@ const reissueBody = z
     linkedDone: z.boolean().optional(),
   })
   .strict();
+
+const rehomeBody = z.object({ receipt, hops: z.array(z.string().min(1).max(1024)).min(1).max(MAX_HOPS), storedAt: z.string().min(1).max(64) }).strict();
 
 export function receiptRoutes(deps: {
   config: Config;
@@ -73,6 +79,18 @@ export function receiptRoutes(deps: {
       },
     );
     // The answer says which receipts were noted, and holds the new receipts: nothing may keep a copy of it.
+    res.set('Cache-Control', 'no-store').json(answer);
+  }));
+
+  router.post('/v1/receipts/rehome', deps.requireServer(), asyncRoute(async (req, res) => {
+    const parsed = rehomeBody.safeParse(req.body);
+    if (!parsed.success) throw new RegistryError('BAD_REQUEST');
+    const server = res.locals.server as AuthenticatedServer;
+    const answer = await presentForRehome(
+      { db: deps.db, signer: await deps.signer, issuer: deps.config.publicUrl },
+      { caller: { serverId: server.serverId, kid: server.kid }, ...parsed.data },
+    );
+    // The answer may carry a receipt: nothing may keep a copy of it.
     res.set('Cache-Control', 'no-store').json(answer);
   }));
 

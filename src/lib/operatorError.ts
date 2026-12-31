@@ -88,6 +88,16 @@ export const OPERATOR_REASONS = [
   'reissue-linked-incomplete',
   'digest-key-mismatch',
   'digest-key-not-disabled',
+  // R15 (amalit-registry#23): rehome. `rehome-already-open`: a run exists. `server-not-revoked`: X must be revoked first (`server-revoke`).
+  // `rehome-not-open`: settling or closing with no run. `rehome-note-unknown`: no such note. `rehome-name-settled`: another server's note
+  // for the name is already approved.
+  'rehome-already-open',
+  'server-not-revoked',
+  'rehome-not-open',
+  'rehome-note-unknown',
+  'rehome-name-settled',
+  // `--all-single` was given a total that is no longer the number of notes: list again.
+  'rehome-notes-changed',
 ] as const;
 
 export type OperatorReason = (typeof OPERATOR_REASONS)[number];
