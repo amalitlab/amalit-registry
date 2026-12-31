@@ -182,7 +182,7 @@ export class RegistryClient {
    * that gets this code does NOT send `done`; it tells its operator and presents the rest later, once the operator has raised the
    * registry's cap. Lists over 100 are refused here, before any call.
    */
-  reissue(input: ReissueInput): Promise<ReissueAnswer> {
+  async reissue(input: ReissueInput): Promise<ReissueAnswer> {
     for (const list of [input.held, input.gone, input.orphaned, input.linked]) {
       if (list !== undefined && (!Array.isArray(list) || list.length > 100 || list.some((v) => typeof v !== 'string'))) throw new RegistryClientError('BAD_REQUEST');
     }
@@ -195,12 +195,13 @@ export class RegistryClient {
       ...(input.linked === undefined ? {} : { linked: input.linked }),
       ...(input.linkedDone === undefined ? {} : { linkedDone: input.linkedDone }),
     };
-    return this.json({ method: 'POST', path: '/v1/receipts/reissue', body }, reissueSchema).then((a) => ({
+    const a = await this.json({ method: 'POST', path: '/v1/receipts/reissue', body }, reissueSchema);
+    return {
       ...(a.held === undefined ? {} : { held: a.held }),
       ...(a.linked === undefined ? {} : { linked: a.linked }),
       done: a.done,
       ...(a.linkedDone === undefined ? {} : { linkedDone: a.linkedDone }),
-    }));
+    };
   }
 
   /** `POST /v1/names/release`: 204, also for a token that matches no reservation. */

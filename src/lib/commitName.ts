@@ -98,10 +98,13 @@ export async function commitName(deps: CommitDeps, input: { reservation: string 
   // not rename or link; the name is freed instead and the claim fails and is retried under the new key. A `verify_only` key (a routine rotation)
   // still checks past signatures, so its seal commits: the same rule as `guardSignerState`. (`reissue-open` frees every pending name too; this
   // covers a confirm that signed under the old key just before it and wrote its row just after.) An empty table: nothing to compare.
-  if (row.state === 'pending' && (await deps.db.registryKey.count()) > 0) {
+  if (row.state === 'pending') {
     const kid = receiptKid(receipt);
-    const key = kid === null ? null : await deps.db.registryKey.findUnique({ where: { kid }, select: { state: true } });
-    if (!key || (key.state !== 'current' && key.state !== 'verify_only')) {
+    // One query for both facts (Bruno's P3): how many keys the table holds, and the state of this receipt's key.
+    const [{ keys, state }] = await deps.db.$queryRaw<{ keys: bigint; state: string | null }[]>`
+      SELECT (SELECT count(*) FROM registry_keys) AS keys,
+             (SELECT state::text FROM registry_keys WHERE kid = ${kid}) AS state`;
+    if (keys > 0n && state !== 'current' && state !== 'verify_only') {
       await deps.db.$executeRaw`DELETE FROM handles WHERE reservation_hash = ${hash} AND state = 'pending'`;
       throw new RegistryError('RESERVATION_NOT_FOUND');
     }

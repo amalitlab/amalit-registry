@@ -98,7 +98,13 @@ export function createSoftwareDigestVault(wrappingKey: Uint8Array): DigestKeyVau
   };
 }
 
-/** The vault the configuration names: the KMS for `kms`; for `software`, a wrapping key derived from the process's own software key. */
+/**
+ * The vault the configuration names: the KMS for `kms`; for `software`, a wrapping key derived from the process's own software key.
+ *
+ * Development only, and a known limit (Chip's N2): the wrapping key follows the signer's key, so a dev host restarted on the NEW key during
+ * a reissue cannot open the run's data key (`INTERNAL`). Restart the dev host on the key it opened the run with, or reset the development database and open a new
+ * run. The KMS vault has no such limit: its key does not depend on the signer.
+ */
 export function createDigestVault(config: Pick<Config, 'signer'>): DigestKeyVault {
   const s = config.signer;
   if (s.kind === 'kms') return createKmsDigestVault();

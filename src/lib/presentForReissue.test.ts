@@ -306,6 +306,27 @@ describe('caps', () => {
     expect(events.map((e) => (e.detail as { count: number }).count)).toEqual([1, 1]);
   });
 
+  it('concurrent first refusals of one server and code leave one row, with the count of all of them', async () => {
+    await openRun();
+    await Promise.all(Array.from({ length: 6 }, () => codeOf(present('a', { gone: ['NOT A NAME'] }))));
+    const events = await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused', target: 'a' } });
+    expect(events.map((e) => e.detail)).toEqual([{ code: 'BAD_REQUEST', count: 6 }]);
+  });
+
+  it('the refusal row of one server and code is written under an advisory lock, so two first refusals cannot both insert', async () => {
+    await openRun();
+    let settled = false;
+    let refusal: Promise<string> | undefined;
+    await testDb.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'reissue-refused\na\nBAD_REQUEST'}, 0))`;
+      refusal = codeOf(present('a', { gone: ['NOT A NAME'] })).then((c) => ((settled = true), c));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+    });
+    expect(await refusal).toBe('BAD_REQUEST');
+    expect((await testDb.operatorEvent.findMany({ where: { action: 'reissue-refused' } })).map((e) => e.detail)).toEqual([{ code: 'BAD_REQUEST', count: 1 }]);
+  });
+
   it('repeated refusals leave one event row per server and code, with a count', async () => {
     await openRun();
     for (let i = 0; i < 3; i++) await codeOf(present('a', { gone: ['NOT A NAME'] }));
