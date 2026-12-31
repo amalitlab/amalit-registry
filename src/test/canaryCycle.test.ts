@@ -17,13 +17,16 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { identityBlock, identityUnblock } from '../admin/identityScripts.js';
 import { namesReserved } from '../admin/nameScripts.js';
 import { executeAdmin } from '../admin/runAdmin.js';
+import { reissueCloseMain } from '../admin/reissueClose.js';
+import { reissueIssueMain } from '../admin/reissueIssue.js';
+import { forgeReceipt, lastRunSigner, openRun } from './reissueFixtures.js';
 import { stats } from '../admin/statsScript.js';
 import { startPush } from '../jobs/push.js';
 import { log, logRequest } from '../lib/log.js';
 import { RegistryError } from '../lib/errors.js';
 import { newP256Jwk, publicOf } from './keys.js';
 import { createSoftwareSigner } from '../lib/signer.js';
-import { testApp, TEST_SIGNER_JWK } from './app.js';
+import { testApp, TEST_SIGNER_JWK, TEST_VAULT } from './app.js';
 import { captureOutput, expectNoMarkers, type Captured } from './canary.js';
 import { resetDb, testDb } from './db.js';
 import { call, type Answer } from './http.js';
@@ -319,6 +322,73 @@ describe('the canary over a whole life of a name and an identity', () => {
     expect(withMethod).toContain('DELETE /v1/servers');
     expect(withMethod.filter((r) => r.endsWith(' /v1/servers'))).toEqual(['DELETE /v1/servers', 'GET /v1/servers']);
   });
+});
+
+/**
+ * R14b (amalit-registry#22): a whole reissue (open, present, judge, issue, close) through the real route and the operator scripts, with marker
+ * names and ids: no marker in any log line, and no server id on the route's lines. The `--list` output is the operator's terminal, which
+ * `executeAdmin` returns and does not print; the canary checks that nothing of it reached a log.
+ */
+describe('the canary over a whole reissue', () => {
+  it('leaves no marker in any log line, and no server id on the route\'s lines', async () => {
+    const server = await seedSigningServer(SERVER_MARKER, 'joined');
+    const other = await seedSigningServer('canaryother', 'joined');
+    const registrySigner = await createSoftwareSigner(TEST_SIGNER_JWK);
+    await testDb.registryKey.create({ data: { kid: registrySigner.kid, publicJwk: publicOf(TEST_SIGNER_JWK) as object, state: 'current' } });
+    const markers: string[] = ['canary-reissue-one', 'canary-reissue-two', 'canary-reissue-org', 'canary-reissue-forged', TEST_SIGNER_JWK.d as string, SERVER_MARKER];
+    const prefixMarkers: string[] = [];
+    const json = (a: { text: string }) => JSON.parse(a.text) as Record<string, any>;
+    const send = async (app: Express, who: TestServer, path: string, body: unknown) => {
+      const text = JSON.stringify(body);
+      return sendSigned(app, path, text, await tokenFor(who, path, text));
+    };
+    const env = { DATABASE_URL: process.env.DATABASE_URL };
+    const closeKms = { keyArn: async (id: string) => `arn:k/${id}`, blobKeyArn: async () => 'arn:k/wrap', disable: async () => undefined, scheduleDeletion: async () => undefined };
+
+    const captured = await captureOutput(async () => {
+      const before = testApp();
+      const claim = async (name: string, kind: 'user' | 'org') => {
+        const reserved = json(await send(before, server, '/v1/names/reserve', { name }));
+        markers.push(reserved.reservation);
+        const confirmed = json(await send(before, server, '/v1/names/confirm', { reservation: reserved.reservation, kind }));
+        if (confirmed.id) {
+          markers.push(confirmed.id);
+          prefixMarkers.push(String(confirmed.id).slice(0, 4));
+        }
+        const receipt = json(await send(before, server, '/v1/names/commit', { reservation: reserved.reservation })).receipt as string;
+        markers.push(receipt);
+        return { receipt, id: confirmed.id as string | undefined };
+      };
+      const one = await claim('canary-reissue-one', 'user');
+      const two = await claim('canary-reissue-two', 'user');
+      const org = await claim('canary-reissue-org', 'org');
+      await openRun();
+      const forged = await forgeReceipt({ name: 'canary-reissue-forged', server: SERVER_MARKER, sub: one.id! });
+      markers.push(forged);
+
+      expect((await send(before, server, '/v1/receipts/reissue', { held: [one.receipt, two.receipt, org.receipt, forged], done: true })).status).toBe(200);
+      expect((await send(before, other, '/v1/receipts/reissue', { gone: ['canary-reissue-two'], done: true })).status).toBe(200);
+
+      const issueMain = reissueIssueMain(() => TEST_VAULT);
+      expect((await executeAdmin(issueMain, ['--actor', 'ops', '--judge'], env)).line).toBe('ok');
+      expect((await executeAdmin(issueMain, ['--actor', 'ops', '--list'], env)).line).toBe('ok');
+      expect((await executeAdmin(issueMain, ['--actor', 'ops', '--name', 'canary-reissue-two', '--server', SERVER_MARKER, '--decision', 'issue'], env)).line).toBe('ok');
+
+      const after = testApp({ signer: lastRunSigner() });
+      const issued = json(await send(after, server, '/v1/receipts/reissue', { held: [org.receipt, two.receipt, 'canary-bad-receipt-string'] }));
+      expect(issued.held.map((h: { status: string }) => h.status)).toEqual(['issued', 'issued', 'refused']);
+      for (const h of issued.held) if (h.receipt) markers.push(h.receipt);
+      const linked = json(await send(after, other, '/v1/receipts/reissue', { linked: [org.receipt, forged], linkedDone: true }));
+      expect(linked.linked.map((h: { status: string }) => h.status)).toEqual(['matches', 'review']);
+      expect((await executeAdmin(issueMain, ['--actor', 'ops', '--server', 'canaryother', '--all-linked', '--decision', 'refuse'], env)).line).toBe('ok');
+      expect((await send(after, server, '/v1/receipts/reissue', { linkedDone: true })).status).toBe(200);
+      expect((await executeAdmin(reissueCloseMain(closeKms), ['--actor', 'ops', '--digest-kms-key-id', 'wrap', '--confirm', 'close'], env)).line).toBe('ok');
+    });
+    const lines = requestLines(captured).filter((l) => l.route === '/v1/receipts/reissue');
+    expect(lines.length).toBe(5);
+    expectCleanCycle(captured, markers, prefixMarkers);
+    expect(await testDb.reissueNote.count()).toBe(0);
+  }, 60_000);
 });
 
 /**

@@ -37,11 +37,12 @@ function answer(retryAfter: '60' | '3600') {
   };
 }
 
-function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGenerator']): RequestHandler {
+function limiter(windowMs: number, limit: number, keyGenerator: Options['keyGenerator'], store?: MemoryStore): RequestHandler {
   return rateLimit({
     windowMs,
     limit,
     keyGenerator,
+    ...(store === undefined ? {} : { store }),
     standardHeaders: false,
     legacyHeaders: false,
     validate: false,
@@ -121,17 +122,29 @@ export interface RateLimits {
   suspend: RequestHandler;
   suspended: RequestHandler;
   changes: RequestHandler;
+  /**
+   * R14b (amalit-registry#22; Ruth's L3, Riana's P3-5): counts `extra` more calls of `serverId` against the `signed` limit, the same count
+   * its middleware keeps. The reissue route charges each receipt of a call beyond the first, so a list of 100 costs what 100 calls cost.
+   * True while the server is still within the limit.
+   */
+  chargeSigned(serverId: string, extra: number): Promise<boolean>;
 }
 
 export function createRateLimits(limits: Limits): RateLimits {
+  const signedStore = new MemoryStore();
   return {
     public: limiter(MINUTE, limits.publicPerMinute, clientAddress),
     badSignature: failedSignatureLimit(limits.badSignaturePerMinute),
-    signed: limiter(MINUTE, limits.signedPerMinute, callingServer),
+    signed: limiter(MINUTE, limits.signedPerMinute, callingServer, signedStore),
     reserve: limiter(MINUTE, limits.reservePerMinute, callingServer),
     check: limiter(MINUTE, limits.checkPerMinute, callingServer),
     suspend: limiter(HOUR, limits.suspendPerHour, callingServer),
     suspended: limiter(MINUTE, limits.suspendedPerMinute, callingServer),
     changes: limiter(MINUTE, limits.changesPerMinute, callingServer),
+    async chargeSigned(serverId, extra) {
+      let hits = (await signedStore.get(serverId))?.totalHits ?? 0;
+      for (let i = 0; i < extra; i++) hits = (await signedStore.increment(serverId)).totalHits;
+      return hits <= limits.signedPerMinute;
+    },
   };
 }

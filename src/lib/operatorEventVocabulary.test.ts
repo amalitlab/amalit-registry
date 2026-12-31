@@ -24,6 +24,10 @@ describe('the vocabulary of operator events', () => {
       'rehome-close',
       'rehome-issue',
       'rehome-open',
+      'reissue-accept-incomplete',
+      'reissue-close',
+      'reissue-issue',
+      'reissue-judge',
       'reissue-open',
       'reissue-refused',
       'server-add',
@@ -51,6 +55,24 @@ describe('the vocabulary of operator events', () => {
       for (const wrong of ['name', 'identity', 'suspension', 'run', kind === 'server' ? 'registry_key' : 'server'].filter((k) => k !== kind)) {
         expect(eventShapeError({ action, targetKind: wrong as never }), `${action} on ${wrong}`).toBe('target-kind');
       }
+    }
+  });
+
+  it('accepts the R14b actions (amalit-registry#22) with the details they write, on the target kind `reissue` only, and refuses a name in any of them', () => {
+    expect(eventShapeError({ action: 'reissue-judge', targetKind: 'reissue', detail: { clean: 3, review: 1 } })).toBeNull();
+    expect(eventShapeError({ action: 'reissue-issue', targetKind: 'reissue', detail: { decision: 'issue', notes: 1, scope: 'one' } })).toBeNull();
+    expect(eventShapeError({ action: 'reissue-issue', targetKind: 'reissue', detail: { decision: 'keep', notes: 100, scope: 'all-linked' } })).toBeNull();
+    expect(eventShapeError({ action: 'reissue-close', targetKind: 'reissue', detail: { withoutReceipt: 0, incomplete: 2 } })).toBeNull();
+    expect(eventShapeError({ action: 'reissue-accept-incomplete', targetKind: 'reissue', detail: { servers: 'b,eu-1' } })).toBeNull();
+    for (const action of ['reissue-judge', 'reissue-issue', 'reissue-close', 'reissue-accept-incomplete']) {
+      for (const wrong of ['name', 'server', 'run', 'registry_key']) expect(eventShapeError({ action, targetKind: wrong as never }), `${action} on ${wrong}`).toBe('target-kind');
+      expect(eventShapeError({ action, targetKind: 'reissue', detail: { name: 'alice' } }), action).toBe('detail-key');
+    }
+    for (const decision of ['maybe', 'Issue', '', 'alice']) {
+      expect(eventShapeError({ action: 'reissue-issue', targetKind: 'reissue', detail: { decision } }), decision).toBe('detail-value');
+    }
+    for (const servers of ['', 'b,b', 'b,,c', 'Alice Smith', ID, 'b, c', 1]) {
+      expect(eventShapeError({ action: 'reissue-accept-incomplete', targetKind: 'reissue', detail: { servers: servers as never } }), String(servers)).toBe('detail-value');
     }
   });
 

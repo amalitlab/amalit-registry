@@ -480,9 +480,10 @@ describe('FakeRegistry: reissue (presenting)', () => {
     expect(answer).toEqual({ held: [{ status: 'noted' }, { status: 'refused', code: 'RECEIPT_INVALID' }, { status: 'noted' }], done: true });
     expect(JSON.stringify(answer)).not.toContain(one.receipt);
     expect(fake.reissueNotes().map((n) => [n.kind, n.server, n.id, n.exposed])).toEqual([['held', 'a', one.id, true], ['held', 'a', two.id, true]]);
-    // b is not the holder; a name that is not active is stale; after done a list is BAD_REQUEST
+    // b is not the holder; after done a `gone` list is BAD_REQUEST, and held under the old key REISSUE_CLOSED (only the new key, R14b)
     expect((await b.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'refused', code: 'NOT_HOLDER' }]);
-    expect(await codeOf(a.reissue({ gone: [] , held: [one.receipt] }))).toBe('BAD_REQUEST');
+    expect(await codeOf(a.reissue({ gone: ['x'], held: [one.receipt] }))).toBe('BAD_REQUEST');
+    expect((await a.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'refused', code: 'REISSUE_CLOSED' }]);
     expect(fake.reissueNotes()).toHaveLength(2);
   });
 
@@ -513,6 +514,95 @@ describe('FakeRegistry: reissue (presenting)', () => {
     expect(await codeOf(a.reissue({ gone: ['NOT A NAME'] }))).toBe('BAD_REQUEST');
     expect(await codeOf(Promise.resolve().then(() => a.reissue({ orphaned: Array.from({ length: 101 }, (_v, i) => `n${i}`) })))).toBe('BAD_REQUEST');
     expect(fake.calls().filter((c) => c.path === '/v1/receipts/reissue')).toHaveLength(1);
+  });
+});
+
+// R14b (amalit-registry#22): judging, issuing, the review and the close, as the registry does them.
+describe('FakeRegistry: reissue (judged, issue, close)', () => {
+  const viewOf = (fake: FakeRegistry): RegistryKeyView[] => fake.registryKeys();
+
+  it('judgeReissue is refused until every joined server is done; a clean receipt is then answered with a new one under the new key', async () => {
+    const { fake, a, b } = await scene();
+    const one = await claim(a, nm('one'));
+    fake.openReissue();
+    await a.reissue({ held: [one.receipt], done: true });
+    expect(() => fake.judgeReissue()).toThrow(/reissue-servers-not-done/);
+    await b.reissue({ done: true });
+    expect(fake.judgeReissue()).toEqual({ clean: 1, review: 0 });
+    const answer = await a.reissue({ held: [one.receipt] });
+    expect(answer).toMatchObject({ held: [{ status: 'issued' }], done: true, linkedDone: false });
+    const fresh = (answer.held![0] as { receipt: string }).receipt;
+    const verified = await verifyReceipt(fresh, viewOf(fake), { issuer: fake.url });
+    expect(verified).toMatchObject({ name: verifyName(one.receipt), kind: 'user', sub: one.id, holder: { server: 'a' } });
+    // b is not the holder; gone and done are BAD_REQUEST in the judged phase
+    expect((await b.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'refused', code: 'NOT_HOLDER' }]);
+    expect(await codeOf(a.reissue({ done: true }))).toBe('BAD_REQUEST');
+  });
+
+  it('a name from two servers goes to review; settling issues for the chosen server only', async () => {
+    const { fake, a, b } = await scene();
+    const one = await claim(a, nm('one'));
+    fake.openReissue();
+    await a.reissue({ held: [one.receipt], done: true });
+    await b.reissue({ gone: [verifyName(one.receipt)], done: true });
+    expect(fake.judgeReissue()).toEqual({ clean: 0, review: 1 });
+    expect((await a.reissue({ held: [one.receipt] })).held).toEqual([{ status: 'review' }]);
+    fake.settleReissue({ name: verifyName(one.receipt), server: 'a', decision: 'issue' });
+    expect((await a.reissue({ held: [one.receipt] })).held![0]!.status).toBe('issued');
+  });
+
+  it('linked answers matches, pending, review, then keep or refuse; invalid is never refuse', async () => {
+    const { fake, a, b } = await scene();
+    const one = await claim(a, nm('one'));
+    const two = await claim(a, nm('two'));
+    fake.openReissue();
+    await a.reissue({ held: [one.receipt, two.receipt], done: true });
+    await b.reissue({ gone: [verifyName(two.receipt)], done: true });
+    fake.judgeReissue();
+    const linked = await b.reissue({ linked: [one.receipt, two.receipt, 'junk'] });
+    expect(linked.linked).toEqual([{ status: 'matches' }, { status: 'pending' }, { status: 'invalid', code: 'RECEIPT_INVALID' }]);
+    fake.settleReissue({ name: verifyName(two.receipt), server: 'a', decision: 'refuse' });
+    expect((await b.reissue({ linked: [two.receipt] })).linked).toEqual([{ status: 'review' }]);
+    fake.settleReissue({ server: 'b', allLinked: true, decision: 'keep' });
+    expect((await b.reissue({ linked: [two.receipt], linkedDone: true })).linked).toEqual([{ status: 'keep' }]);
+  });
+
+  it('after done, a receipt under the new key is still noted until the judging; it is never issued anew, and issue is refused beside it', async () => {
+    const { fake, a, b } = await scene();
+    fake.openReissue();
+    await a.reissue({ done: true });
+    const fresh = nm('fresh');
+    const { reservation } = await a.reserve(fresh);
+    await a.confirm({ reservation, kind: 'user' });
+    const { receipt } = await a.commit(reservation);
+    expect((await a.reissue({ held: [receipt] })).held).toEqual([{ status: 'noted' }]);
+    await b.reissue({ done: true });
+    expect(fake.judgeReissue()).toEqual({ clean: 1, review: 0 });
+    expect((await a.reissue({ held: [receipt] })).held).toEqual([{ status: 'refused', code: 'REISSUE_CLOSED' }]);
+    expect(() => fake.settleReissue({ name: fresh, server: 'a', decision: 'issue' })).toThrow(/reissue-no-exposed-note/);
+    // after the judging the window is closed
+    const late = await a.reserve(nm('late'));
+    await a.confirm({ reservation: late.reservation, kind: 'user' });
+    const lateReceipt = (await a.commit(late.reservation)).receipt;
+    expect((await a.reissue({ held: [lateReceipt] })).held).toEqual([{ status: 'refused', code: 'REISSUE_CLOSED' }]);
+    expect(fake.reissueNotes()).toHaveLength(1);
+  });
+
+  it('closeReissue refuses before the judging, while a linked note is open or a server has not sent linkedDone; then revokes the old key', async () => {
+    const { fake, a, b } = await scene();
+    const one = await claim(a, nm('one'));
+    const oldKid = fake.registryKeys().find((k) => k.state === 'current')!.kid;
+    fake.openReissue();
+    await a.reissue({ held: [one.receipt], done: true });
+    await b.reissue({ done: true });
+    expect(() => fake.closeReissue()).toThrow(/reissue-not-judged/);
+    fake.judgeReissue();
+    expect(() => fake.closeReissue()).toThrow(/reissue-linked-incomplete/);
+    await a.reissue({ linkedDone: true });
+    expect(fake.closeReissue({ acceptIncomplete: true })).toEqual({ withoutReceipt: 0, incomplete: ['b'] });
+    expect(fake.registryKeys().find((k) => k.kid === oldKid)!.state).toBe('revoked');
+    expect(fake.reissueNotes()).toEqual([]);
+    expect(await codeOf(a.reissue({ held: [one.receipt] }))).toBe('REISSUE_CLOSED');
   });
 });
 

@@ -32,7 +32,7 @@ export interface Config {
   reservationTtlSeconds: number;
   /** How long a name stays `pending` after the confirm, and `active` after the commit, for a repeat (R5b, D-2026-12-25-011: 15 minutes). */
   commitWindowSeconds: number;
-  /** R14a (#21): the notes of kind `gone` and `orphaned` one server may hold in one reissue run; `held` notes are never capped. */
+  /** R14a (#21): the notes of kind `gone` and `orphaned` one server may hold in one reissue run. The names presented as `held` are never capped; one name takes at most 8 `held` notes per server (MAX_HELD_NOTES_PER_NAME). */
   reissueMaxNotesPerServer: number;
   /** The restore state (R12a, #118): read at start. `POST /v1/names/check` still answers joined servers; every other signed route answers 503. */
   restoreState: boolean;
