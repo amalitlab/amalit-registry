@@ -6,7 +6,7 @@
  * Run it on a disposable copy. On a production registry it needs its own register row.
  */
 import type { Prisma } from '../generated/prisma/index.js';
-import { PLATFORM_FIXED_NAMES } from './platformNames.js';
+import { PLATFORM_FIXED_NAMES, PLATFORM_HOLDER_LIKE_PATTERNS } from './platformNames.js';
 
 export interface PlatformNameHolder {
   name: string;
@@ -16,6 +16,6 @@ export interface PlatformNameHolder {
 export async function platformNameHolders(db: Prisma.TransactionClient): Promise<PlatformNameHolder[]> {
   return db.$queryRaw<PlatformNameHolder[]>`
     SELECT name, state::text AS state FROM handles
-    WHERE lower(name) LIKE 'amalit.%' OR lower(name) LIKE '%.amalit.%' OR lower(name) = ANY(${[...PLATFORM_FIXED_NAMES]}::text[])
+    WHERE lower(name) LIKE ANY(${[...PLATFORM_HOLDER_LIKE_PATTERNS]}::text[]) OR lower(name) = ANY(${[...PLATFORM_FIXED_NAMES]}::text[])
     ORDER BY name`;
 }
