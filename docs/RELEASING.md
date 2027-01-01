@@ -39,7 +39,7 @@ dry or not.
    git tag registry-client-v0.1.0
    git push origin registry-client-v0.1.0
    ```
-   The tarball is also checked from inside (`packages/registry-client/scripts/check-pack.mjs`): it fails unless every file the tarball's own `package.json` names (`main`, `types`, every `exports` target) is listed. Version 0.1.0 reached npm without `dist/` because nothing looked; a version is never reused, so 0.1.2 replaced it. A publish by hand runs the same check (`prepublishOnly` builds first), but the supported path is the tag.
+   The tarball is also checked from inside (`packages/registry-client/scripts/check-pack.mjs`): it fails unless every file the tarball's own `package.json` names (`main`, `types`, every `exports` target) is listed. Version 0.1.0 reached npm without `dist/` because nothing looked; a version is never reused, so 0.1.2 replaced it. `prepublishOnly` runs the same check on a pack made in a checkout; releases go only through the tag and the staging.
 4. Watch the `publish` run. Job `verify` checks that the tag equals `registry-client-v` and the package's version and that the commit is
    on `main` (`packages/registry-client/scripts/release-guard.sh`), installs with the lockfile, type-checks, tests, builds and packs;
    job `publish` checks that its npm has `npm stage publish` (the step prints the npm version and the command's usage), then stages
@@ -48,8 +48,9 @@ dry or not.
    A version lower than one already **published** is staged under the dist-tag `older-than-latest`, so it cannot take `latest`.
    The check sees published versions only: a higher version that is staged and not yet approved does not count, so two staged
    versions can both carry `latest`. **Approve staged versions in ascending order**; the last one approved holds `latest`.
-   npm refuses to stage a version that is already staged, so a second run for the same tag fails rather than staging it twice:
-   approve or reject the staged one.
+   By npm's documentation (`npm help stage`, "Key behaviors": staged and published versions share one index), the registry
+   refuses to stage a version that is already staged, so a second run for the same tag fails rather than staging it twice:
+   approve or reject the staged one. This is documented, not yet observed here (#167); nobody re-runs a release to observe it.
 5. **Approve the staged version (Holger, with 2FA).** On npmjs.com, open the package's staged versions, check the version, its
    dist-tag and its provenance (it must name this repository, `publish.yml` and the tag's commit), and approve it; or from a
    terminal signed in as a maintainer, `npm stage list @amalit/registry-client`, then `npm stage approve <stage id>`, which asks

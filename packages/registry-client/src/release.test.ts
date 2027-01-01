@@ -171,7 +171,8 @@ describe('publish.yml', () => {
 
   it('RELEASING names no direct or by-hand publish: the only path is the tag and the staging (#167)', () => {
     const releasing = readFileSync(new URL('../../../docs/RELEASING.md', import.meta.url), 'utf8');
-    expect(releasing).not.toMatch(/npm publish|publish by hand/i);
+    // "Allow npm publish" is the name of npm's Trusted Publisher setting, which the page says to leave unticked
+    expect(releasing).not.toMatch(/(?<!Allow )npm publish|publish by hand/i);
   });
 
   it('holds no npm token and no secret: trusted publishing (OIDC) is the only credential (#163)', () => {
