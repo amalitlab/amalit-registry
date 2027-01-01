@@ -1,7 +1,10 @@
 /**
  * The platform's own names (decision 9 on the rename design, amalit-server#9654; spec `cor:urn:010:01`): `amalit.ai`, `hadronmemory.com`,
- * `us.amalit.ai` and every root that starts with `amalit.` (any number of labels after it) are not for anyone to claim. `amalit` alone,
- * `amalitlab` and `x.amalit.ai` are not covered.
+ * `us.amalit.ai`, every root that starts with `amalit.` and (amalit-registry#165, Holger's direction `*.amalit.*` is reserved) every root with
+ * `.amalit.` inside it, such as `eu.amalit.ai` or `foo.amalit.com`, are not for anyone to claim. `amalit` alone, `amalitlab`, `myamalit.com`,
+ * `x.amalitlab.com` and `foo.amalit` (no label after `amalit`) are not covered. The rule is on ASCII lower-case only, because a name reaches it
+ * through `validateRootName`, whose pattern (and the `handles` table's check) admits nothing else: a Unicode lookalike of `amalit` (Cyrillic
+ * `а`, a fullwidth letter, a dotless i) is `NAME_INVALID` before this rule is asked, and an upper-case name is `NAME_INVALID` too.
  *
  * The list is this constant, not a table or a setting: it is the platform's own law, so a change to it is a reviewed change to this file
  * (the operator's `name-reserve` words are a different thing: single words the URN library does not already refuse).
@@ -23,7 +26,7 @@ export const PLATFORM_RENAME = { from: 'hadronmemory.com', to: 'amalit.ai' } as 
 
 export function isPlatformReservedName(name: string): boolean {
   const lower = name.toLowerCase();
-  return lower.startsWith('amalit.') || PLATFORM_FIXED_NAMES.includes(lower);
+  return lower.startsWith('amalit.') || lower.includes('.amalit.') || PLATFORM_FIXED_NAMES.includes(lower);
 }
 
 /**

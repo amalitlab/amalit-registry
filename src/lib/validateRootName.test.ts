@@ -40,3 +40,16 @@ describe('validateRootName', () => {
     expect(validateRootName('tmp-eu-abc123')).toBe('ok');
   });
 });
+
+describe('lookalikes of amalit are invalid, so the .amalit. reservation is the one ASCII rule (amalit-registry#165)', () => {
+  it.each([
+    ['Cyrillic a', 'x.\u0430malit.ai'],
+    ['dotless i', 'x.amal\u0131t.ai'],
+    ['fullwidth a', 'x.\uff41malit.ai'],
+    ['ideographic full stop', 'x.amalit\u3002ai'],
+    ['zero-width space', 'x.amalit\u200b.ai'],
+    ['upper case', 'x.Amalit.ai'],
+  ])('%s', (_label, name) => {
+    expect(validateRootName(name)).toBe('invalid');
+  });
+});

@@ -283,7 +283,7 @@ The platform's own names are not words and not in this list: `amalit.ai`, `hadro
 way past it is the platform's own organization, through the ONE server the operator sets `can_claim_platform_roots` on (`pnpm admin:server-set --id <server> --can-claim-platform-roots true`; an operator act, logged as any `server-set`, naming the field and no value; a second server is refused, `failed: platform-claimant-exists`): that server may reserve
 and confirm `hadronmemory.com` and `amalit.ai` (a first claim, as the backfill makes it, or the rename from the first to the second) and no
 other platform name; every other server, and every server while none is set, is refused at the reserve. That it is the platform's organization
-on that server is the server's own check (amalit-server#9896). `amalit`, `amalitlab` and `x.amalit.ai` are not covered.
+on that server is the server's own check (amalit-server#9896). `amalit`, `amalitlab`, `myamalit.com`, `x.amalitlab.com` and `foo.amalit` are not covered; `x.amalit.ai` is (#165).
 `pnpm admin:names-platform-holders` is the read-only preflight: it lists every row that now matches, with its state (run it on a copy;
 production needs its own register row). The rule refuses new claims only: a listed holder keeps its name.
 
