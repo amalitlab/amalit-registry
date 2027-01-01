@@ -135,7 +135,8 @@ export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promi
   if (isPlatformReservedName(row.name) && input.kind !== 'org') throw new RegistryError('NAME_TAKEN');
   const previous = input.previousReceipt === undefined ? undefined : await checkPreviousReceipt(deps, input, input.previousReceipt, row.name);
   // Read from the server's row now, not from what the request was authenticated with: the operator may withdraw it between the reserve and here.
-  const platformServer = isPlatformReservedName(row.name) &&
+  const platformReserved = isPlatformReservedName(row.name);
+  const platformServer = platformReserved &&
     (await deps.db.$queryRaw<{ ok: boolean }[]>`SELECT can_claim_platform_roots AS ok FROM servers WHERE id = ${input.caller.serverId} AND state = 'joined'`)[0]?.ok === true;
   if (isPlatformReservedName(row.name) && !mayClaimPlatformName(row.name, platformServer, previous?.name)) throw new RegistryError('NAME_TAKEN');
   const id = previous ? previous.sub : input.kind === 'user' ? await deps.pool.take() : undefined;
@@ -150,6 +151,9 @@ export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promi
     UPDATE handles
     SET state = 'pending', confirm_seal = ${seal}, reservation_expires_at = now() + make_interval(secs => ${deps.commitWindowSeconds}::double precision)
     WHERE reservation_hash = ${hash} AND state = 'reserved' AND reservation_expires_at > now()
+      -- #159: a platform name is confirmed only while the server still holds the flag, judged in this same statement: a withdrawal (or a suspension) that commits after
+      -- the read above and before this update stops the confirm, where a read in one statement and a write in the next would let it through.
+      AND (${!platformReserved}::boolean OR EXISTS (SELECT 1 FROM servers WHERE id = ${input.caller.serverId} AND state = 'joined' AND can_claim_platform_roots))
     RETURNING reservation_expires_at`;
   const won = updated[0];
   if (won) return id === undefined ? { commitBy: won.reservation_expires_at } : { id, commitBy: won.reservation_expires_at };
