@@ -187,6 +187,41 @@ describe('the named server claims the platform names (the backfill and the renam
   });
 });
 
+describe('the confirm refuses a platform name as a user (amalit-registry#159)', () => {
+  // A user-kind handle is the one kind `presentForRehome` can move to another server, so the named server may not confirm a platform name as one.
+  it.each(PLATFORM_CLAIMABLE)('the named server confirming %s as a user answers NAME_TAKEN and changes nothing', async (name) => {
+    const { reservation } = await reserveName(testDb, name, 3600, true);
+    expect(await codeOf(confirm(reservation, { kind: 'user' }))).toBe('NAME_TAKEN');
+    expect((await rowOf(name))?.state).toBe('reserved');
+  });
+
+  it('the refusal is the same code a refused name gets, and the same for an ordinary server', async () => {
+    const { reservation } = await reserveName(testDb, 'amalit.ai', 3600, true);
+    expect(await codeOf(confirm(reservation, { kind: 'user', caller: other }))).toBe('NAME_TAKEN');
+  });
+
+  it('the named server still confirms each as an org, and the refused user confirm left the reservation usable', async () => {
+    const { reservation } = await reserveName(testDb, 'hadronmemory.com', 3600, true);
+    expect(await codeOf(confirm(reservation, { kind: 'user' }))).toBe('NAME_TAKEN');
+    expect(await codeOf(confirm(reservation, { kind: 'org' }))).toBe('none');
+    await commitName({ db: testDb, commitWindowSeconds: 900 }, { reservation });
+    expect((await rowOf('hadronmemory.com'))?.state).toBe('active');
+  });
+
+  it('a user rename into amalit.ai is refused too, with the receipt of the held name', async () => {
+    const receipt = await holdAlready('hadronmemory.com');
+    const { reservation } = await reserveName(testDb, 'amalit.ai', 3600, true);
+    expect(await codeOf(confirm(reservation, { kind: 'user', previousReceipt: receipt }))).toBe('NAME_TAKEN');
+    expect((await rowOf('amalit.ai'))?.state).toBe('reserved');
+    expect((await rowOf('hadronmemory.com'))?.state).toBe('active');
+  });
+
+  it('an ordinary name is still confirmed as a user', async () => {
+    const { reservation } = await reserveName(testDb, 'alice', 3600);
+    expect(await codeOf(confirm(reservation, { kind: 'user', caller: other }))).toBe('none');
+  });
+});
+
 describe('what the rule leaves alone', () => {
   it('importing names as retired still records a name under the pattern (a former name stays reserved, decision 7)', async () => {
     const result = await testDb.$transaction((tx) => importNames(tx, { names: ['amalit.former'], as: 'retired' }));
