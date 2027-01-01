@@ -159,6 +159,7 @@ describe('publish.yml', () => {
     expect(check).toBeGreaterThan(-1);
     // the step's own script: strict, and npm's exit status is not swallowed (Doris, P3)
     const step = (publish.split('- name: Check npm can stage\n')[1] ?? '').split('\n      - ')[0]!;
+    expect(step).not.toMatch(/^ +if:/m); // the check always runs (Rico, P3)
     expect(step).toMatch(/set -euo pipefail\n/);
     expect(step).toMatch(/^ +usage=\$\(npm stage publish --help\)$/m);
     expect(step).not.toMatch(/\|\| *true|\|\| *:|continue-on-error|^\s*#.*npm stage publish --help/m);
