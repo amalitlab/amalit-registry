@@ -2,16 +2,23 @@
 
 The package lives in `packages/registry-client/` and is published to npm by `.github/workflows/publish.yml` (npm trusted publishing
 by OIDC: there is no npm token anywhere). This repository also holds the registry, which is not published; only a tag named
-`registry-client-vX.Y.Z` starts the workflow.
+`registry-client-vX.Y.Z` starts the workflow. The workflow **stages** the version (`npm stage publish`); it goes live only when a
+maintainer approves it on npmjs.com (#163).
 
 **The first publish is a person's.** Nobody and nothing publishes before the one-time setup below is done and the owner has chosen to
 release. A pull request that changes the package does not publish it.
+
+**The tag and the approval are Holger's.** Pushing a `registry-client-v*` tag and approving the staged version on npmjs.com are his
+acts. No agent pushes a release tag, approves or rejects a staged version, re-runs a publish run, or runs a publish or a staging,
+dry or not.
 
 ## One-time setup (a human with npm rights)
 
 1. On npm, for the package `@amalit/registry-client` (create it with the first publish, or reserve the name): Settings, Trusted
    Publisher, GitHub Actions: organization `amalitlab`, repository `amalit-registry`, workflow filename `publish.yml`, environment
-   `npm-publish`. npm does not check these when they are saved. **Do not rename `publish.yml` afterwards**: npm matches its name.
+   `npm-publish`. Allow `npm stage publish` and leave "Allow npm publish" unticked, as npm recommends: the workflow only stages, and
+   a direct publish through the Trusted Publisher is refused with `E403 … OIDC permission denied`. npm does not check these when
+   they are saved. **Do not rename `publish.yml` afterwards**: npm matches its name.
    npm also compares the package's `repository.url` with the repository the workflow's token comes from:
    `packages/registry-client/package.json` names `git+https://github.com/amalitlab/amalit-registry.git` (directory
    `packages/registry-client`), and `check-pack.mjs` refuses a pack whose manifest does not (#153). Without the Trusted Publisher
@@ -35,7 +42,16 @@ release. A pull request that changes the package does not publish it.
    The tarball is also checked from inside (`packages/registry-client/scripts/check-pack.mjs`): it fails unless every file the tarball's own `package.json` names (`main`, `types`, every `exports` target) is listed. Version 0.1.0 reached npm without `dist/` because nothing looked; a version is never reused, so 0.1.2 replaced it. A publish by hand runs the same check (`prepublishOnly` builds first), but the supported path is the tag.
 4. Watch the `publish` run. Job `verify` checks that the tag equals `registry-client-v` and the package's version and that the commit is
    on `main` (`packages/registry-client/scripts/release-guard.sh`), installs with the lockfile, type-checks, tests, builds and packs;
-   job `publish` then publishes that tarball with `npm publish --ignore-scripts`, with the OIDC permission and no repository code.
-5. Check `npm view @amalit/registry-client version`, then update the servers' pins.
+   job `publish` checks that its npm has `npm stage publish` (the step prints the npm version and the command's usage), then stages
+   that tarball with `npm stage publish --ignore-scripts`, with the OIDC permission and no repository code. The run's log ends
+   with `+ @amalit/registry-client@X.Y.Z (staged with id <stage id>)`. Nothing is public yet.
+   A version lower than one already published (tags pushed close together) is staged under the dist-tag `older-than-latest`, so
+   it cannot take `latest`.
+5. **Approve the staged version (Holger, with 2FA).** On npmjs.com, open the package's staged versions, check the version, its
+   dist-tag and its provenance (it must name this repository, `publish.yml` and the tag's commit), and approve it; or from a
+   terminal signed in as a maintainer, `npm stage list @amalit/registry-client`, then `npm stage approve <stage id>`, which asks
+   for the one-time code. A staged version that is wrong is rejected (`npm stage reject <stage id>`) and released again under a new
+   version. The dist-tag of a staged version cannot be changed.
+6. Check `npm view @amalit/registry-client version` (and that npm shows the provenance attestation), then update the servers' pins.
 
 Do not publish from a laptop, and do not push a tag for a commit that is not on `main`: the guard refuses it.

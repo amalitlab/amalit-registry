@@ -3,9 +3,13 @@
 # and does not check it when it is saved. Do not rename it without changing the npm configuration.
 #
 # Two jobs, so that install scripts and test code never run with the OIDC token: `verify` (contents: read only) guards, installs,
-# tests, builds and packs; only `publish` holds id-token: write, and it runs no repository code, just `npm publish` of the tarball
-# `verify` produced. This repository also holds the registry, which is not published: only a tag `registry-client-vX.Y.Z` starts
-# this workflow.
+# tests, builds and packs; only `publish` holds id-token: write, and it runs no repository code, just `npm stage publish` of the
+# tarball `verify` produced. This repository also holds the registry, which is not published: only a tag `registry-client-vX.Y.Z`
+# starts this workflow.
+#
+# Staged, not published (#163): the Trusted Publisher allows `npm stage publish` only (the setting that allows a direct publish is
+# off, as npm recommends), so a direct publish is refused with E403 "OIDC permission denied". The run stages the version; it goes
+# live only when a maintainer approves it on npmjs.com with 2FA. That approval, like the tag, is a person's (docs/RELEASING.md).
 name: publish
 
 on:
@@ -72,23 +76,34 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.14.0'
-      # Trusted publishing needs npm >= 11.5.1; Node 22.14 ships npm 10.
+      # Trusted publishing needs npm >= 11.5.1 and staging a later one; Node 22.14 ships npm 10.
       - name: Install npm 11
         run: npm install -g --ignore-scripts npm@11.21.3
+      # Shows in this run's log that the installed npm has `npm stage publish`, and stops before the staging if it has not (an npm
+      # without it answers "Unknown command" and exits 1; npm 10.9 does). Prints help only: no network, no token. No pipe, so the
+      # exit status is npm's.
+      - name: Check npm can stage
+        run: |
+          set -euo pipefail
+          npm --version
+          usage=$(npm stage publish --help)
+          printf '%s\n' "$usage" | sed -n '1,3p'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: pkg
       # Tags can be pushed close together and their runs finish in any order. npm refuses a version lower than the HIGHEST version
-      # already published unless it is given a dist-tag. So the publish is tried plainly first; if npm refuses it, the published
-      # versions are read and the version is republished under its own dist-tag only when it is not published yet and a higher stable
-      # version is. Otherwise the job fails. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as a Git shorthand.
+      # already published unless it is given a dist-tag, and `npm stage publish` makes the same check (it is npm's publish command
+      # with staging on). So the staging is tried plainly first; if npm refuses it, the published versions are read and the version
+      # is staged again under its own dist-tag only when it is not published yet and a higher stable version is. Otherwise the job
+      # fails. A staged version's dist-tag cannot be changed later: the approver sees it. The tarball is given as ./pkg/..., because
+      # npm reads a bare pkg/x.tgz as a Git shorthand. npm prints the stage id the approval needs.
       - name: Publish
         run: |
           set -euo pipefail
           tgz=$(ls pkg/*.tgz)
           version=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
-          if ! npm publish --ignore-scripts "./$tgz"; then
+          if ! npm stage publish --ignore-scripts "./$tgz"; then
             versions=$(npm view @amalit/registry-client versions --json)
             node -e '
               const t = process.argv[1];
@@ -98,9 +113,9 @@ jobs:
               const stable = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v));
               process.exit(!all.includes(t) && stable.some((v) => gt(v, t)) ? 0 : 1);
             ' "$version" <<<"$versions" || exit 1
-            npm publish --ignore-scripts --tag older-than-latest "./$tgz"
+            npm stage publish --ignore-scripts --tag older-than-latest "./$tgz"
           fi
-      # Names a refused trusted-publishing exchange (#153). npm 11 tries the OIDC exchange before the publish; when the registry refuses
+      # Names a refused trusted-publishing exchange (#153). npm 11 tries the OIDC exchange before it stages; when the registry refuses
       # it, npm logs the reason ("Failed token exchange request with body message: ...") only at verbose level and goes on without a
       # token, which ends in ENEEDAUTH. The console stays at the default level, because verbose would also print the GitHub token
       # request URL (npm logs that GET at http level). npm's debug log file holds every level; this prints only its `oidc` failure lines,

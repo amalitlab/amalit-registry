@@ -1,5 +1,11 @@
 # Changelog: @amalit/registry-client
 
+## 0.1.5
+
+No API change: every export and method of 0.1.4 is as it was. The first version `publish.yml` stages with `npm stage publish`
+(#163): the Trusted Publisher allows staging only, and a maintainer approves the staged version on npmjs.com before it goes live.
+0.1.4 was published by hand, so the first staged run needs a new version.
+
 ## 0.1.4
 
 No API change: every export and method of 0.1.3 is as it was. The first version meant to be published by `publish.yml` with npm's

@@ -137,7 +137,7 @@ describe('publish.yml', () => {
     expect(publish).toMatch(/npm stage publish --ignore-scripts "\.\/\$tgz"/);
     expect(workflow).not.toMatch(/npm publish/);
     // every staging ignores scripts, the out-of-order one too
-    const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l));
+    const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
     expect(stages.length).toBeGreaterThanOrEqual(2);
     for (const line of stages) expect(line).toContain('--ignore-scripts');
     expect(publish).toMatch(/npm stage publish --ignore-scripts --tag older-than-latest "\.\/\$tgz"/);
