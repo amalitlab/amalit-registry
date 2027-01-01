@@ -64,8 +64,8 @@ async function holdAlready(name: string, holder = platform): Promise<string> {
   return signReceipt(await signerPromise, ISSUER, { name, kind: 'org', holder: { server: holder.serverId, kid: holder.kid } });
 }
 
-const REFUSED = ['amalit.ai', 'hadronmemory.com', 'us.amalit.ai', 'amalit.com', 'amalit.eu.example', 'amalit.x', 'amalit.a.b.c.d', 'amalit.baragaun.com', 'amalit.micromentor.org'];
-const NEAR_MISSES = ['amalit', 'amalitlab', 'amalit-ai', 'amalit_com', 'x.amalit.ai', 'ai.amalit', 'amalitx.com', 'hadronmemory.org', 'us.amalit', 'eu.amalit.ai'];
+const REFUSED = ['amalit.ai', 'hadronmemory.com', 'us.amalit.ai', 'amalit.com', 'amalit.eu.example', 'amalit.x', 'amalit.a.b.c.d', 'amalit.baragaun.com', 'amalit.micromentor.org', 'x.amalit.ai', 'eu.amalit.ai', 'foo.amalit.com', 'a.b.amalit.c.d'];
+const NEAR_MISSES = ['amalit', 'amalitlab', 'amalit-ai', 'amalit_com', 'ai.amalit', 'amalitx.com', 'hadronmemory.org', 'us.amalit', 'myamalit.com', 'x.amalitlab.com', 'foo.amalit', 'xamalit.ai'];
 
 describe('which names the rule covers', () => {
   it.each(REFUSED)('%s is a platform name, in any letter case', (name) => {
@@ -91,6 +91,13 @@ describe('reserve', () => {
   it.each(REFUSED.filter((n) => !PLATFORM_CLAIMABLE.includes(n)))('the named server is refused %s: only the two names are its own', async (name) => {
     expect(await codeOf(reserveName(testDb, name, 3600, true))).toBe('NAME_TAKEN');
     expect(await rowOf(name)).toBeUndefined();
+  });
+
+  it('a Unicode lookalike of amalit is NAME_INVALID, never accepted as a near miss (amalit-registry#165)', async () => {
+    for (const name of ['x.\u0430malit.ai', 'x.amal\u0131t.ai', 'x.\uff41malit.ai', 'x.amalit\u3002ai', 'x.amalit.ai\u200b']) {
+      expect(await codeOf(reserveName(testDb, name, 3600, true))).toBe('NAME_INVALID');
+      expect(await rowOf(name)).toBeUndefined();
+    }
   });
 
   it('a mixed-case or upper-case name is NAME_INVALID, as every upper-case name is (nothing lower-cases a name)', async () => {
@@ -233,13 +240,14 @@ describe('what the rule leaves alone', () => {
 describe('the preflight', () => {
   it('lists every row the rule now refuses, with its state, and nothing else, and changes nothing', async () => {
     await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('amalit.one', 'active'), ('amalit.two', 'retired'), ('hadronmemory.com', 'active'),
-      ('us.amalit.ai', 'retired'), ('amalitlab', 'active'), ('x.amalit.ai', 'active'), ('amalit', 'active')`;
+      ('us.amalit.ai', 'retired'), ('amalitlab', 'active'), ('x.amalit.ai', 'active'), ('amalit', 'active'), ('myamalit.com', 'active'), ('x.amalitlab.com', 'active'), ('foo.amalit', 'active')`;
     const before = await testDb.handle.count();
     expect(await platformNameHolders(testDb)).toEqual([
       { name: 'amalit.one', state: 'active' },
       { name: 'amalit.two', state: 'retired' },
       { name: 'hadronmemory.com', state: 'active' },
       { name: 'us.amalit.ai', state: 'retired' },
+      { name: 'x.amalit.ai', state: 'active' },
     ]);
     expect(await testDb.handle.count()).toBe(before);
   });
