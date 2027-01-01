@@ -84,11 +84,6 @@ jobs:
       # versions are read and the version is republished under its own dist-tag only when it is not published yet and a higher stable
       # version is. Otherwise the job fails. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as a Git shorthand.
       - name: Publish
-        # Verbose, so a failed trusted-publishing exchange is named in the log (#153). npm 11 tries the OIDC token exchange before the
-        # publish; when the registry refuses it, npm logs the registry's reason ("Failed token exchange request with body message: ...")
-        # only at verbose level and goes on without a token, which ends in ENEEDAUTH. Verbose logs no token: npm redacts credentials.
-        env:
-          NPM_CONFIG_LOGLEVEL: verbose
         run: |
           set -euo pipefail
           tgz=$(ls pkg/*.tgz)
@@ -105,3 +100,11 @@ jobs:
             ' "$version" <<<"$versions" || exit 1
             npm publish --ignore-scripts --tag older-than-latest "./$tgz"
           fi
+      # Names a refused trusted-publishing exchange (#153). npm 11 tries the OIDC exchange before the publish; when the registry refuses
+      # it, npm logs the reason ("Failed token exchange request with body message: ...") only at verbose level and goes on without a
+      # token, which ends in ENEEDAUTH. The console stays at the default level, because verbose would also print the GitHub token
+      # request URL (npm logs that GET at http level). npm's debug log file holds every level; this prints only its `oidc` failure lines,
+      # with anything shaped like a JWT masked.
+      - name: Name a refused trusted-publishing exchange
+        if: failure()
+        run: out=$(grep -h ' oidc ' "$HOME"/.npm/_logs/*-debug-0.log 2>/dev/null | grep -E 'Fail|Skipped' | sed -E 's/eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*)*/[masked]/g; s#https?://[^ ]*#[url]#g'); echo "${out:-no oidc line in the npm debug log}"

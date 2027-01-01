@@ -134,8 +134,31 @@ describe('publish.yml', () => {
     expect(workflow.match(/^\s+id-token:/gm)).toHaveLength(1);
   });
 
-  it('the publish step logs verbosely, so a refused trusted-publishing exchange is named in the log (#153)', () => {
-    // npm 11 logs the registry's reason for a refused OIDC exchange only at verbose level, then fails with ENEEDAUTH.
-    expect(job('publish')).toMatch(/- name: Publish\n(?: +#.*\n)* +env:\n +NPM_CONFIG_LOGLEVEL: verbose\n +run: \|/);
+  it('a failed publish names a refused trusted-publishing exchange, from the debug log, and never raises the console log level (#153)', () => {
+    expect(workflow).not.toMatch(/loglevel|LOGLEVEL/i);
+    const step = job('publish').split('- name: Name a refused trusted-publishing exchange\n')[1] ?? '';
+    expect(step).toMatch(/^ +if: failure\(\)\n +run: /);
+  });
+
+  it('that step prints only the oidc failure lines, with no token and no url (Xan, #153)', () => {
+    const run = (job('publish').split('- name: Name a refused trusted-publishing exchange\n')[1] ?? '').match(/ +run: (.*)\n/)![1]!;
+    const home = mkdtempSync(join(tmpdir(), 'npmlog-'));
+    mkdirSync(join(home, '.npm/_logs'), { recursive: true });
+    const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFtYWxpdGxhYiJ9.c2lnbmF0dXJl';
+    writeFileSync(join(home, '.npm/_logs/2027-01-01T06_22_44_576Z-debug-0.log'), [
+      '10 http fetch GET 200 https://pipelines.actions.githubusercontent.com/abc/idtoken?api-version=2.0&audience=npm%3Aregistry.npmjs.org 80ms',
+      `11 verbose oidc Failed token exchange request with body message: No matching trusted publisher for ${jwt} at https://registry.npmjs.org/-/npm/v1/oidc`,
+      `12 silly auth token ${jwt}`,
+      '13 verbose oidc Successfully retrieved and set token',
+      '',
+    ].join('\n'));
+    const out = spawnSync('bash', ['-c', run], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    rmSync(home, { recursive: true, force: true });
+    expect(out.status).toBe(0);
+    expect(out.stdout.trim().split('\n')).toEqual(['11 verbose oidc Failed token exchange request with body message: No matching trusted publisher for [masked] at [url]']);
+    const empty = mkdtempSync(join(tmpdir(), 'npmlog-'));
+    const none = spawnSync('bash', ['-c', run], { env: { ...process.env, HOME: empty }, encoding: 'utf8' });
+    rmSync(empty, { recursive: true, force: true });
+    expect(none.stdout.trim()).toBe('no oidc line in the npm debug log');
   });
 });
