@@ -1,6 +1,6 @@
 {
   "name": "@amalit/registry-client",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "What the Amalit registry and its clients share: token types and, from later slices, their schemas.",
   "type": "module",
   "license": "MIT",

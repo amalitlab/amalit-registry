@@ -1,5 +1,15 @@
 # Changelog: @amalit/registry-client
 
+## 0.1.4
+
+No API change: every export and method of 0.1.3 is as it was. The first version meant to be published by `publish.yml` with npm's
+trusted publishing (#153, #155).
+
+- `package.json` names its repository (`git+https://github.com/amalitlab/amalit-registry.git`, directory `packages/registry-client`), as npm's
+  trusted publishing requires (#154, `16c0566cc5`).
+- The pack check (`scripts/check-pack.mjs`, run by `prepublishOnly` and by `publish.yml`) refuses a tarball whose manifest names another
+  repository or none (#154).
+
 ## 0.1.3
 
 Additive: nothing a 0.1.2 caller uses changed (a test calls the 0.1.2 exports and methods).
