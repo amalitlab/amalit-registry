@@ -63,15 +63,28 @@ describe('the window between the flag read and the update', () => {
     expect(await stateOf('amalit.ai')).toBe('reserved');
   });
 
+  it('a suspension that commits in it stops the confirm too: the update\'s own `joined` clause, with the flag still set', async () => {
+    const { reservation } = await reserveName(testDb, 'amalit.ai', 3600, true);
+    const db = dbWithWindow(() => testDb.$executeRaw`UPDATE servers SET state = 'suspended' WHERE id = ${platform.serverId}`);
+    expect(await codeOf(confirmWith(db, reservation))).toBe('RESERVATION_NOT_FOUND');
+    expect(await stateOf('amalit.ai')).toBe('reserved');
+  });
+
   it('without a withdrawal the same confirm goes through (the guard refuses nothing it should not)', async () => {
     const { reservation } = await reserveName(testDb, 'amalit.ai', 3600, true);
     expect(await codeOf(confirmWith(dbWithWindow(async () => {}), reservation))).toBe('none');
     expect(await stateOf('amalit.ai')).toBe('pending');
   });
 
-  it('an ordinary name is not held up by the guard', async () => {
+  it('an ordinary name is not held up by the guard, for a server that holds no flag', async () => {
+    await seedServer(testDb, 'ordinary-server');
     const { reservation } = await reserveName(testDb, 'alice', 3600);
-    expect(await codeOf(confirmWith(testDb, reservation))).toBe('none');
+    const answer = await confirmName(
+      { db: testDb, signer: await signerPromise, issuer: 'http://registry.test', pool, commitWindowSeconds: 900 },
+      { reservation, kind: 'org', caller: { serverId: 'ordinary-server', kid: 'O'.repeat(43) } },
+    );
+    expect(answer.commitBy).toBeInstanceOf(Date);
+    expect(await stateOf('alice')).toBe('pending');
   });
 });
 
