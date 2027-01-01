@@ -12,6 +12,10 @@ release. A pull request that changes the package does not publish it.
 1. On npm, for the package `@amalit/registry-client` (create it with the first publish, or reserve the name): Settings, Trusted
    Publisher, GitHub Actions: organization `amalitlab`, repository `amalit-registry`, workflow filename `publish.yml`, environment
    `npm-publish`. npm does not check these when they are saved. **Do not rename `publish.yml` afterwards**: npm matches its name.
+   npm also compares the package's `repository.url` with the repository the workflow's token comes from:
+   `packages/registry-client/package.json` names `git+https://github.com/amalitlab/amalit-registry.git` (directory
+   `packages/registry-client`), and `check-pack.mjs` refuses a pack whose manifest does not (#153). Without the Trusted Publisher
+   setting the publish step fails with `npm error code ENEEDAUTH`, as every run up to `registry-client-v0.1.3` did.
 2. On GitHub, in the repository's settings, the environment `npm-publish`: add the protection the owner wants (required reviewers, a
    restriction to tags). It is created unprotected on first use.
 3. In every server that installs the package (amalit-server), pin an exact version (`"@amalit/registry-client": "0.1.0"`) and list the

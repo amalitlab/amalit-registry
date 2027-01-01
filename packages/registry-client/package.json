@@ -4,6 +4,11 @@
   "description": "What the Amalit registry and its clients share: token types and, from later slices, their schemas.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amalitlab/amalit-registry.git",
+    "directory": "packages/registry-client"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

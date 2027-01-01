@@ -103,6 +103,62 @@ describe('check-pack.mjs', () => {
     expect([onlyMain.status, onlyMain.stderr]).toEqual([1, expect.stringContaining('package/dist/only-main.js')]);
     const nothing = repack((j) => { delete j.main; delete j.types; delete j.exports; }, 'nothing');
     expect([nothing.status, nothing.stderr]).toEqual([1, expect.stringContaining('names no file')]);
+    // With no repository either, both problems are named (BLIND P3).
+    const bare = repack((j) => { delete j.main; delete j.types; delete j.exports; delete j.repository; }, 'bare');
+    expect(bare.stderr).toContain('names no file');
+    expect(bare.stderr).toContain('has no `repository`');
+  });
+
+  it('refuses a manifest whose repository is missing, a string, or not this repository (#153: npm trusted publishing reads it)', () => {
+    const repack = (edit: (json: Record<string, unknown>) => void, name: string) => {
+      const dir = mkdtempSync(join(scratch, `${name}-`));
+      ok('tar', ['xzf', built, '-C', dir]);
+      const file = join(dir, 'package/package.json');
+      const json = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      edit(json);
+      writeFileSync(file, JSON.stringify(json));
+      const tgz = join(dir, `${name}.tgz`);
+      ok('tar', ['czf', tgz, '-C', dir, 'package']);
+      return check(tgz);
+    };
+    const none = repack((j) => { delete j.repository; }, 'norepo');
+    expect([none.status, none.stderr]).toEqual([1, expect.stringContaining('has no `repository`')]);
+    const text = repack((j) => { j.repository = 'github:amalitlab/amalit-registry'; }, 'strrepo');
+    expect([text.status, text.stderr]).toEqual([1, expect.stringContaining('not an object with a url')]);
+    const fork = repack((j) => { j.repository = { type: 'git', url: 'git+https://github.com/someone/amalit-registry.git', directory: 'packages/registry-client' }; }, 'fork');
+    expect([fork.status, fork.stderr]).toEqual([1, expect.stringContaining('url must be git+https://github.com/amalitlab/amalit-registry.git')]);
+    const dir = repack((j) => { j.repository = { type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git' }; }, 'nodir');
+    expect([dir.status, dir.stderr]).toEqual([1, expect.stringContaining('directory must be packages/registry-client')]);
+    for (const [name, value] of [['null', null], ['array', ['git+https://github.com/amalitlab/amalit-registry.git']]] as const) {
+      const r = repack((j) => { j.repository = value; }, `repo-${name}`);
+      expect([r.status, r.stderr], name).toEqual([1, expect.stringContaining('not an object with a url')]);
+    }
+    const kind = repack((j) => { j.repository = { type: 'svn', url: 'git+https://github.com/amalitlab/amalit-registry.git', directory: 'packages/registry-client' }; }, 'svn');
+    expect([kind.status, kind.stderr]).toEqual([1, expect.stringContaining('type must be git')]);
+    // The url is compared exactly: no trailing slash, no other spelling.
+    const slash = repack((j) => { j.repository = { type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git/', directory: 'packages/registry-client' }; }, 'slash');
+    expect(slash.status).toBe(1);
+  });
+
+  it('the package\'s own manifest names this repository, as npm trusted publishing needs (#153)', () => {
+    expect((manifest as unknown as { repository: unknown }).repository).toEqual({
+      type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git', directory: 'packages/registry-client',
+    });
+  });
+
+  it('a tarball that lacks files and has no repository names both problems', () => {
+    const dir = mkdtempSync(join(scratch, 'both-'));
+    ok('tar', ['xzf', unbuilt, '-C', dir]);
+    const file = join(dir, 'package/package.json');
+    const json = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    delete json.repository;
+    writeFileSync(file, JSON.stringify(json));
+    const tgz = join(dir, 'both.tgz');
+    ok('tar', ['czf', tgz, '-C', dir, 'package']);
+    const r = check(tgz);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('package/dist/index.js');
+    expect(r.stderr).toContain('has no `repository`');
   });
 
   it('fails a tarball with no package.json, a file that is not a tarball, no argument and an argument that is missing', () => {
