@@ -164,7 +164,7 @@ describe('the request line names the calling server (R4, U4)', () => {
   });
 
   it('the name paths are found in an absolute-form target, after a prefix, in any case (PR #55 BLIND delta 2)', () => {
-    const eu = { serverId: 'eu', kid: 'k', canSuspend: false, claimLimitPerDay: 1 };
+    const eu = { serverId: 'eu', kid: 'k', canSuspend: false, canClaimPlatformRoots: false, claimLimitPerDay: 1 };
     for (const url of [
       'http://registry.test/v1/names/test-echo',
       'https://registry.test//v1//Names/x?y=1',

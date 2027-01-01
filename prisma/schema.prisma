@@ -152,6 +152,8 @@ model Server {
   state            ServerState @default(pending)
   listed           Boolean     @default(false)
   canSuspend       Boolean     @default(false) @map("can_suspend")
+  /// The one server that may claim `hadronmemory.com` and `amalit.ai` (amalit-registry#152). At most one row: `servers_one_platform_claimant`.
+  canClaimPlatformRoots Boolean @default(false) @map("can_claim_platform_roots")
   claimLimitPerDay Int         @default(1000) @map("claim_limit_per_day")
   createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz
   approvedAt       DateTime?   @map("approved_at") @db.Timestamptz

@@ -278,6 +278,15 @@ those. A `tmp-` row an earlier release made can always be freed, whatever the li
 `pnpm admin:names-reserved` prints the words and writes no event. The first two write one `operator_events` row each (target
 kind `name`, no detail).
 
+The platform's own names are not words and not in this list: `amalit.ai`, `hadronmemory.com`, `us.amalit.ai` and every root that starts with
+`amalit.` (`src/lib/platformNames.ts`, amalit-registry#152) answer `NAME_TAKEN` at reserve and `taken` at check, to every server. The one
+way past it is the platform's own organization, through the ONE server the operator sets `can_claim_platform_roots` on (`pnpm admin:server-set --id <server> --can-claim-platform-roots true`; an operator act, logged as any `server-set`, naming the field and no value; a second server is refused, `failed: platform-claimant-exists`): that server may reserve
+and confirm `hadronmemory.com` and `amalit.ai` (a first claim, as the backfill makes it, or the rename from the first to the second) and no
+other platform name; every other server, and every server while none is set, is refused at the reserve. That it is the platform's organization
+on that server is the server's own check (amalit-server#9896). `amalit`, `amalitlab` and `x.amalit.ai` are not covered.
+`pnpm admin:names-platform-holders` is the read-only preflight: it lists every row that now matches, with its state (run it on a copy;
+production needs its own register row). The rule refuses new claims only: a listed holder keeps its name.
+
 ### Importing names for a migration (R11)
 
 `pnpm admin:names-import --file <path> --as retired|reserved [--skip-invalid] [--dry-run]` loads a file of names (one a line) as

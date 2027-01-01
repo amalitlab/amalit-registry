@@ -19,6 +19,7 @@ export const OPERATOR_REASONS = [
   'server-not-suspended',
   'server-not-revocable',
   'setting-unknown',
+  'platform-claimant-exists',
   'setting-invalid',
   'nothing-to-set',
   'confirm-mismatch',

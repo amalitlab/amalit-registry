@@ -81,7 +81,7 @@ export function nameRoutes(deps: {
     const slot = deps.claimCounter.hold(server.serverId);
     let made: Awaited<ReturnType<typeof reserveName>>;
     try {
-      made = await reserveName(deps.db, name, deps.config.reservationTtlSeconds);
+      made = await reserveName(deps.db, name, deps.config.reservationTtlSeconds, server.canClaimPlatformRoots);
     } catch (err) {
       // A refused reserve (name taken, invalid, reserved) is not a claim. An error after the row committed (a dropped reply) is not counted
       // either (decided with the gate of #91): that reservation lapses when its reservation TTL ends (up to an hour), the name answers as taken
