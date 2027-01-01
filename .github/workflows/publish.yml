@@ -84,6 +84,11 @@ jobs:
       # versions are read and the version is republished under its own dist-tag only when it is not published yet and a higher stable
       # version is. Otherwise the job fails. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as a Git shorthand.
       - name: Publish
+        # Verbose, so a failed trusted-publishing exchange is named in the log (#153). npm 11 tries the OIDC token exchange before the
+        # publish; when the registry refuses it, npm logs the registry's reason ("Failed token exchange request with body message: ...")
+        # only at verbose level and goes on without a token, which ends in ENEEDAUTH. Verbose logs no token: npm redacts credentials.
+        env:
+          NPM_CONFIG_LOGLEVEL: verbose
         run: |
           set -euo pipefail
           tgz=$(ls pkg/*.tgz)

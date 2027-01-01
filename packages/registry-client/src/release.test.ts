@@ -133,4 +133,9 @@ describe('publish.yml', () => {
     // and the OIDC permission is in no other job
     expect(workflow.match(/^\s+id-token:/gm)).toHaveLength(1);
   });
+
+  it('the publish step logs verbosely, so a refused trusted-publishing exchange is named in the log (#153)', () => {
+    // npm 11 logs the registry's reason for a refused OIDC exchange only at verbose level, then fails with ENEEDAUTH.
+    expect(job('publish')).toMatch(/- name: Publish\n(?: +#.*\n)* +env:\n +NPM_CONFIG_LOGLEVEL: verbose\n +run: \|/);
+  });
 });
