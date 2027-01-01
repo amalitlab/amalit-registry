@@ -103,6 +103,10 @@ describe('check-pack.mjs', () => {
     expect([onlyMain.status, onlyMain.stderr]).toEqual([1, expect.stringContaining('package/dist/only-main.js')]);
     const nothing = repack((j) => { delete j.main; delete j.types; delete j.exports; }, 'nothing');
     expect([nothing.status, nothing.stderr]).toEqual([1, expect.stringContaining('names no file')]);
+    // With no repository either, both problems are named (BLIND P3).
+    const bare = repack((j) => { delete j.main; delete j.types; delete j.exports; delete j.repository; }, 'bare');
+    expect(bare.stderr).toContain('names no file');
+    expect(bare.stderr).toContain('has no `repository`');
   });
 
   it('refuses a manifest whose repository is missing, a string, or not this repository (#153: npm trusted publishing reads it)', () => {
@@ -125,6 +129,15 @@ describe('check-pack.mjs', () => {
     expect([fork.status, fork.stderr]).toEqual([1, expect.stringContaining('url must be git+https://github.com/amalitlab/amalit-registry.git')]);
     const dir = repack((j) => { j.repository = { type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git' }; }, 'nodir');
     expect([dir.status, dir.stderr]).toEqual([1, expect.stringContaining('directory must be packages/registry-client')]);
+    for (const [name, value] of [['null', null], ['array', ['git+https://github.com/amalitlab/amalit-registry.git']]] as const) {
+      const r = repack((j) => { j.repository = value; }, `repo-${name}`);
+      expect([r.status, r.stderr], name).toEqual([1, expect.stringContaining('not an object with a url')]);
+    }
+    const kind = repack((j) => { j.repository = { type: 'svn', url: 'git+https://github.com/amalitlab/amalit-registry.git', directory: 'packages/registry-client' }; }, 'svn');
+    expect([kind.status, kind.stderr]).toEqual([1, expect.stringContaining('type must be git')]);
+    // The url is compared exactly: no trailing slash, no other spelling.
+    const slash = repack((j) => { j.repository = { type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git/', directory: 'packages/registry-client' }; }, 'slash');
+    expect(slash.status).toBe(1);
   });
 
   it('the package\'s own manifest names this repository, as npm trusted publishing needs (#153)', () => {

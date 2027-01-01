@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Refuses a tarball that lacks a file its own manifest names (amalit-registry#137). 0.1.0 reached npm with no dist/ because nothing
-// looked inside the tarball. Refuses too a manifest whose `repository` is not this repository (amalit-registry#153): npm's trusted
-// publishing compares `repository.url` with the repository the workflow's OIDC token comes from, and refuses the publish
-// (`ENEEDAUTH`) when it is missing or different.
+// looked inside the tarball. Refuses too a manifest whose `repository` is not this repository (amalit-registry#153): npm's
+// trusted publishing compares `repository.url` with the repository the workflow's OIDC token comes from, and refuses the
+// publish when it is missing or different.
 //
 //   node scripts/check-pack.mjs <tarball>   check that tarball
 //   node scripts/check-pack.mjs --fresh      pack the current folder (scripts off) and check that tarball
 //
 // The files that must be present are read from the tarball's own package.json: `main`, `types`, `bin` and every target under
 // `exports` (a string, or the strings of a condition object, at any depth), so the check cannot drift from the manifest. Exit 0 when
-// all are listed and the repository matches; 1 with every missing path, and a repository problem, named on stderr; 2 on a wrong call. It reads the tarball with `tar` and writes nothing
+// all are listed and the repository matches; 1 with every missing path, and a repository problem, named on stderr;
+// 2 on a wrong call. It reads the tarball with `tar` and writes nothing
 // but a temporary folder for --fresh.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -27,7 +28,11 @@ const tar = (args) => {
 };
 
 /** What `repository` must be, as npm's trusted publishing reads it. */
-const REPOSITORY = { type: 'git', url: 'git+https://github.com/amalitlab/amalit-registry.git', directory: 'packages/registry-client' };
+const REPOSITORY = {
+  type: 'git',
+  url: 'git+https://github.com/amalitlab/amalit-registry.git',
+  directory: 'packages/registry-client',
+};
 
 /** Null when the manifest's `repository` is this repository; otherwise what is wrong with it. */
 function repositoryProblem(repository) {
@@ -37,7 +42,8 @@ function repositoryProblem(repository) {
   }
   const wrong = Object.entries(REPOSITORY).filter(([key, value]) => repository[key] !== value);
   if (wrong.length === 0) return null;
-  return `the manifest's \`repository\` does not match: ${wrong.map(([key, value]) => `${key} must be ${value} (is ${JSON.stringify(repository[key])})`).join('; ')}`;
+  const each = wrong.map(([key, value]) => `${key} must be ${value} (is ${JSON.stringify(repository[key])})`);
+  return `the manifest's \`repository\` does not match: ${each.join('; ')}`;
 }
 
 /** Every string a manifest value names as a file: a string, an array of them, or the values of a condition object. */
@@ -64,14 +70,19 @@ function check(tarball) {
     // a target that is not a path into the package (a `null` condition, a pattern) names no file
     .filter((target) => target.startsWith('./') && !target.includes('*'));
   const required = [...new Set(named.map((target) => posix.join('package', target)))].sort();
-  if (required.length === 0) fail('the manifest names no file: main, types and exports are all empty');
   const missing = required.filter((path) => !listed.has(path));
   const problems = [];
-  if (missing.length > 0) problems.push(`the tarball lacks ${missing.length} file(s) its manifest names:\n  ${missing.join('\n  ')}`);
+  if (required.length === 0) problems.push('the manifest names no file: main, types and exports are all empty');
+  if (missing.length > 0) {
+    problems.push(`the tarball lacks ${missing.length} file(s) its manifest names:\n  ${missing.join('\n  ')}`);
+  }
   const repository = repositoryProblem(manifest.repository);
   if (repository !== null) problems.push(repository);
   if (problems.length > 0) fail(problems.join('\n'));
-  console.log(`check-pack: ok, ${required.length} files named by the manifest are all in the tarball, and the repository is ${REPOSITORY.url}:\n  ${required.join('\n  ')}`);
+  console.log(
+    `check-pack: ok, ${required.length} files named by the manifest are all in the tarball, and the repository is ${REPOSITORY.url}:` +
+      `\n  ${required.join('\n  ')}`,
+  );
 }
 
 const arg = process.argv[2];
