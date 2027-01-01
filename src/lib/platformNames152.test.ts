@@ -10,6 +10,7 @@ import { namesPlatformHolders } from '../admin/nameScripts.js';
 import { serverSet } from '../admin/serverScripts.js';
 import { executeAdmin } from '../admin/runAdmin.js';
 import { resetDb, testDb } from '../test/db.js';
+import { PLATFORM_HOLDER_LIKE_PATTERNS } from './platformNames.js';
 import { TEST_SIGNER_JWK } from '../test/app.js';
 import { publicOf } from '../test/keys.js';
 import { checkNames } from './checkNames.js';
@@ -240,11 +241,13 @@ describe('what the rule leaves alone', () => {
 describe('the preflight', () => {
   it('lists every row the rule now refuses, with its state, and nothing else, and changes nothing', async () => {
     await testDb.$executeRaw`INSERT INTO handles (name, state) VALUES ('amalit.one', 'active'), ('amalit.two', 'retired'), ('hadronmemory.com', 'active'),
-      ('us.amalit.ai', 'retired'), ('amalitlab', 'active'), ('x.amalit.ai', 'active'), ('amalit', 'active'), ('myamalit.com', 'active'), ('x.amalitlab.com', 'active'), ('foo.amalit', 'active')`;
+      ('us.amalit.ai', 'retired'), ('amalitlab', 'active'), ('x.amalit.ai', 'active'), ('amalit', 'active'), ('myamalit.com', 'active'), ('x.amalitlab.com', 'active'), ('foo.amalit', 'active'), ('a.b.amalit.c.d', 'retired'), ('amalit.x.amalit.y', 'active'), ('xamalit.ai', 'active')`;
     const before = await testDb.handle.count();
     expect(await platformNameHolders(testDb)).toEqual([
+      { name: 'a.b.amalit.c.d', state: 'retired' },
       { name: 'amalit.one', state: 'active' },
       { name: 'amalit.two', state: 'retired' },
+      { name: 'amalit.x.amalit.y', state: 'active' },
       { name: 'hadronmemory.com', state: 'active' },
       { name: 'us.amalit.ai', state: 'retired' },
       { name: 'x.amalit.ai', state: 'active' },
@@ -257,6 +260,10 @@ describe('the preflight', () => {
     const out = await executeAdmin(namesPlatformHolders, [], { DATABASE_URL: process.env.DATABASE_URL, OPERATOR: 'op' });
     expect(out).toEqual({ code: 0, line: 'ok', more: ['amalit.one active'] });
     expect(await testDb.operatorEvent.count()).toBe(0);
+  });
+
+  it('the preflight patterns are built from the one rule, with the LIKE wildcards escaped', () => {
+    expect(PLATFORM_HOLDER_LIKE_PATTERNS).toEqual(['amalit.%', '%.amalit.%']);
   });
 
   it('an empty registry lists nothing', async () => {

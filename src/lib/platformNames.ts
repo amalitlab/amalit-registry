@@ -24,9 +24,18 @@ export const PLATFORM_CLAIMABLE: readonly string[] = ['hadronmemory.com', 'amali
 /** The one rename among them: from the name the platform's organization holds now to the name it moves to (decision 5). */
 export const PLATFORM_RENAME = { from: 'hadronmemory.com', to: 'amalit.ai' } as const;
 
+/** The rule's two pattern parts (amalit-registry#165, #168): a root that STARTS with the first, or has the second INSIDE it. One place, so the JS rule and the preflight's SQL cannot drift. */
+export const PLATFORM_NAME_PREFIX = 'amalit.';
+export const PLATFORM_NAME_INSIDE = '.amalit.';
+
+const escapeLike = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
+
+/** The `LIKE` patterns of the same two parts (wildcard characters escaped, PostgreSQL's default escape is the backslash), for the read-only preflight. */
+export const PLATFORM_HOLDER_LIKE_PATTERNS: readonly string[] = [`${escapeLike(PLATFORM_NAME_PREFIX)}%`, `%${escapeLike(PLATFORM_NAME_INSIDE)}%`];
+
 export function isPlatformReservedName(name: string): boolean {
   const lower = name.toLowerCase();
-  return lower.startsWith('amalit.') || lower.includes('.amalit.') || PLATFORM_FIXED_NAMES.includes(lower);
+  return lower.startsWith(PLATFORM_NAME_PREFIX) || lower.includes(PLATFORM_NAME_INSIDE) || PLATFORM_FIXED_NAMES.includes(lower);
 }
 
 /**
