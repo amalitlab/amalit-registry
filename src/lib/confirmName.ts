@@ -130,6 +130,9 @@ export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promi
   // A platform name (lib/platformNames.ts) is confirmed only for the server the operator set `can_claim_platform_roots` on, and only as `hadronmemory.com` or `amalit.ai`,
   // a first claim or the rename from the one to the other (the receipt is checked as any rename's is). Anything else answers as a taken name,
   // before anything is signed or written.
+  // Only as an ORGANIZATION (amalit-registry#159): a user-kind handle is the one kind a holder can move to another server (`presentForRehome`), so the flagged server
+  // never confirms a platform name as one. The same `NAME_TAKEN` a refused name gets, judged before the flag is read, so the answer says nothing more.
+  if (isPlatformReservedName(row.name) && input.kind !== 'org') throw new RegistryError('NAME_TAKEN');
   const previous = input.previousReceipt === undefined ? undefined : await checkPreviousReceipt(deps, input, input.previousReceipt, row.name);
   // Read from the server's row now, not from what the request was authenticated with: the operator may withdraw it between the reserve and here.
   const platformServer = isPlatformReservedName(row.name) &&
