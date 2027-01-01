@@ -96,14 +96,18 @@ jobs:
       # already published unless it is given a dist-tag, and `npm stage publish` makes the same check (it is npm's publish command
       # with staging on). So the staging is tried plainly first; if npm refuses it, the published versions are read and the version
       # is staged again under its own dist-tag only when it is not published yet and a higher stable version is. Otherwise the job
-      # fails. A staged version's dist-tag cannot be changed later: the approver sees it. The tarball is given as ./pkg/..., because
-      # npm reads a bare pkg/x.tgz as a Git shorthand. npm prints the stage id the approval needs.
+      # fails. The check reads PUBLISHED versions only: a higher version that is staged and not yet approved does not count, so two
+      # staged versions can both carry `latest`, and the order of approval decides it (docs/RELEASING: approve in ascending order).
+      # A staged version's dist-tag cannot be changed later. npm refuses to stage a version that is already staged (staged and
+      # published versions share one index), so a re-run never stages a version twice. --provenance is explicit, so a run that
+      # cannot attest fails instead of staging without it. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as
+      # a Git shorthand. npm prints the stage id the approval needs.
       - name: Publish
         run: |
           set -euo pipefail
           tgz=$(ls pkg/*.tgz)
           version=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
-          if ! npm stage publish --ignore-scripts "./$tgz"; then
+          if ! npm stage publish --ignore-scripts --provenance "./$tgz"; then
             versions=$(npm view @amalit/registry-client versions --json)
             node -e '
               const t = process.argv[1];
@@ -113,7 +117,7 @@ jobs:
               const stable = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v));
               process.exit(!all.includes(t) && stable.some((v) => gt(v, t)) ? 0 : 1);
             ' "$version" <<<"$versions" || exit 1
-            npm stage publish --ignore-scripts --tag older-than-latest "./$tgz"
+            npm stage publish --ignore-scripts --provenance --tag older-than-latest "./$tgz"
           fi
       # Names a refused trusted-publishing exchange (#153). npm 11 tries the OIDC exchange before it stages; when the registry refuses
       # it, npm logs the reason ("Failed token exchange request with body message: ...") only at verbose level and goes on without a

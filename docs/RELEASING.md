@@ -43,10 +43,13 @@ dry or not.
 4. Watch the `publish` run. Job `verify` checks that the tag equals `registry-client-v` and the package's version and that the commit is
    on `main` (`packages/registry-client/scripts/release-guard.sh`), installs with the lockfile, type-checks, tests, builds and packs;
    job `publish` checks that its npm has `npm stage publish` (the step prints the npm version and the command's usage), then stages
-   that tarball with `npm stage publish --ignore-scripts`, with the OIDC permission and no repository code. The run's log ends
+   that tarball with `npm stage publish --ignore-scripts --provenance`, with the OIDC permission and no repository code. The run's log ends
    with `+ @amalit/registry-client@X.Y.Z (staged with id <stage id>)`. Nothing is public yet.
-   A version lower than one already published (tags pushed close together) is staged under the dist-tag `older-than-latest`, so
-   it cannot take `latest`.
+   A version lower than one already **published** is staged under the dist-tag `older-than-latest`, so it cannot take `latest`.
+   The check sees published versions only: a higher version that is staged and not yet approved does not count, so two staged
+   versions can both carry `latest`. **Approve staged versions in ascending order**; the last one approved holds `latest`.
+   npm refuses to stage a version that is already staged, so a second run for the same tag fails rather than staging it twice:
+   approve or reject the staged one.
 5. **Approve the staged version (Holger, with 2FA).** On npmjs.com, open the package's staged versions, check the version, its
    dist-tag and its provenance (it must name this repository, `publish.yml` and the tag's commit), and approve it; or from a
    terminal signed in as a maintainer, `npm stage list @amalit/registry-client`, then `npm stage approve <stage id>`, which asks
