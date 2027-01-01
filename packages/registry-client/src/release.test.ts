@@ -126,12 +126,49 @@ describe('publish.yml', () => {
     expect(publish).toContain('environment: npm-publish');
     expect(publish).not.toMatch(/actions\/checkout|pnpm|npm ci|bash |scripts\//);
     expect(publish).not.toMatch(/npm install(?! -g --ignore-scripts npm@)/);
-    expect(publish).toMatch(/npm publish --ignore-scripts "\.\/\$tgz"/);
     expect(publish).toContain('needs: verify');
-    // every npm publish ignores scripts
-    for (const line of publish.split('\n').filter((l) => l.includes('npm publish'))) expect(line).toContain('--ignore-scripts');
     // and the OIDC permission is in no other job
     expect(workflow.match(/^\s+id-token:/gm)).toHaveLength(1);
+  });
+
+  it('publish stages the tarball with npm stage publish and never publishes it directly (#163)', () => {
+    const publish = job('publish');
+    // The Trusted Publisher allows `npm stage publish` only: a direct publish is refused with E403 (QAUN, 2027-01-01).
+    expect(publish).toMatch(/npm stage publish --ignore-scripts --provenance "\.\/\$tgz"/);
+    expect(workflow).not.toMatch(/npm publish/);
+    // every staging ignores scripts, the out-of-order one too
+    const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
+    expect(stages.length).toBeGreaterThanOrEqual(2);
+    for (const line of stages) expect(line).toContain('--ignore-scripts');
+    expect(publish).toMatch(/npm stage publish --ignore-scripts --provenance --tag older-than-latest "\.\/\$tgz"/);
+  });
+
+  it('every staging asks for provenance explicitly, and nothing turns it off (#163, Doris)', () => {
+    const publish = job('publish');
+    const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
+    for (const line of stages) expect(line).toMatch(/ --provenance /);
+    expect(workflow).not.toMatch(/no-provenance|provenance[=:]\s*false|NPM_CONFIG_PROVENANCE/i);
+    const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { publishConfig?: Record<string, unknown> };
+    expect(manifest.publishConfig?.provenance).not.toBe(false);
+    expect(Object.keys(manifest.publishConfig ?? {})).toEqual(['access']);
+  });
+
+  it('publish shows in its own log that the installed npm can stage, before it stages (#163)', () => {
+    const publish = job('publish');
+    const check = publish.indexOf('npm stage publish --help');
+    expect(check).toBeGreaterThan(-1);
+    // the step's own script: strict, and npm's exit status is not swallowed (Doris, P3)
+    const step = (publish.split('- name: Check npm can stage\n')[1] ?? '').split('\n      - ')[0]!;
+    expect(step).not.toMatch(/^ +if:/m); // the check always runs (Rico, P3)
+    expect(step).toMatch(/set -euo pipefail\n/);
+    expect(step).toMatch(/^ +usage=\$\(npm stage publish --help\)$/m);
+    expect(step).not.toMatch(/\|\| *true|\|\| *:|continue-on-error|^\s*#.*npm stage publish --help/m);
+    expect(check).toBeGreaterThan(publish.indexOf('npm install -g --ignore-scripts npm@'));
+    expect(check).toBeLessThan(publish.indexOf('- name: Publish'));
+  });
+
+  it('holds no npm token and no secret: trusted publishing (OIDC) is the only credential (#163)', () => {
+    expect(workflow).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|registry-url/);
   });
 
   it('a failed publish names a refused trusted-publishing exchange, from the debug log, and never raises the console log level (#153)', () => {
