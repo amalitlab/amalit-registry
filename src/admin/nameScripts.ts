@@ -7,6 +7,7 @@
  * `names-reserved` prints the words after `ok`, one a line.
  */
 import { RegistryError } from '../lib/errors.js';
+import { platformNameHolders } from '../lib/platformNameHolders.js';
 import { listReservedWords, reserveWord, unreserveWord } from '../lib/reservedWords.js';
 import { recordOperatorEvent } from '../lib/recordOperatorEvent.js';
 import type { Prisma } from '../generated/prisma/index.js';
@@ -37,4 +38,9 @@ export async function nameUnreserve(ctx: AdminContext): Promise<void> {
 
 export async function namesReserved(ctx: AdminContext): Promise<readonly string[]> {
   return listReservedWords(ctx.db);
+}
+
+/** `names-platform-holders` (amalit-registry#152): the preflight of the platform-name reservation. Read only, no event; one `<name> <state>` line a row. */
+export async function namesPlatformHolders(ctx: AdminContext): Promise<readonly string[]> {
+  return (await platformNameHolders(ctx.db)).map((h) => `${h.name} ${h.state}`);
 }

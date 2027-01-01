@@ -123,7 +123,7 @@ never run it as the registry.
 ## Operating
 
 Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's directory with the service's `DATABASE_URL`. Each prints
-`ok` or `failed: <reason>` and writes one `operator_events` row (except `stats`, `events` and `names-reserved`, which are read-only).
+`ok` or `failed: <reason>` and writes one `operator_events` row (except `stats`, `events`, `names-reserved` and `names-platform-holders`, which are read-only).
 
 **Servers**
 - `pnpm admin:server-add --id eu --name "Amalit EU" --url https://eu.example.com --region eu --prefix-code eu --push-url https://eu.example.com/registry/changes --public-jwk ./eu.jwk.json`
@@ -146,7 +146,7 @@ Every script is `pnpm admin:<name>`, run as `OPERATOR=<you>` from the service's 
 - `pnpm admin:reissue-close --digest-kms-key-id <wrap> --confirm close [--accept-incomplete]`: ends a reissue (R14b). See below.
 
 **Names and identities**
-- `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only).
+- `pnpm admin:name-reserve --word <w>` and `pnpm admin:name-unreserve --word <w>`; `pnpm admin:names-reserved` prints them (read-only). `pnpm admin:server-set --id <server> --can-claim-platform-roots true` names the one server that may claim `hadronmemory.com` and `amalit.ai` (none by default; set it before the platform server's backfill, `MIGRATION.md` step 4). `pnpm admin:names-platform-holders` lists the rows that match the platform's own names (`amalit.*`, `amalit.ai`, `hadronmemory.com`, `us.amalit.ai`), read-only: run it before the reservation goes live on a registry.
 - `pnpm admin:names-import --file <path> --as retired|reserved [--skip-invalid] [--dry-run]` (see [`MIGRATION.md`](./MIGRATION.md)).
 - `pnpm admin:identity-block --id <identity id> --as suspended` (or `deleted`) and `pnpm admin:identity-unblock --id <identity id>`
   (note a block, see [Backups](#backups-operator)).

@@ -85,6 +85,7 @@ export async function serverRevoke(ctx: AdminContext): Promise<void> {
 const FLAGS: Record<string, keyof ServerSettings> = {
   listed: 'listed',
   'can-suspend': 'canSuspend',
+  'can-claim-platform-roots': 'canClaimPlatformRoots',
   'claim-limit-per-day': 'claimLimitPerDay',
   'push-url': 'pushUrl',
   name: 'displayName',
@@ -99,7 +100,7 @@ export async function serverSet(ctx: AdminContext): Promise<void> {
     const key = FLAGS[flag];
     if (key === undefined) throw new OperatorError('setting-unknown');
     if (typeof value !== 'string') throw new OperatorError('setting-invalid');
-    if (key === 'listed' || key === 'canSuspend') {
+    if (key === 'listed' || key === 'canSuspend' || key === 'canClaimPlatformRoots') {
       if (value !== 'true' && value !== 'false') throw new OperatorError('setting-invalid');
       changes[key] = value === 'true';
     } else if (key === 'claimLimitPerDay') {

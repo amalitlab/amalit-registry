@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
+import { isPlatformReservedName, mayClaimPlatformName } from './platformNames.js';
 import { isTemporaryName, validateRootName } from './validateRootName.js';
 
 /**
@@ -43,15 +44,21 @@ export async function takeNameRow(
   return row ? { expiresAt: row.reservation_expires_at } : null;
 }
 
-/** `NAME_INVALID` for an invalid name; `NAME_TAKEN` for a reserved word, a `tmp-` name or a claimed one (all alike). */
+/**
+ * `NAME_INVALID` for an invalid name; `NAME_TAKEN` for a reserved word, a `tmp-` name, a platform name ({@link isPlatformReservedName}) or a
+ * claimed one (all alike). A platform name passes only for the server the operator names (`isPlatformServer`), and only `hadronmemory.com`
+ * and `amalit.ai` ({@link mayClaimPlatformName}); the confirm judges it again.
+ */
 export async function reserveName(
   db: Prisma.TransactionClient,
   name: string,
   ttlSeconds: number,
+  isPlatformServer = false,
 ): Promise<{ reservation: string; expiresAt: Date }> {
   const verdict = validateRootName(name);
   if (verdict === 'invalid') throw new RegistryError('NAME_INVALID');
   if (verdict === 'reserved' || isTemporaryName(name)) throw new RegistryError('NAME_TAKEN');
+  if (isPlatformReservedName(name) && !mayClaimPlatformName(name, isPlatformServer)) throw new RegistryError('NAME_TAKEN');
   const token = randomBytes(32);
   const taken = await takeNameRow(db, name, createHash('sha256').update(token).digest(), ttlSeconds);
   if (!taken?.expiresAt) throw new RegistryError('NAME_TAKEN');

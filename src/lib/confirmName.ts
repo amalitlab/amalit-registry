@@ -29,6 +29,7 @@ import { verifyReceipt, type RegistryKeyView } from '@amalit/registry-client';
 import { decodeProtectedHeader } from 'jose';
 import type { Prisma } from '../generated/prisma/index.js';
 import { RegistryError } from './errors.js';
+import { isPlatformReservedName, mayClaimPlatformName } from './platformNames.js';
 import { RESERVATION_TOKEN } from './releaseReservation.js';
 import { sealReceipt, openSeal } from './seal.js';
 import { signReceipt } from './receipt.js';
@@ -126,7 +127,14 @@ export async function confirmName(deps: ConfirmDeps, input: ConfirmInput): Promi
 
   // A first confirm: the id comes from memory (a rename keeps the old id and takes none), the receipt is signed and sealed, and ONE update
   // makes the row `pending`.
+  // A platform name (lib/platformNames.ts) is confirmed only for the server the operator set `can_claim_platform_roots` on, and only as `hadronmemory.com` or `amalit.ai`,
+  // a first claim or the rename from the one to the other (the receipt is checked as any rename's is). Anything else answers as a taken name,
+  // before anything is signed or written.
   const previous = input.previousReceipt === undefined ? undefined : await checkPreviousReceipt(deps, input, input.previousReceipt, row.name);
+  // Read from the server's row now, not from what the request was authenticated with: the operator may withdraw it between the reserve and here.
+  const platformServer = isPlatformReservedName(row.name) &&
+    (await deps.db.$queryRaw<{ ok: boolean }[]>`SELECT can_claim_platform_roots AS ok FROM servers WHERE id = ${input.caller.serverId} AND state = 'joined'`)[0]?.ok === true;
+  if (isPlatformReservedName(row.name) && !mayClaimPlatformName(row.name, platformServer, previous?.name)) throw new RegistryError('NAME_TAKEN');
   const id = previous ? previous.sub : input.kind === 'user' ? await deps.pool.take() : undefined;
   const receipt = await signReceipt(deps.signer, deps.issuer, {
     name: row.name,

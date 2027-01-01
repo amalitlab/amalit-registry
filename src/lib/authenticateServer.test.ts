@@ -264,6 +264,7 @@ describe('authenticateServer', () => {
       serverId: 'eu',
       kid: eu.kid,
       canSuspend: true,
+      canClaimPlatformRoots: false,
       claimLimitPerDay: 77,
     });
   });

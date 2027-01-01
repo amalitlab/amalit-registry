@@ -50,6 +50,8 @@ export interface AuthenticatedServer {
   serverId: string;
   kid: string;
   canSuspend: boolean;
+  /** The operator's one server for `hadronmemory.com` and `amalit.ai` (amalit-registry#152). */
+  canClaimPlatformRoots: boolean;
   claimLimitPerDay: number;
 }
 
@@ -117,7 +119,7 @@ export async function authenticateServer(
   if (typ !== REQUEST_TYP || alg !== 'EdDSA' || typeof kid !== 'string' || !KID.test(kid)) invalid();
   const key = await db.serverKey.findUnique({
     where: { kid },
-    select: { kid: true, publicJwk: true, state: true, server: { select: { id: true, state: true, canSuspend: true, claimLimitPerDay: true } } },
+    select: { kid: true, publicJwk: true, state: true, server: { select: { id: true, state: true, canSuspend: true, canClaimPlatformRoots: true, claimLimitPerDay: true } } },
   });
   if (!key) invalid();
 
@@ -177,7 +179,7 @@ export async function authenticateServer(
     throw err;
   }
 
-  return { serverId: key.server.id, kid: key.kid, canSuspend: key.server.canSuspend, claimLimitPerDay: key.server.claimLimitPerDay };
+  return { serverId: key.server.id, kid: key.kid, canSuspend: key.server.canSuspend, canClaimPlatformRoots: key.server.canClaimPlatformRoots, claimLimitPerDay: key.server.claimLimitPerDay };
 }
 
 /** A raw statement that met a unique index: Prisma's P2010 with PostgreSQL's 23505. */
