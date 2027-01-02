@@ -27,7 +27,7 @@ function check(name: string): void {
   if (validateRootName(name) === 'reserved' || isTemporaryName(name)) throw new OperatorError('name-not-free');
 }
 
-/** Has the operator named a joined server that may claim the platform's roots? (The same read a confirm makes of the calling server.) */
+/** Has the operator named a joined server that may claim the platform's roots? The confirm (`confirmName.ts`) reads the same two columns for the CALLING server; a restore has no caller, so it asks whether any joined server carries the flag (there is at most one: `servers_one_platform_claimant`). */
 async function platformServerIsNamed(tx: Prisma.TransactionClient): Promise<boolean> {
   const [row] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT EXISTS (SELECT 1 FROM servers WHERE state = 'joined' AND can_claim_platform_roots) AS ok`;
   return row?.ok === true;
