@@ -34,6 +34,8 @@ export const OPERATOR_REASONS = [
   'block-not-found',
   // R12a (amalit-registry#118): the put-back scripts
   'name-not-free',
+  // #169: `name-restore` of a platform name (lib/platformNames.ts) as `active`, unless it is one the platform's organization may claim and the operator has named a joined server for it.
+  'platform-name-reserved',
   'identity-exists',
   'not-in-restore-state',
   // R5a (amalit-registry#8): the reserved words

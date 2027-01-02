@@ -38,8 +38,10 @@ function report(out: ImportResult, dryRun: boolean): string[] {
     `invalid: ${out.invalid.length}`,
     `conflicts: ${out.conflicts.length}`,
     `lines: ${out.lines}`,
+    ...(out.platformCovered.length > 0 ? [`platform-covered: ${out.platformCovered.length}`] : []),
     ...(out.invalid.length > 0 ? [`invalid lines: ${out.invalid.join(' ')}`] : []),
     ...(out.conflicts.length > 0 ? [`conflict lines: ${out.conflicts.join(' ')}`] : []),
+    ...(out.platformCovered.length > 0 ? [`platform-covered lines: ${out.platformCovered.join(' ')}`] : []),
     ...(dryRun ? ['dry-run: nothing was written'] : []),
   ];
 }

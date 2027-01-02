@@ -17,11 +17,16 @@
  *  - anything else (a live reservation, an `active` name, a reserved word under `retired`, a retired name under `reserved`): left as
  *    it is and reported by line number as a `conflict`. The operator deals with those before a server is approved.
  *
+ * A platform name ({@link isPlatformReservedName}, amalit-registry#169) is loaded as `retired` without comment (a retired row only adds a
+ * refusal). As `reserved` it is loaded too, but its line number is listed (`platformCovered`): a word row that no confirm can reach, which the
+ * operator should know of and not find later.
+ *
  * No name leaves the database. A batch is sent as one array of names and one of line numbers, bound as parameters, and the answer is
  * counts and line numbers only (U4, U5, U10); `ON CONFLICT` keeps a duplicate key from putting the name in PostgreSQL's own log.
  * A name twice in one file is loaded once; its second line is `present` (or a `conflict` again, where the first was).
  */
 import type { Prisma } from '../generated/prisma/index.js';
+import { isPlatformReservedName } from './platformNames.js';
 import { isTemporaryName, validateRootName } from './validateRootName.js';
 
 export const IMPORT_BATCH_SIZE = 1_000;
@@ -38,6 +43,8 @@ export interface ImportResult {
   invalid: number[];
   /** 1-based line numbers of names whose row is left as it is: a live reservation, an `active` name, a word or retired row of the other kind. */
   conflicts: number[];
+  /** 1-based line numbers of loadable lines whose name is a platform name, for `reserved` only (loaded or left as they are; never an invalid line). */
+  platformCovered: number[];
   /** The lines read, blank and comment lines included. */
   lines: number;
 }
@@ -50,6 +57,7 @@ export async function importNames(
 ): Promise<ImportResult> {
   const valid: { name: string; line: number }[] = [];
   const invalid: number[] = [];
+  const platformCovered: number[] = [];
   let lines = 0;
   for (const raw of input.names) {
     lines += 1;
@@ -58,9 +66,12 @@ export async function importNames(
     const verdict = validateRootName(name);
     const bad = isTemporaryName(name) || verdict === 'invalid' || (verdict === 'reserved' && input.as === 'reserved');
     if (bad) invalid.push(lines);
-    else valid.push({ name, line: lines });
+    else {
+      valid.push({ name, line: lines });
+      if (input.as === 'reserved' && isPlatformReservedName(name)) platformCovered.push(lines);
+    }
   }
-  const result: ImportResult = { loaded: true, inserted: 0, takenOver: 0, present: 0, invalid, conflicts: [], lines };
+  const result: ImportResult = { loaded: true, inserted: 0, takenOver: 0, present: 0, invalid, conflicts: [], platformCovered, lines };
   if (invalid.length > 0 && input.skipInvalid !== true) return { ...result, loaded: false };
 
   const state = STATE_SQL[input.as];

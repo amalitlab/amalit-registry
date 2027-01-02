@@ -168,6 +168,11 @@ would carry its own moment, and a person-by-person run would pair each name with
 - A name that is not free (`active`, `retired`, reserved, held by a live reservation, a library word or a `tmp-` name) is refused with
   `failed: name-not-free` and nothing changes; that includes an old name that is a `tmp-` name: a rename whose old name cannot be stored
   rolls the new name back too.
+- A platform name (`amalit.*`, `*.amalit.*`, `amalit.ai`, `hadronmemory.com`, `us.amalit.ai`; `src/lib/platformNames.ts`) is refused as the
+  restored name with `failed: platform-name-reserved`, before anything is written, and it rolls the whole pass back: it would make an
+  active holder that no server can claim. The one exception is `hadronmemory.com` or `amalit.ai` while the operator has named a joined
+  server for the platform's roots (`server-set --can-claim-platform-roots true`). An old name (`<old name>`, `--retire`) may be a platform
+  name: it is stored as `retired`, which only adds a refusal. The refusal prints the reason only, no name and no line number (U5).
 - `identity-restore` inserts one identity number as `active` and refuses one that exists (`failed: identity-exists`); it takes an id and never
   a name. Its event holds the id and no name.
 
@@ -296,7 +301,9 @@ cannot move a covered name to another server either: the move is a user-kind con
 `operator_events` row (target kind `names`, the state as target, six counts as details), and it prints counts and line numbers,
 never a name. An invalid line stops the import unless `--skip-invalid`; a name whose row cannot be changed (a live reservation, an
 `active` name, a word or retired row of the other kind) is left as it is and reported by line number, and the command exits 1. An
-expired reservation is taken over. `--dry-run` rolls everything back. The whole procedure, including how a server gets a higher claim
+expired reservation is taken over. A platform name (see `name-restore`) loads as `retired` without comment; as `reserved` it loads too, a
+word row no confirm can reach, and its line number is printed (`platform-covered: <n>`, `platform-covered lines: …`; the exit stays 0).
+`--dry-run` rolls everything back. The whole procedure, including how a server gets a higher claim
 limit for the days of its migration, is in [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ### Signed requests and jobs
