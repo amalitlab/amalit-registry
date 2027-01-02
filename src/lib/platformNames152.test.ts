@@ -268,6 +268,8 @@ describe('the preflight', () => {
 
   it('escapeLike escapes the backslash, % and _ (and nothing else), so a pattern part is matched literally (#172)', () => {
     expect(escapeLike('a_b%c\\d')).toBe('a\\_b\\%c\\\\d');
+    expect(escapeLike('%%__')).toBe('\\%\\%\\_\\_');
+    expect(escapeLike('%a')).toBe('\\%a');
     expect(escapeLike('amalit.')).toBe('amalit.');
     expect(escapeLike('')).toBe('');
   });

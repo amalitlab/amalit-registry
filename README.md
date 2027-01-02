@@ -302,7 +302,7 @@ cannot move a covered name to another server either: the move is a user-kind con
 never a name. An invalid line stops the import unless `--skip-invalid`; a name whose row cannot be changed (a live reservation, an
 `active` name, a word or retired row of the other kind) is left as it is and reported by line number, and the command exits 1. An
 expired reservation is taken over. A platform name (see `name-restore`) loads as `retired` without comment; as `reserved` it loads too, a
-word row no confirm can reach, and its line number is printed (`platform-covered: <n>`, `platform-covered lines: …`; the exit stays 0).
+word row no confirm can reach, and its line number is printed (`platform-covered: <n>`, `platform-covered lines: …`; the listing changes no exit code: a covered line whose row is left as it is still ends the run with `names-conflicts`).
 `--dry-run` rolls everything back. The whole procedure, including how a server gets a higher claim
 limit for the days of its migration, is in [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
