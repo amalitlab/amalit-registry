@@ -19,7 +19,8 @@
  *
  * A platform name ({@link isPlatformReservedName}, amalit-registry#169) is loaded as `retired` without comment (a retired row only adds a
  * refusal). As `reserved` it is loaded too, but its line number is listed (`platformCovered`): a word row that no confirm can reach, which the
- * operator should know of and not find later.
+ * operator should know of and not find later. Each covered name is listed once, by its first line (#179), and only when the load ran: an
+ * import an invalid line stopped (`loaded: false`) loaded nothing, so it lists nothing.
  *
  * No name leaves the database. A batch is sent as one array of names and one of line numbers, bound as parameters, and the answer is
  * counts and line numbers only (U4, U5, U10); `ON CONFLICT` keeps a duplicate key from putting the name in PostgreSQL's own log.
@@ -43,7 +44,10 @@ export interface ImportResult {
   invalid: number[];
   /** 1-based line numbers of names whose row is left as it is: a live reservation, an `active` name, a word or retired row of the other kind. */
   conflicts: number[];
-  /** 1-based line numbers of loadable lines whose name is a platform name, for `reserved` only (loaded or left as they are; never an invalid line). */
+  /**
+   * 1-based line numbers of loadable lines whose name is a platform name, for `reserved` only (loaded or left as they are; never an invalid
+   * line): the first line of each such name, and empty when `loaded` is false (#179).
+   */
   platformCovered: number[];
   /** The lines read, blank and comment lines included. */
   lines: number;
@@ -58,6 +62,7 @@ export async function importNames(
   const valid: { name: string; line: number }[] = [];
   const invalid: number[] = [];
   const platformCovered: number[] = [];
+  const coveredSeen = new Set<string>();
   let lines = 0;
   for (const raw of input.names) {
     lines += 1;
@@ -68,11 +73,14 @@ export async function importNames(
     if (bad) invalid.push(lines);
     else {
       valid.push({ name, line: lines });
-      if (input.as === 'reserved' && isPlatformReservedName(name)) platformCovered.push(lines);
+      if (input.as === 'reserved' && isPlatformReservedName(name) && !coveredSeen.has(name)) {
+        coveredSeen.add(name);
+        platformCovered.push(lines);
+      }
     }
   }
   const result: ImportResult = { loaded: true, inserted: 0, takenOver: 0, present: 0, invalid, conflicts: [], platformCovered, lines };
-  if (invalid.length > 0 && input.skipInvalid !== true) return { ...result, loaded: false };
+  if (invalid.length > 0 && input.skipInvalid !== true) return { ...result, loaded: false, platformCovered: [] };
 
   const state = STATE_SQL[input.as];
   for (let at = 0; at < valid.length; at += IMPORT_BATCH_SIZE) {
