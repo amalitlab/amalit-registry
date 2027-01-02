@@ -10,7 +10,12 @@
  *  1 a run is open, else `REHOME_CLOSED`;
  *  2 the receipt verifies under a registry key `current` or `verify_only` (the shared `verifyReceipt`, one verifier), and is a user's
  *    (an org's receipt has no chain), else `RECEIPT_INVALID`;
- *  3 the receipt's holder is the run's X, else `RECEIPT_INVALID`;
+ *  3 the receipt's holder is the run's X, else `REHOME_CLOSED` (#180): a user's receipt that verified, for a run that is another server's, gets
+ *    the answer for "no run is open", in status and body. It does not say whose run is open. It costs a key read and a verify more than the
+ *    no-run answer, so a holder of a verified receipt can tell the two apart by time (about 1 ms measured), and learns only that some run is open;
+ *  (Check 1 is before 2 and always was: a receipt that does not verify gets `REHOME_CLOSED` when no run is open and `RECEIPT_INVALID` during
+ *  one, so anyone who can reach the route can tell whether a run is open. The client suite's "outside a run the route answers `REHOME_CLOSED`,
+ *  whatever the body holds" pins it. What #180 hides is whose run it is; that some run is open is not hidden, from anyone who can send a bad receipt and then a good one.)
  *  4 the name is `active`, else `RECEIPT_STALE`;
  *  5 the chain (this file's {@link checkChain}, because `verifyChain` of the package refuses a revoked server and key, which is X's case);
  *  6 time: every hop's `iat` and `storedAt` precede X's `servers.revoked_at`, the database's record, else `RECEIPT_INVALID`;
@@ -76,7 +81,7 @@ async function present(tx: Prisma.TransactionClient, deps: RehomeDeps, input: Re
     throw invalid();
   }
   if (claims.kind !== 'user' || claims.sub === undefined) throw invalid();
-  if (claims.holder.server !== x) throw invalid();
+  if (claims.holder.server !== x) throw new RegistryError('REHOME_CLOSED');
 
   const active = await tx.$queryRaw<{ one: number }[]>`SELECT 1 AS one FROM handles WHERE name = ${claims.name} AND state = 'active'`;
   if (active.length === 0) throw new RegistryError('RECEIPT_STALE');

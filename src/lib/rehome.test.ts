@@ -126,14 +126,14 @@ describe('presenting', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('a receipt whose holder is not X is refused; an org receipt is refused; a receipt of a name that is not active is stale', async () => {
+  it('a receipt whose holder is not X is answered as no run is open; an org receipt is refused; a receipt of a name that is not active is stale', async () => {
     const onB = await personOn(world, 'alice', { holder: 'b', to: 'c' });
     const org = await makeReceipt('acme', 'x', 'org');
     const gone = await personOn(world, 'gone');
     await testDb.$executeRaw`UPDATE handles SET state = 'retired' WHERE name = 'gone'`;
     await revoke('x');
     await openRun();
-    expect(await codeOf(rehome(world, 'c', { receipt: onB.receipt, hops: onB.hops, storedAt: storedAgo() }))).toBe('RECEIPT_INVALID');
+    expect(await codeOf(rehome(world, 'c', { receipt: onB.receipt, hops: onB.hops, storedAt: storedAgo() }))).toBe('REHOME_CLOSED');
     expect(await codeOf(rehome(world, 'b', { receipt: org.receipt, hops: [onB.hops[0]!], storedAt: storedAgo() }))).toBe('RECEIPT_INVALID');
     expect(await codeOf(rehome(world, 'b', { receipt: gone.receipt, hops: gone.hops, storedAt: storedAgo() }))).toBe('RECEIPT_STALE');
     // A receipt the registry never issued (another issuer, another key) is not a receipt.
@@ -142,12 +142,12 @@ describe('presenting', () => {
     expect(await notes()).toEqual([]);
   });
 
-  it('a receipt held by another server is refused even with a chain that starts at X', async () => {
+  it('a receipt held by another server is answered REHOME_CLOSED even with a chain that starts at X', async () => {
     const { receipt, id } = await makeReceipt('alice', 'b');
     const fromX = await hopOf(world, { from: 'x', to: 'b', sub: id!, receipt });
     await revoke('x');
     await openRun();
-    expect(await codeOf(rehome(world, 'b', { receipt, hops: [fromX], storedAt: storedAgo() }))).toBe('RECEIPT_INVALID');
+    expect(await codeOf(rehome(world, 'b', { receipt, hops: [fromX], storedAt: storedAgo() }))).toBe('REHOME_CLOSED');
     expect(await notes()).toEqual([]);
   });
 

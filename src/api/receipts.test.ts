@@ -217,6 +217,30 @@ describe('POST /v1/receipts/rehome', () => {
     expect([answer.status, json(answer)]).toEqual([409, { error: { code: 'REHOME_CLOSED' } }]);
   });
 
+  it('a good receipt during another server\'s run is answered as no run is open: the same in every field, no note, no server named (#180)', async () => {
+    const { b, receipt, hop } = await scene();
+    const body = { receipt, hops: [hop], storedAt: new Date(Date.now() - 1000).toISOString() };
+    const whole = (a: Awaited<ReturnType<typeof postRehome>>) => ({
+      status: a.status,
+      text: a.text,
+      headers: [...a.headers.entries()].filter(([k]) => k !== 'date' && k !== 'etag').sort(([p], [q]) => p.localeCompare(q)),
+    });
+    const noRun = whole(await postRehome(b, body));
+    expect([noRun.status, noRun.text]).toEqual([409, JSON.stringify({ error: { code: 'REHOME_CLOSED' } })]);
+    await seedSigningServer('y');
+    await revoke('y');
+    await openRehomeRun('y');
+    const otherRun = whole(await postRehome(b, body));
+    expect(otherRun).toEqual(noRun);
+    expect(await testDb.rehomeNote.count()).toBe(0);
+    // A receipt that does not verify during a run is RECEIPT_INVALID, and with no run open the run check, which is first, answers REHOME_CLOSED.
+    const bad = await postRehome(b, { ...body, receipt: `${receipt.slice(0, -4)}AAAA` });
+    expect([bad.status, codeOf(bad)]).toEqual([400, 'RECEIPT_INVALID']);
+    await testDb.$executeRaw`DELETE FROM rehome_runs`;
+    const badNoRun = await postRehome(b, { ...body, receipt: `${receipt.slice(0, -4)}AAAA` });
+    expect([badNoRun.status, codeOf(badNoRun)]).toEqual([409, 'REHOME_CLOSED']);
+  });
+
   it('notes, then issues after the operator approved; the answer is not cached', async () => {
     const { b, receipt, hop } = await scene();
     await revoke('x');
