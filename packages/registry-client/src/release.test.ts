@@ -117,8 +117,11 @@ const PROVENANCE_OFF = new RegExp(
  * so it passes. Not anchored to a line start: `true && set +e` must fail (#174, LOCAL and BLIND F1).
  */
 const STRICT_OFF = /\bset\b[^\n;&|)]*\s\+[a-z]*[eo]/;
-/** A backslash line continuation joins two lines into one command for the shell: join them the same way before testing (#177). */
-const joinContinuations = (text: string): string => text.replace(/\\\r?\n/g, ' ');
+/**
+ * A backslash line continuation joins two lines into one for the shell, which removes the backslash and the newline and puts nothing in
+ * their place (so `set +\` then `e` is `set +e`): join them the same way before testing (#177; #178 LOCAL P2).
+ */
+const joinContinuations = (text: string): string => text.replace(/\\\r?\n/g, '');
 /** Does `text` switch -e or pipefail off anywhere, a command split over lines by `\` included (#174 SECURITY F1, #177)? */
 const strictOff = (text: string): boolean => STRICT_OFF.test(joinContinuations(text));
 /** A direct publish in the docs, whatever the spacing; "Allow npm publish" is npm's setting name (#167, #173). */
@@ -264,7 +267,9 @@ describe('the pins catch what they name (#173)', () => {
     for (const bad of ['  set +e', '  set  +e', '  set +eu', '  set -u +e', '  set +o pipefail', '  set +o  pipefail', '  set\t+e',
       '  true && set +e', '  echo x; set +e', '  (set +o pipefail)', '  if true; then set +e; fi', '  cmd || set +e', '  (set +e; cmd)', '  bash -c "set +e; npm x"',
       // a command split by a backslash line continuation (#177)
-      '  set \\\n    +e', '  set \\\n    +o pipefail', '  set -u \\\n    +e', '  true && set \\\r\n    +o  pipefail'])
+      '  set \\\n    +e', '  set \\\n    +o pipefail', '  set -u \\\n    +e', '  true && set \\\r\n    +o  pipefail',
+      // split inside a word: the shell joins it with nothing between (#178 LOCAL P2)
+      '  set +\\\ne', '  set +\\\no pipefail', '  se\\\nt +e', '  set +o pipe\\\nfail'])
       expect(strictOff(bad), JSON.stringify(bad)).toBe(true);
     for (const good of ['  set -euo pipefail', '  set -o pipefail', '  set -e', '  set +u', '  usage=$(npm stage publish --help)',
       '  true && set -e', '  echo x; set -o pipefail', '  reset +e', '  set -e; echo +e', '  set -o \\\n    pipefail'])
