@@ -97,6 +97,24 @@ describe('release-guard.sh', () => {
   });
 });
 
+/**
+ * The pins' patterns, named so that the last describe block can feed each one the spellings it must catch and the ones it must
+ * let through (#173): a mutant run once by hand is lost at the next edit, these stay.
+ */
+/** npm reads a boolean config as false from `false`, `0`, `no` or `off`. */
+const FALSE_WORD = String.raw`(?:false|0|no|off)\b`;
+/** Provenance turned off: the flag, the env var, or `provenance` followed by `=`, `:` or space and a false word (#167, #173). */
+const PROVENANCE_OFF = new RegExp(String.raw`no-provenance|NPM_CONFIG_PROVENANCE|provenance(?:[=:]|\s)\s*["']?${FALSE_WORD}`, 'i');
+/**
+ * A `set` line that switches -e or pipefail off: any `+` cluster holding e or o (`set +e`, `set -u +e`, `set +o pipefail`),
+ * whatever the spacing (#173). `set -o pipefail` only switches the option on, so it passes.
+ */
+const STRICT_OFF = /^\s*set\b.*\s\+[a-z]*[eo]/m;
+/** A direct publish in the docs, whatever the spacing; "Allow npm publish" is npm's setting name (#167, #173). */
+const DIRECT_PUBLISH = /(?<!Allow\s+)npm\s+publish|publish\s+by\s+hand/i;
+/** The only keys publishConfig may hold (#173): another key (`registry`, `tag`) would change where or under what a release goes. */
+const PUBLISH_CONFIG_KEYS = ['access', 'provenance'];
+
 /** The text of one job: from its key to the next job key, or the end. */
 function job(name: string): string {
   const start = workflow.indexOf(`\n  ${name}:\n`);
@@ -135,7 +153,7 @@ describe('publish.yml', () => {
     const publish = job('publish');
     // The Trusted Publisher allows `npm stage publish` only: a direct publish is refused with E403 (QAUN, 2027-01-01).
     expect(publish).toMatch(/npm stage publish --ignore-scripts --provenance "\.\/\$tgz"/);
-    expect(workflow).not.toMatch(/npm publish/);
+    expect(workflow).not.toMatch(/npm\s+publish/);
     // every staging ignores scripts, the out-of-order one too
     const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
     expect(stages.length).toBeGreaterThanOrEqual(2);
@@ -147,11 +165,13 @@ describe('publish.yml', () => {
     const publish = job('publish');
     const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
     for (const line of stages) expect(line).toMatch(/ --provenance /);
-    // flag, env, `--provenance false` / `=false` and `npm config set provenance false` alike (#167)
-    expect(workflow).not.toMatch(/no-provenance|provenance[=:\s]\s*["']?false|NPM_CONFIG_PROVENANCE/i);
+    // flag, env, and every false spelling after `--provenance`, `=` or `npm config set provenance` (#167, #173)
+    expect(workflow).not.toMatch(PROVENANCE_OFF);
+  });
+
+  it('publishConfig holds access public and at most provenance, never a false one (#173)', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { publishConfig?: Record<string, unknown> };
-    expect(manifest.publishConfig?.provenance).not.toBe(false);
-    expect(String(manifest.publishConfig?.provenance ?? '')).not.toMatch(/^false$/i);
+    expect(publishConfigProblems(manifest.publishConfig)).toEqual([]);
   });
 
   it('publish shows in its own log that the installed npm can stage, before it stages (#163)', () => {
@@ -162,7 +182,7 @@ describe('publish.yml', () => {
     const step = (publish.split('- name: Check npm can stage\n')[1] ?? '').split('\n      - ')[0]!;
     expect(step).not.toMatch(/^ +if:/m); // the check always runs (Rico, P3)
     expect(step).toMatch(/^ +set -euo pipefail$/m);
-    expect(step).not.toMatch(/set \+[a-z]*[eo]|set -o +\S|\+o pipefail/); // nothing turns -e or pipefail back off (#167)
+    expect(step).not.toMatch(STRICT_OFF); // nothing turns -e or pipefail back off (#167, #173)
     expect(step).toMatch(/^ +usage=\$\(npm stage publish --help\)$/m);
     expect(step).not.toMatch(/\|\| *true|\|\| *:|continue-on-error|^\s*#.*npm stage publish --help/m);
     expect(check).toBeGreaterThan(publish.indexOf('npm install -g --ignore-scripts npm@'));
@@ -172,7 +192,7 @@ describe('publish.yml', () => {
   it('RELEASING names no direct or by-hand publish: the only path is the tag and the staging (#167)', () => {
     const releasing = readFileSync(new URL('../../../docs/RELEASING.md', import.meta.url), 'utf8');
     // "Allow npm publish" is the name of npm's Trusted Publisher setting, which the page says to leave unticked
-    expect(releasing).not.toMatch(/(?<!Allow )npm publish|publish by hand/i);
+    expect(releasing).not.toMatch(DIRECT_PUBLISH);
   });
 
   it('holds no npm token and no secret: trusted publishing (OIDC) is the only credential (#163)', () => {
@@ -205,5 +225,47 @@ describe('publish.yml', () => {
     const none = spawnSync('bash', ['-c', run], { env: { ...process.env, HOME: empty }, encoding: 'utf8' });
     rmSync(empty, { recursive: true, force: true });
     expect(none.stdout.trim()).toBe('no oidc line in the npm debug log');
+  });
+});
+
+/** What is wrong with a publishConfig, empty when nothing is. */
+function publishConfigProblems(config: Record<string, unknown> | undefined): string[] {
+  const problems: string[] = [];
+  const keys = Object.keys(config ?? {});
+  for (const key of keys) if (!PUBLISH_CONFIG_KEYS.includes(key)) problems.push(`key ${key}`);
+  if (config?.access !== 'public') problems.push('access is not public');
+  if (config && 'provenance' in config && new RegExp(`^${FALSE_WORD}$`, 'i').test(String(config.provenance).trim())) problems.push('provenance is false');
+  return problems;
+}
+
+describe('the pins catch what they name (#173)', () => {
+  it('PROVENANCE_OFF catches every false spelling and lets the explicit flag through', () => {
+    for (const bad of ['--provenance false', '--provenance=false', '--provenance 0', '--provenance=no', '--provenance off', '--provenance "false"',
+      'npm config set provenance false', 'npm config set provenance 0', 'npm config set provenance=off', 'provenance: no', '--no-provenance',
+      'NPM_CONFIG_PROVENANCE: true']) expect(bad, bad).toMatch(PROVENANCE_OFF);
+    for (const good of ['npm stage publish --ignore-scripts --provenance "./$tgz"', '--provenance --tag older-than-latest',
+      '# provenance is explicit, so a run that', 'provenance nothing']) expect(good, good).not.toMatch(PROVENANCE_OFF);
+  });
+
+  it('STRICT_OFF catches -e or pipefail switched off, at any spacing, and lets set -o pipefail through', () => {
+    for (const bad of ['  set +e', '  set  +e', '  set +eu', '  set -u +e', '  set +o pipefail', '  set +o  pipefail', '  set\t+e'])
+      expect(bad, bad).toMatch(STRICT_OFF);
+    for (const good of ['  set -euo pipefail', '  set -o pipefail', '  set -e', '  set +u', '  usage=$(npm stage publish --help)'])
+      expect(good, good).not.toMatch(STRICT_OFF);
+  });
+
+  it('DIRECT_PUBLISH catches a by-hand publish at any spacing, not npm\'s setting name', () => {
+    for (const bad of ['run npm publish', 'run npm  publish', 'A publish by hand also works.', 'a publish  by hand']) expect(bad, bad).toMatch(DIRECT_PUBLISH);
+    for (const good of ['leave Allow npm publish unticked', 'leave Allow  npm publish unticked', 'npm stage publish']) expect(good, good).not.toMatch(DIRECT_PUBLISH);
+  });
+
+  it('publishConfig: a registry or tag key, a non-public access and every false provenance fail; access public with provenance true passes', () => {
+    expect(publishConfigProblems({ access: 'public' })).toEqual([]);
+    expect(publishConfigProblems({ access: 'public', provenance: true })).toEqual([]);
+    expect(publishConfigProblems({ access: 'public', registry: 'https://example.test/' })).toEqual(['key registry']);
+    expect(publishConfigProblems({ access: 'public', tag: 'next' })).toEqual(['key tag']);
+    expect(publishConfigProblems({ access: 'restricted' })).toEqual(['access is not public']);
+    expect(publishConfigProblems(undefined)).toEqual(['access is not public']);
+    for (const off of [false, 'false', 'FALSE', 0, '0', 'no', 'off']) expect(publishConfigProblems({ access: 'public', provenance: off }), String(off)).toEqual(['provenance is false']);
   });
 });
