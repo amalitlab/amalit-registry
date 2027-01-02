@@ -258,7 +258,7 @@ describe('the pins catch what they name (#173)', () => {
 
   it('STRICT_OFF catches -e or pipefail switched off, at any spacing, and lets set -o pipefail through', () => {
     for (const bad of ['  set +e', '  set  +e', '  set +eu', '  set -u +e', '  set +o pipefail', '  set +o  pipefail', '  set\t+e',
-      '  true && set +e', '  echo x; set +e', '  (set +o pipefail)', '  if true; then set +e; fi', '  cmd || set +e', '  (set +e; cmd)'])
+      '  true && set +e', '  echo x; set +e', '  (set +o pipefail)', '  if true; then set +e; fi', '  cmd || set +e', '  (set +e; cmd)', '  bash -c "set +e; npm x"'])
       expect(bad, bad).toMatch(STRICT_OFF);
     for (const good of ['  set -euo pipefail', '  set -o pipefail', '  set -e', '  set +u', '  usage=$(npm stage publish --help)',
       '  true && set -e', '  echo x; set -o pipefail', '  reset +e', '  set -e; echo +e'])
