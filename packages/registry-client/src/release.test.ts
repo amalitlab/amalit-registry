@@ -101,15 +101,22 @@ describe('release-guard.sh', () => {
  * The pins' patterns, named so that the last describe block can feed each one the spellings it must catch and the ones it must
  * let through (#173): a mutant run once by hand is lost at the next edit, these stay.
  */
-/** npm reads a boolean config as false from `false`, `0`, `no` or `off`. */
-const FALSE_WORD = String.raw`(?:false|0|no|off)\b`;
-/** Provenance turned off: the flag, the env var, or `provenance` followed by `=`, `:` or space and a false word (#167, #173). */
-const PROVENANCE_OFF = new RegExp(String.raw`no-provenance|NPM_CONFIG_PROVENANCE|provenance(?:[=:]|\s)\s*["']?${FALSE_WORD}`, 'i');
+/** npm reads a boolean config as false from `false`, `0`, `no`, `n` or `off`. */
+const FALSE_WORD = String.raw`(?:false|0|no|n|off)\b`;
 /**
- * A `set` line that switches -e or pipefail off: any `+` cluster holding e or o (`set +e`, `set -u +e`, `set +o pipefail`),
- * whatever the spacing (#173). `set -o pipefail` only switches the option on, so it passes.
+ * Provenance turned off: the flag, the env var, `provenance` followed by `=` or `:` (spaces around it or not) or by spaces and a
+ * false word, or an empty value after `=` (#167, #173).
  */
-const STRICT_OFF = /^\s*set\b.*\s\+[a-z]*[eo]/m;
+const PROVENANCE_OFF = new RegExp(
+  String.raw`no-provenance|NPM_CONFIG_PROVENANCE|provenance(?:\s*[=:]\s*|\s+)["']?${FALSE_WORD}|provenance\s*=\s*(?:""|''|\s|$)`,
+  'im',
+);
+/**
+ * A `set` command anywhere on a line, after `&&`, `;`, `(` or `||` too, that switches -e or pipefail off: any `+` cluster holding
+ * e or o (`set +e`, `set -u +e`, `set +o pipefail`), whatever the spacing (#173). `set -o pipefail` only switches the option on,
+ * so it passes. Not anchored to a line start: `true && set +e` must fail (#174, LOCAL and BLIND F1).
+ */
+const STRICT_OFF = /\bset\b[^\n;&|)]*\s\+[a-z]*[eo]/;
 /** A direct publish in the docs, whatever the spacing; "Allow npm publish" is npm's setting name (#167, #173). */
 const DIRECT_PUBLISH = /(?<!Allow\s+)npm\s+publish|publish\s+by\s+hand/i;
 /** The only keys publishConfig may hold (#173): another key (`registry`, `tag`) would change where or under what a release goes. */
@@ -234,7 +241,8 @@ function publishConfigProblems(config: Record<string, unknown> | undefined): str
   const keys = Object.keys(config ?? {});
   for (const key of keys) if (!PUBLISH_CONFIG_KEYS.includes(key)) problems.push(`key ${key}`);
   if (config?.access !== 'public') problems.push('access is not public');
-  if (config && 'provenance' in config && new RegExp(`^${FALSE_WORD}$`, 'i').test(String(config.provenance).trim())) problems.push('provenance is false');
+  // only `true` may stand there: null, '' and every false spelling fail (#174, LOCAL F3)
+  if (config && 'provenance' in config && config.provenance !== true) problems.push('provenance is not true');
   return problems;
 }
 
@@ -242,15 +250,18 @@ describe('the pins catch what they name (#173)', () => {
   it('PROVENANCE_OFF catches every false spelling and lets the explicit flag through', () => {
     for (const bad of ['--provenance false', '--provenance=false', '--provenance 0', '--provenance=no', '--provenance off', '--provenance "false"',
       'npm config set provenance false', 'npm config set provenance 0', 'npm config set provenance=off', 'provenance: no', '--no-provenance',
+      'provenance = false', 'provenance : false', '--provenance=n', '--provenance= ', '--provenance=""', 'npm config set provenance=',
       'NPM_CONFIG_PROVENANCE: true']) expect(bad, bad).toMatch(PROVENANCE_OFF);
     for (const good of ['npm stage publish --ignore-scripts --provenance "./$tgz"', '--provenance --tag older-than-latest',
       '# provenance is explicit, so a run that', 'provenance nothing']) expect(good, good).not.toMatch(PROVENANCE_OFF);
   });
 
   it('STRICT_OFF catches -e or pipefail switched off, at any spacing, and lets set -o pipefail through', () => {
-    for (const bad of ['  set +e', '  set  +e', '  set +eu', '  set -u +e', '  set +o pipefail', '  set +o  pipefail', '  set\t+e'])
+    for (const bad of ['  set +e', '  set  +e', '  set +eu', '  set -u +e', '  set +o pipefail', '  set +o  pipefail', '  set\t+e',
+      '  true && set +e', '  echo x; set +e', '  (set +o pipefail)', '  if true; then set +e; fi', '  cmd || set +e', '  (set +e; cmd)'])
       expect(bad, bad).toMatch(STRICT_OFF);
-    for (const good of ['  set -euo pipefail', '  set -o pipefail', '  set -e', '  set +u', '  usage=$(npm stage publish --help)'])
+    for (const good of ['  set -euo pipefail', '  set -o pipefail', '  set -e', '  set +u', '  usage=$(npm stage publish --help)',
+      '  true && set -e', '  echo x; set -o pipefail', '  reset +e', '  set -e; echo +e'])
       expect(good, good).not.toMatch(STRICT_OFF);
   });
 
@@ -266,6 +277,6 @@ describe('the pins catch what they name (#173)', () => {
     expect(publishConfigProblems({ access: 'public', tag: 'next' })).toEqual(['key tag']);
     expect(publishConfigProblems({ access: 'restricted' })).toEqual(['access is not public']);
     expect(publishConfigProblems(undefined)).toEqual(['access is not public']);
-    for (const off of [false, 'false', 'FALSE', 0, '0', 'no', 'off']) expect(publishConfigProblems({ access: 'public', provenance: off }), String(off)).toEqual(['provenance is false']);
+    for (const off of [false, 'false', 'FALSE', 0, '0', 'no', 'off', null, '', 'true']) expect(publishConfigProblems({ access: 'public', provenance: off }), String(off)).toEqual(['provenance is not true']);
   });
 });
