@@ -10,7 +10,9 @@
  *  1 a run is open, else `REHOME_CLOSED`;
  *  2 the receipt verifies under a registry key `current` or `verify_only` (the shared `verifyReceipt`, one verifier), and is a user's
  *    (an org's receipt has no chain), else `RECEIPT_INVALID`;
- *  3 the receipt's holder is the run's X, else `RECEIPT_INVALID`;
+ *  3 the receipt's holder is the run's X, else `REHOME_CLOSED` (#180): the receipt is good and the run is for another server, so the answer is
+ *    the one for "no run is open", in body and status. It does not say whose run is open, nor that one is. Only a receipt that passed 2 gets it,
+ *    so an unverified receipt learns nothing about runs;
  *  4 the name is `active`, else `RECEIPT_STALE`;
  *  5 the chain (this file's {@link checkChain}, because `verifyChain` of the package refuses a revoked server and key, which is X's case);
  *  6 time: every hop's `iat` and `storedAt` precede X's `servers.revoked_at`, the database's record, else `RECEIPT_INVALID`;
@@ -76,7 +78,7 @@ async function present(tx: Prisma.TransactionClient, deps: RehomeDeps, input: Re
     throw invalid();
   }
   if (claims.kind !== 'user' || claims.sub === undefined) throw invalid();
-  if (claims.holder.server !== x) throw invalid();
+  if (claims.holder.server !== x) throw new RegistryError('REHOME_CLOSED');
 
   const active = await tx.$queryRaw<{ one: number }[]>`SELECT 1 AS one FROM handles WHERE name = ${claims.name} AND state = 'active'`;
   if (active.length === 0) throw new RegistryError('RECEIPT_STALE');
