@@ -48,9 +48,10 @@ dry or not.
    A version lower than one already **published** is staged under the dist-tag `older-than-latest`, so it cannot take `latest`.
    The check sees published versions only: a higher version that is staged and not yet approved does not count, so two staged
    versions can both carry `latest`. **Approve staged versions in ascending order**; the last one approved holds `latest`.
-   By npm's documentation (`npm help stage`, "Key behaviors": staged and published versions share one index), the registry
-   refuses to stage a version that is already staged, so a second run for the same tag fails rather than staging it twice:
-   approve or reject the staged one. This is documented, not yet observed here (#167); nobody re-runs a release to observe it.
+   `npm help stage` ("Key behaviors") says staged and published versions share one index and that a publish of a version that
+   exists as staged is refused. From that shared index the registry is expected to refuse a second staging of the same version
+   too, so a second run for the same tag fails rather than staging it twice: approve or reject the staged one. This is expected,
+   not documented for a staging and not yet observed here (#167, #173); nobody re-runs a release to observe it.
 5. **Approve the staged version (Holger, with 2FA).** On npmjs.com, open the package's staged versions, check the version, its
    dist-tag and its provenance (it must name this repository, `publish.yml` and the tag's commit), and approve it; or from a
    terminal signed in as a maintainer, `npm stage list @amalit/registry-client`, then `npm stage approve <stage id>`, which asks
