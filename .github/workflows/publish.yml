@@ -98,8 +98,9 @@ jobs:
       # is staged again under its own dist-tag only when it is not published yet and a higher stable version is. Otherwise the job
       # fails. The check reads PUBLISHED versions only: a higher version that is staged and not yet approved does not count, so two
       # staged versions can both carry `latest`, and the order of approval decides it (docs/RELEASING: approve in ascending order).
-      # A staged version's dist-tag cannot be changed later. npm refuses to stage a version that is already staged (staged and
-      # published versions share one index), so a re-run never stages a version twice. --provenance is explicit, so a run that
+      # A staged version's dist-tag cannot be changed later. By npm's documentation (`npm help stage`, "Key behaviors": staged and
+      # published versions share one index), the registry refuses to stage a version that is already staged, so a re-run fails
+      # rather than staging it twice. That refusal is documented, not yet observed here (#167). --provenance is explicit, so a run that
       # cannot attest fails instead of staging without it. The tarball is given as ./pkg/..., because npm reads a bare pkg/x.tgz as
       # a Git shorthand. npm prints the stage id the approval needs.
       - name: Publish

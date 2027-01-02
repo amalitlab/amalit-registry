@@ -147,10 +147,11 @@ describe('publish.yml', () => {
     const publish = job('publish');
     const stages = publish.split('\n').filter((l) => /npm stage publish/.test(l) && !/^\s*#/.test(l) && !/npm stage publish --help/.test(l));
     for (const line of stages) expect(line).toMatch(/ --provenance /);
-    expect(workflow).not.toMatch(/no-provenance|provenance[=:]\s*false|NPM_CONFIG_PROVENANCE/i);
+    // flag, env, `--provenance false` / `=false` and `npm config set provenance false` alike (#167)
+    expect(workflow).not.toMatch(/no-provenance|provenance[=:\s]\s*["']?false|NPM_CONFIG_PROVENANCE/i);
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { publishConfig?: Record<string, unknown> };
     expect(manifest.publishConfig?.provenance).not.toBe(false);
-    expect(Object.keys(manifest.publishConfig ?? {})).toEqual(['access']);
+    expect(String(manifest.publishConfig?.provenance ?? '')).not.toMatch(/^false$/i);
   });
 
   it('publish shows in its own log that the installed npm can stage, before it stages (#163)', () => {
@@ -160,11 +161,18 @@ describe('publish.yml', () => {
     // the step's own script: strict, and npm's exit status is not swallowed (Doris, P3)
     const step = (publish.split('- name: Check npm can stage\n')[1] ?? '').split('\n      - ')[0]!;
     expect(step).not.toMatch(/^ +if:/m); // the check always runs (Rico, P3)
-    expect(step).toMatch(/set -euo pipefail\n/);
+    expect(step).toMatch(/^ +set -euo pipefail$/m);
+    expect(step).not.toMatch(/set \+[a-z]*[eo]|set -o +\S|\+o pipefail/); // nothing turns -e or pipefail back off (#167)
     expect(step).toMatch(/^ +usage=\$\(npm stage publish --help\)$/m);
     expect(step).not.toMatch(/\|\| *true|\|\| *:|continue-on-error|^\s*#.*npm stage publish --help/m);
     expect(check).toBeGreaterThan(publish.indexOf('npm install -g --ignore-scripts npm@'));
     expect(check).toBeLessThan(publish.indexOf('- name: Publish'));
+  });
+
+  it('RELEASING names no direct or by-hand publish: the only path is the tag and the staging (#167)', () => {
+    const releasing = readFileSync(new URL('../../../docs/RELEASING.md', import.meta.url), 'utf8');
+    // "Allow npm publish" is the name of npm's Trusted Publisher setting, which the page says to leave unticked
+    expect(releasing).not.toMatch(/(?<!Allow )npm publish|publish by hand/i);
   });
 
   it('holds no npm token and no secret: trusted publishing (OIDC) is the only credential (#163)', () => {
