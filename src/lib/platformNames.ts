@@ -28,7 +28,8 @@ export const PLATFORM_RENAME = { from: 'hadronmemory.com', to: 'amalit.ai' } as 
 export const PLATFORM_NAME_PREFIX = 'amalit.';
 export const PLATFORM_NAME_INSIDE = '.amalit.';
 
-const escapeLike = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
+/** `LIKE` escaping for the preflight patterns: the backslash, `%` and `_` (exported so a test can pin it, #172). */
+export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
 
 /** The `LIKE` patterns of the same two parts (wildcard characters escaped, PostgreSQL's default escape is the backslash), for the read-only preflight. */
 export const PLATFORM_HOLDER_LIKE_PATTERNS: readonly string[] = [`${escapeLike(PLATFORM_NAME_PREFIX)}%`, `%${escapeLike(PLATFORM_NAME_INSIDE)}%`];

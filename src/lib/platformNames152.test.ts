@@ -10,7 +10,7 @@ import { namesPlatformHolders } from '../admin/nameScripts.js';
 import { serverSet } from '../admin/serverScripts.js';
 import { executeAdmin } from '../admin/runAdmin.js';
 import { resetDb, testDb } from '../test/db.js';
-import { PLATFORM_HOLDER_LIKE_PATTERNS } from './platformNames.js';
+import { escapeLike, PLATFORM_HOLDER_LIKE_PATTERNS } from './platformNames.js';
 import { TEST_SIGNER_JWK } from '../test/app.js';
 import { publicOf } from '../test/keys.js';
 import { checkNames } from './checkNames.js';
@@ -264,6 +264,14 @@ describe('the preflight', () => {
 
   it('the preflight patterns are built from the one rule, with the LIKE wildcards escaped', () => {
     expect(PLATFORM_HOLDER_LIKE_PATTERNS).toEqual(['amalit.%', '%.amalit.%']);
+  });
+
+  it('escapeLike escapes the backslash, % and _ (and nothing else), so a pattern part is matched literally (#172)', () => {
+    expect(escapeLike('a_b%c\\d')).toBe('a\\_b\\%c\\\\d');
+    expect(escapeLike('%%__')).toBe('\\%\\%\\_\\_');
+    expect(escapeLike('%a')).toBe('\\%a');
+    expect(escapeLike('amalit.')).toBe('amalit.');
+    expect(escapeLike('')).toBe('');
   });
 
   it('an empty registry lists nothing', async () => {

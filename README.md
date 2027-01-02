@@ -291,7 +291,7 @@ other platform name; every other server, and every server while none is set, is 
 on that server is the server's own check (amalit-server#9896). `amalit`, `amalitlab`, `myamalit.com`, `x.amalitlab.com` and `foo.amalit` are not covered; `x.amalit.ai` is (#165).
 `pnpm admin:names-platform-holders` is the read-only preflight: it lists every row that now matches, with its state (run it on a copy;
 production needs its own register row). The rule refuses new claims only: a listed holder keeps its name. Which rows keep answering: an `active`, `pending` or `retired` row of a newly covered name is left as it is. A `reserved` row (a
-reservation not yet confirmed) of such a name cannot be confirmed any more: the confirm asks the rule again and answers `NAME_TAKEN`. A holder
+reservation not yet confirmed) of such a name cannot be confirmed any more, except that the flagged server (`can_claim_platform_roots`) can still confirm `hadronmemory.com` and `amalit.ai` as an organization: the confirm asks the rule again and answers `NAME_TAKEN` to everyone else. A holder
 cannot move a covered name to another server either: the move is a user-kind confirm, and a platform name is confirmed only as an organization by the one flagged server (#168).
 
 ### Importing names for a migration (R11)
@@ -302,7 +302,7 @@ cannot move a covered name to another server either: the move is a user-kind con
 never a name. An invalid line stops the import unless `--skip-invalid`; a name whose row cannot be changed (a live reservation, an
 `active` name, a word or retired row of the other kind) is left as it is and reported by line number, and the command exits 1. An
 expired reservation is taken over. A platform name (see `name-restore`) loads as `retired` without comment; as `reserved` it loads too, a
-word row no confirm can reach, and its line number is printed (`platform-covered: <n>`, `platform-covered lines: …`; the exit stays 0).
+word row no confirm can reach, and its line number is printed (`platform-covered: <n>`, `platform-covered lines: …`; the listing changes no exit code: a covered line whose row is left as it is still ends the run with `names-conflicts`).
 `--dry-run` rolls everything back. The whole procedure, including how a server gets a higher claim
 limit for the days of its migration, is in [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
