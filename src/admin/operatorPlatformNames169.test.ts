@@ -76,6 +76,29 @@ describe('names-import (#169 a, b)', () => {
   });
 });
 
+describe('names-import: the covered lines (#179)', () => {
+  it('a covered name twice in a reserved file is listed once, by its first line; the second line is still present', async () => {
+    const out = await importAs('amalit.com\nordinary-word\namalit.com\neu.amalit.ai\n', 'reserved');
+    expect(out).toMatchObject({ code: 0, line: 'ok' });
+    expect(out.more).toEqual(expect.arrayContaining(['present: 1', 'platform-covered: 2', 'platform-covered lines: 1 4']));
+    expect(await state('amalit.com')).toBe('reserved');
+  });
+
+  it('an import an invalid line stopped loads nothing and lists no covered line, and no covered count', async () => {
+    const out = await importAs('amalit.com\nAmalit.com\neu.amalit.ai\n', 'reserved');
+    expect(out.code).not.toBe(0);
+    expect(out.line).toBe('failed: names-invalid');
+    expect(out.more).toEqual(expect.arrayContaining(['invalid lines: 2']));
+    expect(out.more!.join('\n')).not.toMatch(/platform/);
+    expect(await state('amalit.com')).toBeNull();
+  });
+
+  it('with --skip-invalid the load ran, so the covered lines are listed', async () => {
+    const out = await executeAdmin(namesImport, ['--file', fileOf('amalit.com\nAmalit.com\neu.amalit.ai\n'), '--as', 'reserved', '--skip-invalid'], open);
+    expect(out.more).toEqual(expect.arrayContaining(['invalid lines: 2', 'platform-covered: 2', 'platform-covered lines: 1 3']));
+  });
+});
+
 describe('name-restore (#169 c)', () => {
   beforeEach(async () => { host = await holdRestoreState(); });
 
