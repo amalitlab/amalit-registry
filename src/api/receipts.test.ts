@@ -232,11 +232,13 @@ describe('POST /v1/receipts/rehome', () => {
     await openRehomeRun('y');
     const otherRun = whole(await postRehome(b, body));
     expect(otherRun).toEqual(noRun);
-    expect(otherRun.text).not.toMatch(/\by\b|run|server/i);
     expect(await testDb.rehomeNote.count()).toBe(0);
-    // A receipt that does not verify is still judged first, so it learns nothing about runs.
+    // A receipt that does not verify during a run is RECEIPT_INVALID, and with no run open the run check, which is first, answers REHOME_CLOSED.
     const bad = await postRehome(b, { ...body, receipt: `${receipt.slice(0, -4)}AAAA` });
     expect([bad.status, codeOf(bad)]).toEqual([400, 'RECEIPT_INVALID']);
+    await testDb.$executeRaw`DELETE FROM rehome_runs`;
+    const badNoRun = await postRehome(b, { ...body, receipt: `${receipt.slice(0, -4)}AAAA` });
+    expect([badNoRun.status, codeOf(badNoRun)]).toEqual([409, 'REHOME_CLOSED']);
   });
 
   it('notes, then issues after the operator approved; the answer is not cached', async () => {

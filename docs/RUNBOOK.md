@@ -251,7 +251,7 @@ name beside the server that presented it, and deletes all of it at `rehome-close
 1. **Revoke X first**, if it is only gone: `pnpm admin:server-revoke --id <X>`. The revocation time is the line every hop and every stored
    chain is judged against (only a chain B stored before it counts).
 2. `pnpm admin:rehome-open --server <X> --actor <you>`. It refuses a server that is not revoked (`server-not-revoked`) and a second run
-   (`rehome-already-open`). Outside a run the route answers `REHOME_CLOSED`, and so it does for a good receipt whose holder is not X (the answer never says whose run is open).
+   (`rehome-already-open`). Outside a run the route answers `REHOME_CLOSED`, and so it does for a user's receipt that verifies but whose holder is not X (the answer never says whose run is open). **If a server's admin reports `REHOME_CLOSED` while you have a run open, check that the run was opened for the server their people's receipts name** (`rehome-open --server <X>`); the registry will not say.
 3. Tell the admins of the servers that took X's people in: each person signed in there asks B to present (`POST /v1/receipts/rehome`). B is
    answered `noted` (waiting for you), `review` (the name came from two servers) or `refused`.
 4. `pnpm admin:rehome-issue --list` prints name, server and verdict. It writes no event. **Check each case with B's admin before you approve:**
